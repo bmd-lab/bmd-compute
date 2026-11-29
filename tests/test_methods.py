@@ -1,0 +1,637 @@
+"""Methods Generation M1: evidence, citation registry, rendering and the results integration."""
+
+from __future__ import annotations
+
+import ast
+import copy
+import io
+import json
+import re
+from contextlib import redirect_stdout
+from pathlib import Path
+
+import pytest
+
+from publication_methods import evidence as ev
+from publication_methods.context import clear_methods_cache, methods_context, with_methods
+from publication_methods.registry import (
+    LOCK_PATH,
+    REGISTRY_PATH,
+    load_registry,
+    lock_payload,
+    registry_problems,
+    software_guidance,
+)
+from publication_methods.render import PLOTLY_JS_VERSION, build_methods
+
+ROOT = Path(__file__).resolve().parents[1]
+SI_PHONONS = ROOT / "tests" / "fixtures" / "phonons" / "si"
+SI_POTCAR = "PAW_PBE Si 05Jan2001"
+
+
+def _i(name, value, kind=None):
+    attr = f' type="{kind}"' if kind else ""
+    return f'  <i{attr} name="{name}">{value}</i>'
+
+
+def vasprun_header_xml(incar: dict, *, version="6.4.1", kpoints=("Gamma", (8, 8, 8)), explicit=None,
+                       potcars=((2, "Si", SI_POTCAR),), gzip_tail=False) -> str:
+    """A vasprun.xml as VASP writes it, up to and including the start of the first ionic step."""
+
+    def typed(value):
+        if isinstance(value, bool):
+            return "logical", " T  " if value else " F  "
+        if isinstance(value, int):
+            return "int", f"     {value}"
+        if isinstance(value, float):
+            return None, f"    {value:.8f}"
+        if isinstance(value, list):
+            return "list", value
+        return "string", value
+
+    incar_lines, parameter_lines = [], []
+    for name, value in incar.items():
+        kind, text = typed(value)
+        if kind == "list":
+            vtype = ' type="int"' if all(isinstance(v, int) for v in value) else ""
+            line = f'  <v{vtype} name="{name}">' + " ".join(f"{v}" for v in value) + "</v>"
+        else:
+            line = _i(name, text, kind)
+        incar_lines.append(line)
+        parameter_lines.append("  " + line)
+    if explicit is None:
+        style, divisions = kpoints
+        kpoint_block = (
+            f' <kpoints>\n  <generation param="{style}">\n'
+            f'   <v type="int" name="divisions">' + " ".join(f"{d:8d}" for d in divisions) + "</v>\n"
+            '   <v name="usershift">      0.00000000      0.00000000      0.00000000 </v>\n'
+            "  </generation>\n"
+            '  <varray name="kpointlist" >\n   <v>       0.00000000       0.00000000       0.00000000 </v>\n  </varray>\n'
+            '  <varray name="weights" >\n   <v>       1.00000000 </v>\n  </varray>\n </kpoints>\n'
+        )
+    else:
+        weighted, zero = explicit
+        points = "".join("   <v>       0.00000000       0.00000000       0.00000000 </v>\n" for _ in range(weighted + zero))
+        weights = "".join("   <v>       0.10000000 </v>\n" for _ in range(weighted)) + "".join(
+            "   <v>       0.00000000 </v>\n" for _ in range(zero))
+        kpoint_block = (f' <kpoints>\n  <varray name="kpointlist" >\n{points}  </varray>\n'
+                        f'  <varray name="weights" >\n{weights}  </varray>\n </kpoints>\n')
+    atomtypes = "".join(
+        f"    <rc><c>{count:4d}</c><c>{element:2s}</c><c>     28.08500000</c><c>      4.00000000</c><c>  {title}                  </c></rc>\n"
+        for count, element, title in potcars
+    )
+    return (
+        '<?xml version="1.0" encoding="ISO-8859-1"?>\n<modeling>\n <generator>\n'
+        '  <i name="program" type="string">vasp </i>\n'
+        f'  <i name="version" type="string">{version}  </i>\n'
+        '  <i name="subversion" type="string">05Apr23 (build Jun 06 2023) complex  parallel </i>\n'
+        " </generator>\n <incar>\n" + "\n".join(incar_lines) + "\n </incar>\n"
+        + kpoint_block
+        + ' <parameters>\n  <separator name="electronic" >\n' + "\n".join(parameter_lines)
+        + '\n   <separator name="electronic exchange-correlation" >\n    <i type="string" name="GGA">--</i>\n'
+        '    <i type="string" name="METAGGA">--</i>\n   </separator>\n  </separator>\n </parameters>\n'
+        ' <atominfo>\n  <atoms>       2 </atoms>\n  <array name="atoms" >\n   <set>\n'
+        "    <rc><c>Si</c><c>   1</c></rc>\n    <rc><c>Si</c><c>   1</c></rc>\n   </set>\n  </array>\n"
+        '  <array name="atomtypes" >\n   <set>\n' + atomtypes + "   </set>\n  </array>\n </atominfo>\n"
+        ' <calculation>\n  <scstep>\n   <energy>\n    <i name="e_fr_energy">   -10.0 </i>\n'
+        # A vasprun.xml of a running or interrupted job: no closing tags after the first step.
+    )
+
+
+PASS_1 = {"PREC": "accurate", "ENCUT": 250.0, "EDIFF": 1e-06, "EDIFFG": -0.01, "IBRION": 2, "ISIF": 3, "NSW": 99,
+          "ISMEAR": 0, "SIGMA": 0.2, "ISPIN": 1, "ALGO": "Fast", "LASPH": True, "LREAL": False}
+PASS_2 = {**PASS_1, "EDIFF": 1e-07, "EDIFFG": -0.001}
+PHONON_FORCES = {"PREC": "accurate", "ENCUT": 700.0, "EDIFF": 1e-07, "IBRION": -1, "NSW": 0, "ISMEAR": 0,
+                 "SIGMA": 0.05, "ISPIN": 1, "LASPH": True, "LREAL": False}
+STATIC = {"ENCUT": 620.0, "EDIFF": 1e-06, "ISMEAR": -5, "SIGMA": 0.05, "ISPIN": 1, "NSW": 0}
+
+SUPERCELL_TAIL = """
+supercell:
+  lattice:
+  - [    10.860000000000000,     0.000000000000000,     0.000000000000000 ] # a
+  points:
+""" + "".join("  - symbol: Si # {0}\n    coordinates: [ 0.0, 0.0, 0.0 ]\n    mass: 28.085500\n".format(i + 1) for i in range(64)) + """
+displacements:
+- atom:    1
+  displacement:
+    [   0.0000000000000000,  0.0070710678118655,  0.0070710678118655 ]
+"""
+
+
+def write_si_phonon_run(root: Path, *, phonopy_version: str | None = None, runtime: bool = True) -> dict:
+    """A completed Si phonon run (relax pass 1, pass 2, phonon forces) as the collector sees it."""
+
+    run_dir = root / "si_phonons-20261001-120000"
+    for name, incar in (("stage_01", PASS_1), ("stage_02", PASS_2)):
+        (run_dir / name).mkdir(parents=True)
+        (run_dir / name / "vasprun.xml").write_text(vasprun_header_xml(incar), encoding="utf-8")
+    force_dir = run_dir / "stage_03" / "run_phonon_displacements" / "phonon_static_1_of_1"
+    force_dir.mkdir(parents=True)
+    (force_dir / "vasprun.xml").write_text(
+        vasprun_header_xml(PHONON_FORCES, kpoints=("Gamma", (3, 3, 3))), encoding="utf-8")
+    analysis = run_dir / "stage_03" / "generate_frequencies_eigenvectors"
+    analysis.mkdir(parents=True)
+    header = (SI_PHONONS / "phonopy.yaml").read_text(encoding="utf-8")
+    if phonopy_version:
+        header = header.replace('version: "4.8.1"', f'version: "{phonopy_version}"')
+    (analysis / "phonopy.yaml").write_text(header + SUPERCELL_TAIL, encoding="utf-8")
+    (analysis / "phonon_dos.yaml").write_text((SI_PHONONS / "phonon_dos.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+    if runtime:
+        (run_dir / "runtime_environment.json").write_text(json.dumps({
+            "schema": "bmd_compute.runtime_environment", "status": "passed",
+            "runtime_packages": {"atomate2": "0.1.5", "pymatgen": "2026.5.4", "pymatgen-core": "2026.7.16",
+                                 "spglib": "2.7.0", "phonopy": "4.8.1", "seekpath": "2.1.0"},
+            "supporting_packages": {"numpy": "2.5.1"}, "python": {"version": "3.12.4"},
+        }), encoding="utf-8")
+    return {
+        "run_dir": str(run_dir),
+        "stages": [
+            {"index": 1, "stage_type": "relax", "theory": "pbe", "modifiers": [], "dir": str(run_dir / "stage_01")},
+            {"index": 2, "stage_type": "relax", "theory": "pbe", "modifiers": [], "dir": str(run_dir / "stage_02")},
+            {"index": 3, "stage_type": "phonon_forces", "theory": "pbe", "modifiers": [], "dir": str(run_dir / "stage_03")},
+        ],
+        "phonopy_yaml": str(analysis / "phonopy.yaml"),
+        "phonon_dos": str(analysis / "phonon_dos.yaml"),
+    }
+
+
+SI_CONVERGENCE = {
+    "status": "accepted", "accepted_stage": "initial", "accepted_encut": 250,
+    "policy": {"initial_encut": 250, "refinement_encut": 400, "probe_encut": 700, "max_refinements": 1,
+               "acceptance": {"max_force_ev_a": 0.001, "max_abs_pressure_kbar": 1, "max_abs_stress_component_kbar": 2}},
+    "attempts": [{"role": "initial", "probe_encut": 700, "probe_max_force_ev_a": 0.0, "probe_pressure_kbar": -0.31,
+                  "probe_max_stress_kbar": 0.31, "decision": "accept"}],
+}
+
+
+def si_phonon_methods(tmp_path, **kwargs):
+    context = write_si_phonon_run(tmp_path, **kwargs)
+    evidence = ev.collect_methods_evidence(context)
+    result = {"status": "success", "geometry_convergence": SI_CONVERGENCE,
+              "visualizations": [{"title": "Phonon Band Structure"}]}
+    return build_methods(evidence, result=result), evidence
+
+
+# Registry ---------------------------------------------------------------------------------------
+
+
+def test_registry_loads_and_matches_its_lock():
+    registry = load_registry()
+    assert registry_problems(registry, json.loads(LOCK_PATH.read_text(encoding="utf-8"))) == []
+
+
+def test_a_verified_entry_cannot_change_without_the_lock():
+    registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    lock = lock_payload(registry)
+    registry["references"]["togo2023_jpcm"]["volume"] = "36"
+    assert any("togo2023_jpcm" in p and "lock" in p for p in registry_problems(registry, lock))
+
+
+def test_every_registered_reference_is_verified_and_guidance_cites_only_verified_entries():
+    registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    assert {entry["status"] for entry in registry["references"].values()} == {"verified"}
+    for key, entry in registry["references"].items():
+        assert entry["verified"]["source"] and entry["verified"]["date"], key
+    registry["references"]["perdew1996_pbe"] = {"status": "pending", "label": "PBE", "doi_candidate": "10.1103/x"}
+    registry["software"]["phonopy"]["guidance"][0]["cite"].append("perdew1996_pbe")
+    assert any("unverified reference perdew1996_pbe" in p for p in registry_problems(registry, lock_payload(registry)))
+    registry["methods"]["pbe"] = {"description": "x", "cite": []}
+    assert any("method pbe: no reference" in p for p in registry_problems(registry, lock_payload(registry)))
+
+
+@pytest.mark.parametrize(
+    "version, status, cite",
+    [
+        ("4.8.1", "mapped", ["togo2023_jpcm", "togo2023_jpsj"]),
+        ("2.20.0", "mapped", ["togo2023_jpcm", "togo2023_jpsj"]),
+        ("4.11.0", "mapped", ["togo2023_jpcm", "togo2023_jpsj"]),
+        ("2.19.1", "mapped", ["togo2015_scripta", "togo2023_jpsj"]),
+        ("2.17.2", "mapped", ["togo2015_scripta", "togo2023_jpsj"]),
+        ("2.17.1", "mapped", ["togo2015_scripta"]),
+        ("2.15.0", "mapped", ["togo2015_scripta"]),
+        ("2.14.0", "unmapped", []),
+        ("4.12.0", "unmapped", []),
+        ("4.8.1.dev3+g1234", "unmapped", []),
+        (None, "unrecorded", []),
+    ],
+)
+def test_phonopy_citation_follows_the_recorded_version(version, status, cite):
+    guidance = software_guidance("phonopy", version)
+    assert guidance["status"] == status
+    assert guidance["cite"] == cite
+
+
+def test_vasp_guidance_applies_to_any_recorded_version():
+    assert software_guidance("vasp", "6.4.1")["status"] == "mapped"
+    assert len(software_guidance("vasp", None)["cite"]) == 7
+
+
+# Evidence -----------------------------------------------------------------------------------------
+
+
+def test_evidence_module_is_self_contained_stdlib():
+    source = (ROOT / "publication_methods" / "evidence.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    imported = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+    assert imported <= {"gzip", "json", "math", "os", "re", "xml"}
+    assert not any(isinstance(node, ast.ImportFrom) for node in ast.walk(tree))
+    top = [n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.Assign)) and hasattr(n, "name")]
+    assert all(name.startswith(("methods_", "_methods_", "collect_methods")) for name in top)
+
+
+def test_vasprun_header_reads_executed_settings_and_stops_before_ionic_steps(tmp_path):
+    path = tmp_path / "vasprun.xml"
+    path.write_text(vasprun_header_xml(PASS_2), encoding="utf-8")
+    header = ev.methods_vasprun_header(str(path))
+    assert header["available"] is True
+    assert header["generator"]["version"] == "6.4.1"
+    assert header["incar"]["ENCUT"] == 250.0 and header["incar"]["EDIFFG"] == -0.001
+    assert header["incar"]["LASPH"] is True and header["incar"]["ISIF"] == 3
+    assert header["parameters"]["GGA"] == "--"
+    assert header["kpoints"] == {"style": "Gamma", "divisions": [8, 8, 8], "usershift": [0.0, 0.0, 0.0],
+                                 "count": 1, "zero_weight_count": 0}
+    assert header["potcars"] == [{"element": "Si", "titel": SI_POTCAR}]
+
+
+def test_vasprun_header_reports_missing_and_unreadable_files(tmp_path):
+    assert ev.methods_vasprun_header(str(tmp_path / "vasprun.xml"))["problem"] == "vasprun.xml was not found"
+    (tmp_path / "vasprun.xml").write_text("<modeling><generator>", encoding="utf-8")
+    assert "could not be read" in ev.methods_vasprun_header(str(tmp_path / "vasprun.xml"))["problem"]
+
+
+def test_vasprun_header_reads_a_gzipped_file(tmp_path):
+    import gzip
+
+    with gzip.open(tmp_path / "vasprun.xml.gz", "wt", encoding="utf-8") as handle:
+        handle.write(vasprun_header_xml(PASS_1))
+    assert ev.methods_vasprun_header(str(tmp_path / "vasprun.xml"))["incar"]["EDIFF"] == 1e-06
+
+
+def test_phonopy_yaml_header_of_the_si_fixture():
+    record = ev.methods_phonopy_yaml_evidence(str(SI_PHONONS / "phonopy.yaml"))
+    assert record["version"] == "4.8.1"
+    assert record["symmetry_tolerance"] == 1e-05
+    assert record["supercell_matrix"] == [[-2, 2, 2], [2, -2, 2], [2, 2, -2]]
+    assert record["atoms"] == {"primitive_cell": 2}
+    assert record["displacement_count"] is None
+
+
+def test_phonon_evidence_of_a_complete_run(tmp_path):
+    evidence = ev.collect_methods_evidence(write_si_phonon_run(tmp_path))
+    phonopy = evidence["phonopy"]
+    assert phonopy["atoms"]["supercell"] == 64
+    assert phonopy["displacement_count"] == 1
+    assert phonopy["displacement_amplitudes_angstrom"] == [0.01]
+    assert evidence["phonon_dos"]["method"] == "Tetrahedron method"
+    forces = evidence["stages"][2]
+    assert forces["force_calculations"] == 1 and forces["force_calculations_declared"] == [1]
+    assert forces["vasp"]["incar"]["ENCUT"] == 700.0
+    assert evidence["runtime"]["packages"]["phonopy"] == "4.8.1"
+
+
+# Rendering ----------------------------------------------------------------------------------------
+
+
+def test_si_phonon_methods_text(tmp_path):
+    methods, _ = si_phonon_methods(tmp_path)
+    general, geometry, phonons, figures = methods["paragraphs"]
+    assert general.startswith(
+        "Density functional theory calculations were performed with the plane-wave code VASP 6.4.1 [1–7], using the projector "
+        f"augmented-wave (PAW) method [7, 8] with the {SI_POTCAR} dataset."
+    )
+    assert "Perdew, Burke and Ernzerhof (PBE) [9]." in general
+    assert "atomate2 0.1.5 [10]" in general and "pymatgen 2026.5.4 [11]" in general
+    assert "spin" not in general
+    assert geometry.startswith("The structure was relaxed in two successive passes. In the first, the ionic positions, cell shape and cell volume were optimised")
+    assert "a plane-wave cutoff of 250 eV, a Γ-centred 8 × 8 × 8 k-point mesh and Gaussian smearing of 0.2 eV" in geometry
+    assert "converged to 10⁻⁶ eV and the residual forces were below 0.01 eV Å⁻¹" in geometry
+    assert ("The second pass started from the resulting structure with the same settings and the criteria an electronic "
+            "convergence of 10⁻⁷ eV and residual forces below 0.001 eV Å⁻¹.") in geometry
+    assert "single-point calculation at a plane-wave cutoff of 700 eV" in geometry
+    assert "hydrostatic pressure of −0.31 kbar" in geometry
+    assert "finite-displacement method with Phonopy 4.8.1 [12, 13]." in phonons
+    assert ("Atomic displacements of 0.01 Å were applied in a 64-atom supercell defined by the transformation matrix "
+            "((−2, 2, 2), (2, −2, 2), (2, 2, −2)) of the relaxed unit cell, for which symmetry required a single "
+            "displaced configuration.") in phonons
+    assert "The forces were calculated with PBE using a plane-wave cutoff of 700 eV, a Γ-centred 3 × 3 × 3 k-point mesh and Gaussian smearing of 0.05 eV" in phonons
+    assert "Hinuma et al. [14], generated with SeeK-path 2.1.0 [14, 15]" in phonons
+    assert "tetrahedron method" in phonons
+    assert figures == f"Figures were prepared with Plotly.js {PLOTLY_JS_VERSION}."
+    keys = [r["key"] for r in methods["references"]]
+    assert keys == ["kresse1993_prb47", "kresse1993_prb48", "kresse1994_prb49", "kresse1994_jpcm6", "kresse1996_cms6",
+                    "kresse1996_prb54", "kresse1999_prb59", "blochl1994_paw", "perdew1996_pbe", "ganose2025_atomate2",
+                    "ong2013_pymatgen", "togo2023_jpcm", "togo2023_jpsj", "hinuma2017_seekpath", "togo2018_spglib"]
+    assert len(set(keys)) == len(keys)
+    assert methods["references"][11]["text"] == (
+        "A. Togo, L. Chaput, T. Tadano and I. Tanaka, Implementation strategies in phonopy and phono3py, "
+        "J. Phys.: Condens. Matter 35, 353001 (2023). https://doi.org/10.1088/1361-648X/acd831")
+    assert methods["references"][9]["text"].startswith("A. M. Ganose et al., Atomate2: modular workflows")
+
+
+def test_si_bibtex_has_every_reference_and_the_text_needs_no_review(tmp_path):
+    methods, _ = si_phonon_methods(tmp_path)
+    assert methods["status"] == "complete" and methods["notes"] == []
+    assert not any(r["pending"] for r in methods["references"])
+    entries = re.findall(r"^@(\w+)\{(\w+),", methods["bibtex"], flags=re.M)
+    assert [key for _, key in entries] == [r["key"] for r in methods["references"]]
+    assert ("misc", "togo2018_spglib") in entries
+    assert "pages = {1758--1775}" in methods["bibtex"]
+    assert methods["bibtex"].count("{") == methods["bibtex"].count("}")
+    assert methods["references"][7]["text"] == (
+        "P. E. Blöchl, Projector augmented-wave method, Phys. Rev. B 50, 17953–17979 (1994). "
+        "https://doi.org/10.1103/PhysRevB.50.17953")
+    assert methods["references"][8]["text"] == (
+        "J. P. Perdew, K. Burke and M. Ernzerhof, Generalized Gradient Approximation Made Simple, "
+        "Phys. Rev. Lett. 77, 3865 (1996). https://doi.org/10.1103/PhysRevLett.77.3865")
+
+
+def test_a_pending_reference_is_marked_and_left_out_of_the_bibtex(tmp_path, monkeypatch):
+    import publication_methods.render as render
+
+    registry = copy.deepcopy(load_registry())
+    registry["references"]["perdew1996_pbe"] = {"status": "pending", "label": "Perdew, Burke and Ernzerhof (1996)",
+                                                "doi_candidate": "10.1103/PhysRevLett.77.3865"}
+    monkeypatch.setattr(render, "load_registry", lambda: registry)
+    methods, _ = si_phonon_methods(tmp_path)
+    pending = [r for r in methods["references"] if r["pending"]]
+    assert [r["number"] for r in pending] == [9]
+    assert pending[0]["text"] == "Reference pending verification: Perdew, Burke and Ernzerhof (1996)."
+    assert methods["status"] == "review"
+    assert any("[9]" in note and "pending verification" in note for note in methods["notes"])
+    assert "perdew1996_pbe" not in methods["bibtex"]
+
+
+def test_methods_text_is_deterministic_and_has_the_references(tmp_path):
+    first, evidence = si_phonon_methods(tmp_path)
+    second = build_methods(copy.deepcopy(evidence), result={"status": "success", "geometry_convergence": SI_CONVERGENCE,
+                                                            "visualizations": [{"title": "x"}]})
+    assert first == second
+    assert first["text"].split("\n\nReferences\n\n")[1].splitlines()[0].startswith("[1] G. Kresse and J. Hafner")
+    cited = {int(n) for marker in re.findall(r"\[([\d, –]+)\]", "\n".join(first["paragraphs"]))
+             for part in marker.split(", ") for n in _expand(part)}
+    assert cited == set(range(1, len(first["references"]) + 1))
+
+
+def _expand(part):
+    if "–" in part:
+        low, high = part.split("–")
+        return range(int(low), int(high) + 1)
+    return [part]
+
+
+def test_an_unmapped_phonopy_version_is_flagged_not_guessed(tmp_path):
+    methods, _ = si_phonon_methods(tmp_path, phonopy_version="5.0.0")
+    phonons = methods["paragraphs"][2]
+    assert "finite-displacement method with Phonopy 5.0.0." in phonons
+    assert not {"togo2023_jpcm", "togo2023_jpsj", "togo2015_scripta"} & {r["key"] for r in methods["references"]}
+    assert any("Phonopy 5.0.0 has no verified citation guidance" in n for n in methods["notes"])
+    assert any("runtime record lists 4.8.1" in n for n in methods["notes"])
+
+
+def test_versions_fall_back_to_the_prepared_record_and_are_otherwise_unrecorded(tmp_path):
+    context = write_si_phonon_run(tmp_path, runtime=False)
+    evidence = ev.collect_methods_evidence(context)
+    unrecorded = build_methods(evidence, result={"status": "success"})
+    assert "Calculations were set up and run with atomate2, with input generation and analysis by pymatgen." in unrecorded["paragraphs"][0]
+    assert "Phonopy 4.8.1 [" in unrecorded["paragraphs"][2]  # from phonopy.yaml
+    assert any("atomate2 version was not recorded" in n for n in unrecorded["notes"])
+    prepared = build_methods(evidence, result={"status": "success"},
+                             submission_spec={"runtime_parity": {"packages": {"atomate2": "0.1.5", "pymatgen": "2026.5.4"}}})
+    assert "atomate2 0.1.5 [" in prepared["paragraphs"][0]
+
+
+def test_hse06_soc_dft_u_and_d3_treatments_and_their_references(tmp_path):
+    base = {"ENCUT": 620.0, "EDIFF": 1e-06, "ISMEAR": 0, "SIGMA": 0.05, "NSW": 0}
+    static = {**base, "LHFCALC": True, "HFSCREEN": 0.2, "AEXX": 0.25, "LSORBIT": True, "IVDW": 12,
+              "LDAU": True, "LDAUTYPE": 2, "LDAUL": [2, -1], "LDAUU": [5.3, 0.0], "LDAUJ": [0.0, 0.0]}
+    (tmp_path / "s1").mkdir()
+    (tmp_path / "s1" / "vasprun.xml").write_text(vasprun_header_xml(
+        static, potcars=((1, "Ni", "PAW_PBE Ni_pv 06Sep2000"), (1, "O", "PAW_PBE O 08Apr2002"))), encoding="utf-8")
+    evidence = ev.collect_methods_evidence({"run_dir": str(tmp_path), "stages": [
+        {"index": 1, "stage_type": "static", "theory": "hse06", "modifiers": ["soc"], "dir": str(tmp_path / "s1")}]})
+    methods = build_methods(evidence, result={"status": "success"})
+    general = methods["paragraphs"][0]
+    assert "HSE06 screened hybrid functional" in general
+    assert "spin–orbit coupling (non-collinear)" in general
+    assert "Dudarev et al. [" in general and "U_eff = 5.3 eV on Ni d" in general
+    assert "DFT-D3 dispersion correction with Becke–Johnson damping" in general
+    assert "PAW_PBE Ni_pv 06Sep2000 and PAW_PBE O 08Apr2002 datasets" in general
+    keys = {r["key"] for r in methods["references"]}
+    assert {"heyd2003_hse", "heyd2006_hse_erratum", "krukau2006_hse06", "paier2006_hybrids_solids", "grimme2010_d3",
+            "grimme2011_d3bj", "dudarev1998_dftu", "steiner2016_soc"} <= keys
+    assert not any("spin" in n or "pending" in n for n in methods["notes"])
+    assert "A self-consistent HSE06 static calculation was performed" in methods["paragraphs"][1]
+
+
+def test_a_specified_theory_that_was_not_executed_is_flagged(tmp_path):
+    (tmp_path / "s1").mkdir()
+    (tmp_path / "s1" / "vasprun.xml").write_text(vasprun_header_xml(STATIC), encoding="utf-8")
+    evidence = ev.collect_methods_evidence({"run_dir": str(tmp_path), "stages": [
+        {"index": 1, "stage_type": "static", "theory": "hse06", "modifiers": [], "dir": str(tmp_path / "s1")}]})
+    methods = build_methods(evidence, result={"status": "success"})
+    assert any("specified as hse06 but executed with pbe" in n for n in methods["notes"])
+    assert "tetrahedron method with Blöchl corrections [" in methods["paragraphs"][1]
+
+
+def test_pbe_band_structure_path_and_explicit_hse_band_kpoints(tmp_path):
+    (tmp_path / "s1").mkdir()
+    (tmp_path / "s2").mkdir()
+    (tmp_path / "s1" / "vasprun.xml").write_text(vasprun_header_xml(STATIC), encoding="utf-8")
+    band = {"ENCUT": 620.0, "EDIFF": 1e-06, "ISMEAR": 0, "SIGMA": 0.05, "LHFCALC": True, "HFSCREEN": 0.2, "AEXX": 0.25}
+    (tmp_path / "s2" / "vasprun.xml").write_text(vasprun_header_xml(band, explicit=(10, 40)), encoding="utf-8")
+    evidence = ev.collect_methods_evidence({"run_dir": str(tmp_path), "stages": [
+        {"index": 1, "stage_type": "static", "theory": "pbe", "modifiers": [], "dir": str(tmp_path / "s1")},
+        {"index": 2, "stage_type": "band_structure", "theory": "hse06", "modifiers": [], "dir": str(tmp_path / "s2")}]})
+    methods = build_methods(evidence, result={"status": "success"})
+    assert "PBE (PBE) [" not in methods["paragraphs"][0]
+    assert "for the static calculations" in methods["paragraphs"][0]
+    assert "for the band-structure calculations" in methods["paragraphs"][0]
+    assert ("The HSE06 band structure was computed self-consistently, with 40 zero-weight k-points along the "
+            "high-symmetry path of Setyawan and Curtarolo [") in methods["paragraphs"][1]
+
+
+def test_unreadable_outputs_give_no_methods_text(tmp_path):
+    evidence = ev.collect_methods_evidence({"run_dir": str(tmp_path), "stages": [
+        {"index": 1, "stage_type": "static", "theory": "pbe", "modifiers": [], "dir": str(tmp_path / "missing")}]})
+    assert build_methods(evidence)["status"] == "unavailable"
+    assert build_methods(None)["status"] == "unavailable"
+
+
+# Integration --------------------------------------------------------------------------------------
+
+
+def test_remote_evidence_script_runs_standalone_and_reads_the_run(tmp_path):
+    import subprocess
+    import sys
+
+    from publication_methods.context import evidence_from_stdout, remote_evidence_source
+
+    context = write_si_phonon_run(tmp_path)
+    script = tmp_path / "evidence_script.py"
+    script.write_text(remote_evidence_source(context), encoding="utf-8")
+    # Isolated interpreter, no repository on the path: exactly what POWER receives.
+    run = subprocess.run([sys.executable, "-I", str(script)], capture_output=True, text=True, cwd=tmp_path, timeout=60)
+    assert run.returncode == 0, run.stderr
+    evidence = evidence_from_stdout(run.stdout)
+    assert evidence["phonopy"]["version"] == "4.8.1"
+    assert evidence == json.loads(json.dumps(ev.collect_methods_evidence(context)))
+
+
+def test_methods_context_for_the_recorded_stage_directories():
+    from backend.calculations.models import WorkflowSpec
+
+    spec = WorkflowSpec.from_dict({"stages": [
+        {"stage_type": "relax", "theory": "pbe"}, {"stage_type": "relax", "theory": "pbe"},
+        {"stage_type": "phonon_forces", "theory": "pbe"}]}) if hasattr(WorkflowSpec, "from_dict") else None
+    if spec is None:
+        pytest.skip("WorkflowSpec.from_dict is not available")
+    location = {"run_dir": "/bmd/run/", "workflow_spec": spec, "output_dir": "/bmd/run/stage_02",
+                "optional_result_file_paths": {"phonopy_yaml": "/bmd/run/stage_03/g/phonopy.yaml"}}
+    context = methods_context(location, {"paths": {"stage_dirs": {"stage_01": "/elsewhere/stage_01"}}})
+    assert [s["dir"] for s in context["stages"]] == ["/elsewhere/stage_01", "/bmd/run/stage_02", "/bmd/run/stage_03"]
+    assert [s["stage_type"] for s in context["stages"]] == ["relax", "relax", "phonon_forces"]
+    assert context["phonopy_yaml"] == "/bmd/run/stage_03/g/phonopy.yaml"
+
+
+def test_with_methods_never_breaks_a_result(monkeypatch):
+    import publication_methods.context as context_module
+
+    clear_methods_cache()
+    failed = {"status": "failed"}
+    assert with_methods(failed, {"job_id": "1"}) is failed
+    assert with_methods(None, {"job_id": "1"}) is None
+
+    def broken(*args, **kwargs):
+        raise OSError("no connection")
+
+    monkeypatch.setattr(context_module, "collect_evidence", broken)
+    result = {"status": "success", "run_dir": "/r", "final_energy_ev": -1.0}
+    assert with_methods(result, {"job_id": "1"}) == {"status": "success", "run_dir": "/r", "final_energy_ev": -1.0}
+
+
+def test_template_plotly_version_matches_the_methods_text():
+    template = (ROOT / "templates" / "index.html").read_text(encoding="utf-8")
+    assert f"plotly-{PLOTLY_JS_VERSION}.min.js" in template or f"plotly.js@{PLOTLY_JS_VERSION}" in template
+
+
+def test_completed_phonon_result_carries_its_methods_section(tmp_path):
+    """Results load unchanged; one extra read-only command reads the evidence and the Methods text is added."""
+
+    import subprocess
+    import sys
+
+    import test_results as result_cases
+
+    from backend.remote import RemoteCommandResult
+    from backend.results import clear_results_cache, load_results_for_completed_job
+
+    context = write_si_phonon_run(tmp_path)
+    run_dir = context["run_dir"]
+    workflow = {"stages": [
+        {"stage_type": "relax", "theory": "pbe", "modifiers": [], "label": None, "options": {}},
+        {"stage_type": "relax", "theory": "pbe", "modifiers": [], "label": None, "options": {}},
+        {"stage_type": "phonon_forces", "theory": "pbe", "modifiers": [], "label": None, "options": {}},
+    ], "label": None, "recipe": "phonons"}
+    spec = {
+        **result_cases.submission_spec,
+        "flow_spec": {"workflow_spec": workflow, "workflow": "custom_workflow", "potcar_functional": "PBE_64"},
+        "paths": {"run_dir": run_dir, "result_dir": f"{run_dir}/stage_03",
+                  "stage_dirs": {f"stage_0{i}": f"{run_dir}/stage_0{i}" for i in (1, 2, 3)}},
+    }
+    sources = []
+
+    class Runner(result_cases.RemoteParserRunner):
+        def is_file(self, remote_path):
+            return Path(remote_path).is_file() or super().is_file(remote_path)
+
+        def run_python(self, source, **kwargs):
+            sources.append(source)
+            if "collect_methods_evidence" not in source:
+                return super().run_python(source, **kwargs)
+            assert "parse_result_paths" not in source
+            run = subprocess.run([sys.executable, "-I", "-c", source], capture_output=True, text=True, timeout=60)
+            return RemoteCommandResult(command="evidence", returncode=run.returncode, stdout=run.stdout,
+                                       stderr=run.stderr, elapsed_s=0.1)
+
+    clear_results_cache()
+    clear_methods_cache()
+    plain = load_results_for_completed_job(result_cases.monitoring_success, submission_spec=spec,
+                                           runner_factory=lambda: Runner(), cache=False)
+    assert "methods" not in plain and len(sources) == 1
+    result = with_methods(plain, result_cases.monitoring_success, spec, runner_factory=lambda: Runner())
+    assert len(sources) == 2
+    assert {k: v for k, v in result.items() if k != "methods"} == plain
+    assert result["methods"]["paragraphs"][2].startswith(
+        "Harmonic phonons were calculated by the finite-displacement method with Phonopy 4.8.1 [")
+    # A second view uses the cached Methods section: no further remote command.
+    again = with_methods(plain, result_cases.monitoring_success, spec, runner_factory=lambda: Runner())
+    assert again["methods"] == result["methods"] and len(sources) == 2
+
+
+def _render(summary_extra):
+    import main
+    from starlette.requests import Request
+
+    summary = {
+        "status": "success", "title": "Results Summary", "final_energy_ev": -10.0, "energy_per_atom_ev": -5.0,
+        "ionic_steps": 3, "electronic_convergence": True, "ionic_convergence": True, "final_formula": "Si", "natoms": 2,
+        "files": {}, "diagnostics": {}, "visualizations": [], "viewer": {"format": "cif", "source": "CONTCAR", "cif": ""},
+        **summary_extra,
+    }
+    request = Request({"type": "http", "method": "POST", "path": "/resume", "headers": []})
+    page = main.templates.get_template("index.html")
+    return page.render(request=request, **main.page_context(results_summary=summary, show_submitted_workflow=True))
+
+
+def test_results_page_shows_the_methods_card_with_copy_and_bibtex(tmp_path):
+    import html as html_lib
+    import urllib.parse
+
+    methods, _ = si_phonon_methods(tmp_path)
+    without = _render({})
+    page = _render({"methods": methods})
+    assert "data-methods-section" not in without
+    assert page.count("data-methods-section") == 1
+    assert page.index("data-methods-section") < page.index("<summary>Results Diagnostics</summary>")
+    section = page[page.index("data-methods-section"):page.index("<summary>Results Diagnostics</summary>")]
+    assert "data-copy-input" in section
+    copied = re.search(r'<pre class="input-preview" hidden>(.*?)</pre>', section, flags=re.S).group(1)
+    assert html_lib.unescape(copied) == methods["text"]
+    href = re.search(r'download="methods_references.bib"\s+href="data:application/x-bibtex;charset=utf-8,([^"]*)"', section).group(1)
+    assert urllib.parse.unquote(html_lib.unescape(href)) == methods["bibtex"]
+    assert "P. E. Blöchl, Projector augmented-wave method" in section
+    assert "Check before use" not in section  # the Si text has nothing to flag
+    # The rest of the results page is unchanged by the card.
+    assert without == _render({"methods": {"status": "unavailable"}})
+    assert page.replace(section, "") .count("Results Diagnostics") == without.count("Results Diagnostics")
+
+
+def test_the_methods_package_stays_outside_the_runtime_package():
+    from backend.runtime_package import build_runtime_package_manifest, runtime_package_manifest_digest
+
+    manifest = build_runtime_package_manifest()
+    assert not any("methods" in path for path in manifest)
+    assert runtime_package_manifest_digest(manifest) == (
+        "09f75d912e345e753ac69f2d8064a1dd8b265ae09b879925b91bbe38d7439e51")
+    for path in (ROOT / "backend").rglob("*.py"):
+        assert "publication_methods" not in path.read_text(encoding="utf-8"), path
+
+
+def test_validation_tool_renders_the_page_checks(tmp_path):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("methods_validation", ROOT / "tools" / "methods_validation.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    methods, _ = si_phonon_methods(tmp_path)
+    summary = {
+        "status": "success", "title": "Results Summary", "final_energy_ev": -10.0, "energy_per_atom_ev": -5.0,
+        "ionic_steps": 3, "electronic_convergence": True, "ionic_convergence": True, "final_formula": "Si", "natoms": 2,
+        "files": {}, "diagnostics": {}, "visualizations": [], "viewer": {"format": "cif", "source": "CONTCAR", "cif": ""},
+        "methods": methods,
+    }
+    checks = tool.render_page(summary)
+    assert checks["methods_card"] == 1 and checks["results_diagnostics"] is True
+    source = (ROOT / "tools" / "methods_validation.py").read_text(encoding="utf-8")
+    for forbidden in ("put_text", "put_bytes", "upload_file", "remove(", "rename(", "sbatch", "scancel", "start_background"):
+        assert forbidden not in source

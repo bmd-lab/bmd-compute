@@ -1,0 +1,1202 @@
+{
+ "schema": "bmd_compute.citation_registry",
+ "schema_version": 1,
+ "policy": "References are verified once, when added, against the sources named in each entry (publisher pages or bibliographic databases, and the VASP documentation for which paper a VASP method cites). Pending entries are never rendered as references.",
+ "references": {
+  "kresse1993_prb47": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Kresse",
+     "G."
+    ],
+    [
+     "Hafner",
+     "J."
+    ]
+   ],
+   "title": "Ab initio molecular dynamics for liquid metals",
+   "journal": "Phys. Rev. B",
+   "volume": "47",
+   "pages": "558–561",
+   "year": 1993,
+   "doi": "10.1103/PhysRevB.47.558",
+   "verified": {
+    "source": "https://www.vasp.at/learn/papers/ (VASP 'Papers' page, retrieved 2026-11-29)",
+    "date": "2026-11-29"
+   }
+  },
+  "kresse1993_prb48": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Kresse",
+     "G."
+    ],
+    [
+     "Hafner",
+     "J."
+    ]
+   ],
+   "title": "Ab initio molecular dynamics for open-shell transition metals",
+   "journal": "Phys. Rev. B",
+   "volume": "48",
+   "pages": "13115–13118",
+   "year": 1993,
+   "doi": "10.1103/PhysRevB.48.13115",
+   "verified": {
+    "source": "https://www.vasp.at/learn/papers/ (VASP 'Papers' page, retrieved 2026-11-29)",
+    "date": "2026-11-29"
+   }
+  },
+  "kresse1994_prb49": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Kresse",
+     "G."
+    ],
+    [
+     "Hafner",
+     "J."
+    ]
+   ],
+   "title": "Ab initio molecular-dynamics simulation of the liquid-metal–amorphous-semiconductor transition in germanium",
+   "journal": "Phys. Rev. B",
+   "volume": "49",
+   "pages": "14251–14269",
+   "year": 1994,
+   "doi": "10.1103/PhysRevB.49.14251",
+   "verified": {
+    "source": "https://www.vasp.at/learn/papers/ (VASP 'Papers' page, retrieved 2026-11-29)",
+    "date": "2026-11-29"
+   }
+  },
+  "kresse1994_jpcm6": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Kresse",
+     "G."
+    ],
+    [
+     "Hafner",
+     "J."
+    ]
+   ],
+   "title": "Norm-conserving and ultrasoft pseudopotentials for first-row and transition elements",
+   "journal": "J. Phys.: Condens. Matter",
+   "volume": "6",
+   "pages": "8245–8257",
+   "year": 1994,
+   "doi": "10.1088/0953-8984/6/40/015",
+   "verified": {
+    "source": "https://www.vasp.at/learn/papers/ (VASP 'Papers' page, retrieved 2026-11-29)",
+    "date": "2026-11-29"
+   }
+  },
+  "kresse1996_cms6": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Kresse",
+     "G."
+    ],
+    [
+     "Furthmüller",
+     "J."
+    ]
+   ],
+   "title": "Efficiency of ab-initio total energy calculations for metals and semiconductors using a plane-wave basis set",
+   "journal": "Comput. Mater. Sci.",
+   "volume": "6",
+   "pages": "15–50",
+   "year": 1996,
+   "doi": "10.1016/0927-0256(96)00008-0",
+   "verified": {
+    "source": "https://www.vasp.at/learn/papers/ (VASP 'Papers' page, retrieved 2026-11-29)",
+    "date": "2026-11-29"
+   }
+  },
+  "kresse1996_prb54": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Kresse",
+     "G."
+    ],
+    [
+     "Furthmüller",
+     "J."
+    ]
+   ],
+   "title": "Efficient iterative schemes for ab initio total-energy calculations using a plane-wave basis set",
+   "journal": "Phys. Rev. B",
+   "volume": "54",
+   "pages": "11169–11186",
+   "year": 1996,
+   "doi": "10.1103/PhysRevB.54.11169",
+   "verified": {
+    "source": "https://www.vasp.at/learn/papers/ (VASP 'Papers' page, retrieved 2026-11-29)",
+    "date": "2026-11-29"
+   }
+  },
+  "kresse1999_prb59": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Kresse",
+     "G."
+    ],
+    [
+     "Joubert",
+     "D."
+    ]
+   ],
+   "title": "From ultrasoft pseudopotentials to the projector augmented-wave method",
+   "journal": "Phys. Rev. B",
+   "volume": "59",
+   "pages": "1758–1775",
+   "year": 1999,
+   "doi": "10.1103/PhysRevB.59.1758",
+   "verified": {
+    "source": "https://www.vasp.at/learn/papers/ (VASP 'Papers' page, retrieved 2026-11-29)",
+    "date": "2026-11-29"
+   }
+  },
+  "togo2015_scripta": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Togo",
+     "A."
+    ],
+    [
+     "Tanaka",
+     "I."
+    ]
+   ],
+   "title": "First principles phonon calculations in materials science",
+   "journal": "Scr. Mater.",
+   "volume": "108",
+   "pages": "1–5",
+   "year": 2015,
+   "doi": "10.1016/j.scriptamat.2015.07.021",
+   "verified": {
+    "source": "phonopy doc/citation.md at release tags v2.15.0–v2.20.0 (github.com/phonopy/phonopy)",
+    "date": "2026-11-29"
+   }
+  },
+  "togo2023_jpcm": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Togo",
+     "A."
+    ],
+    [
+     "Chaput",
+     "L."
+    ],
+    [
+     "Tadano",
+     "T."
+    ],
+    [
+     "Tanaka",
+     "I."
+    ]
+   ],
+   "title": "Implementation strategies in phonopy and phono3py",
+   "journal": "J. Phys.: Condens. Matter",
+   "volume": "35",
+   "pages": "353001",
+   "year": 2023,
+   "doi": "10.1088/1361-648X/acd831",
+   "issue": "35",
+   "verified": {
+    "source": "phonopy doc/citation.md at release tags v2.20.0–v4.11.0, including v4.8.1",
+    "date": "2026-11-29"
+   }
+  },
+  "togo2023_jpsj": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Togo",
+     "A."
+    ]
+   ],
+   "title": "First-principles Phonon Calculations with Phonopy and Phono3py",
+   "journal": "J. Phys. Soc. Jpn.",
+   "volume": "92",
+   "pages": "012001",
+   "year": 2023,
+   "doi": "10.7566/JPSJ.92.012001",
+   "issue": "1",
+   "verified": {
+    "source": "phonopy doc/citation.md at release tags v2.17.2–v4.11.0, including v4.8.1",
+    "date": "2026-11-29"
+   }
+  },
+  "ong2013_pymatgen": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Ong",
+     "S. P."
+    ],
+    [
+     "Richards",
+     "W. D."
+    ],
+    [
+     "Jain",
+     "A."
+    ],
+    [
+     "Hautier",
+     "G."
+    ],
+    [
+     "Kocher",
+     "M."
+    ],
+    [
+     "Cholia",
+     "S."
+    ],
+    [
+     "Gunter",
+     "D."
+    ],
+    [
+     "Chevrier",
+     "V."
+    ],
+    [
+     "Persson",
+     "K. A."
+    ],
+    [
+     "Ceder",
+     "G."
+    ]
+   ],
+   "title": "Python Materials Genomics (pymatgen): A Robust, Open-Source Python Library for Materials Analysis",
+   "journal": "Comput. Mater. Sci.",
+   "volume": "68",
+   "pages": "314–319",
+   "year": 2013,
+   "doi": "10.1016/j.commatsci.2012.10.028",
+   "verified": {
+    "source": "pymatgen 2026.5.4 package metadata, 'How to cite'",
+    "date": "2026-11-29"
+   }
+  },
+  "ganose2025_atomate2": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Ganose",
+     "A. M."
+    ],
+    [
+     "Sahasrabuddhe",
+     "H."
+    ],
+    [
+     "Asta",
+     "M."
+    ],
+    [
+     "Beck",
+     "K."
+    ],
+    [
+     "Biswas",
+     "T."
+    ],
+    [
+     "Bonkowski",
+     "A."
+    ],
+    [
+     "Bustamante",
+     "J."
+    ],
+    [
+     "Chen",
+     "X."
+    ],
+    [
+     "Chiang",
+     "Y."
+    ],
+    [
+     "Chrzan",
+     "D. C."
+    ],
+    [
+     "Clary",
+     "J."
+    ],
+    [
+     "Cohen",
+     "O. A."
+    ],
+    [
+     "Ertural",
+     "C."
+    ],
+    [
+     "Gallant",
+     "M. C."
+    ],
+    [
+     "George",
+     "J."
+    ],
+    [
+     "Gerits",
+     "S."
+    ],
+    [
+     "Goodall",
+     "R. E. A."
+    ],
+    [
+     "Guha",
+     "R. D."
+    ],
+    [
+     "Hautier",
+     "G."
+    ],
+    [
+     "Horton",
+     "M."
+    ],
+    [
+     "Inizan",
+     "T. J."
+    ],
+    [
+     "Kaplan",
+     "A. D."
+    ],
+    [
+     "Kingsbury",
+     "R. S."
+    ],
+    [
+     "Kuner",
+     "M. C."
+    ],
+    [
+     "Li",
+     "B."
+    ],
+    [
+     "Linn",
+     "X."
+    ],
+    [
+     "McDermott",
+     "M. J."
+    ],
+    [
+     "Mohanakrishnan",
+     "R. S."
+    ],
+    [
+     "Naik",
+     "A. A."
+    ],
+    [
+     "Neaton",
+     "J. B."
+    ],
+    [
+     "Parmar",
+     "S. M."
+    ],
+    [
+     "Persson",
+     "K. A."
+    ],
+    [
+     "Petretto",
+     "G."
+    ],
+    [
+     "Purcell",
+     "T. A. R."
+    ],
+    [
+     "Ricci",
+     "F."
+    ],
+    [
+     "Rich",
+     "B."
+    ],
+    [
+     "Riebesell",
+     "J."
+    ],
+    [
+     "Rignanese",
+     "G.-M."
+    ],
+    [
+     "Rosen",
+     "A. S."
+    ],
+    [
+     "Scheffler",
+     "M."
+    ],
+    [
+     "Schmidt",
+     "J."
+    ],
+    [
+     "Shen",
+     "J.-X."
+    ],
+    [
+     "Sobolev",
+     "A."
+    ],
+    [
+     "Sundararaman",
+     "R."
+    ],
+    [
+     "Tezak",
+     "C."
+    ],
+    [
+     "Trinquet",
+     "V."
+    ],
+    [
+     "Varley",
+     "J. B."
+    ],
+    [
+     "Vigil-Fowler",
+     "D."
+    ],
+    [
+     "Wang",
+     "D."
+    ],
+    [
+     "Waroquiers",
+     "D."
+    ],
+    [
+     "Wen",
+     "M."
+    ],
+    [
+     "Yang",
+     "H."
+    ],
+    [
+     "Zheng",
+     "H."
+    ],
+    [
+     "Zheng",
+     "J."
+    ],
+    [
+     "Zhu",
+     "Z."
+    ],
+    [
+     "Jain",
+     "A."
+    ]
+   ],
+   "title": "Atomate2: modular workflows for materials science",
+   "journal": "Digital Discovery",
+   "year": 2025,
+   "doi": "10.1039/D5DD00019J",
+   "verified": {
+    "source": "atomate2 0.1.5 package metadata, citation BibTeX",
+    "date": "2026-11-29"
+   }
+  },
+  "setyawan2010_kpath": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Setyawan",
+     "W."
+    ],
+    [
+     "Curtarolo",
+     "S."
+    ]
+   ],
+   "title": "High-throughput electronic band structure calculations: Challenges and tools",
+   "journal": "Comput. Mater. Sci.",
+   "volume": "49",
+   "pages": "299–312",
+   "year": 2010,
+   "doi": "10.1016/j.commatsci.2010.05.010",
+   "issue": "2",
+   "verified": {
+    "source": "pymatgen-core 2026.7.16 KPathSetyawanCurtarolo docstring (HighSymmKpath default path_type)",
+    "date": "2026-11-29"
+   }
+  },
+  "hinuma2017_seekpath": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Hinuma",
+     "Y."
+    ],
+    [
+     "Pizzi",
+     "G."
+    ],
+    [
+     "Kumagai",
+     "Y."
+    ],
+    [
+     "Oba",
+     "F."
+    ],
+    [
+     "Tanaka",
+     "I."
+    ]
+   ],
+   "title": "Band structure diagram paths based on crystallography",
+   "journal": "Comput. Mater. Sci.",
+   "volume": "128",
+   "pages": "140–184",
+   "year": 2017,
+   "doi": "10.1016/j.commatsci.2016.10.015",
+   "verified": {
+    "source": "seekpath 2.1.0 package metadata 'How to cite' and pymatgen-core 2026.7.16 KPathSeek docstring",
+    "date": "2026-11-29"
+   }
+  },
+  "togo2018_spglib": {
+   "status": "verified",
+   "type": "preprint",
+   "authors": [
+    [
+     "Togo",
+     "A."
+    ],
+    [
+     "Tanaka",
+     "I."
+    ]
+   ],
+   "title": "Spglib: a software library for crystal symmetry search",
+   "journal": "arXiv",
+   "pages": "1808.01590",
+   "year": 2018,
+   "eprint": "1808.01590",
+   "verified": {
+    "source": "seekpath 2.1.0 package metadata 'How to cite'",
+    "date": "2026-11-29"
+   }
+  },
+  "blochl1994_paw": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Blöchl",
+     "P. E."
+    ]
+   ],
+   "title": "Projector augmented-wave method",
+   "journal": "Phys. Rev. B",
+   "volume": "50",
+   "pages": "17953–17979",
+   "year": 1994,
+   "doi": "10.1103/PhysRevB.50.17953",
+   "issue": "24",
+   "verified": {
+    "source": "VASP Wiki 'Projector-augmented-wave formalism' (reference 1); Scilit record of DOI 10.1103/physrevb.50.17953 (volume, issue, pages); NASA ADS 1994PhRvB..5017953B (title)",
+    "date": "2026-11-29"
+   }
+  },
+  "perdew1996_pbe": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Perdew",
+     "J. P."
+    ],
+    [
+     "Burke",
+     "K."
+    ],
+    [
+     "Ernzerhof",
+     "M."
+    ]
+   ],
+   "title": "Generalized Gradient Approximation Made Simple",
+   "journal": "Phys. Rev. Lett.",
+   "volume": "77",
+   "pages": "3865",
+   "year": 1996,
+   "doi": "10.1103/PhysRevLett.77.3865",
+   "issue": "18",
+   "verified": {
+    "source": "APS publisher page journals.aps.org/prl/abstract/10.1103/PhysRevLett.77.3865",
+    "date": "2026-11-29"
+   }
+  },
+  "furness2020_r2scan": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Furness",
+     "J. W."
+    ],
+    [
+     "Kaplan",
+     "A. D."
+    ],
+    [
+     "Ning",
+     "J."
+    ],
+    [
+     "Perdew",
+     "J. P."
+    ],
+    [
+     "Sun",
+     "J."
+    ]
+   ],
+   "title": "Accurate and Numerically Efficient r2SCAN Meta-Generalized Gradient Approximation",
+   "journal": "J. Phys. Chem. Lett.",
+   "volume": "11",
+   "pages": "8208",
+   "year": 2020,
+   "doi": "10.1021/acs.jpclett.0c02405",
+   "verified": {
+    "source": "ACS publisher page title and DOI (pubs.acs.org/doi/full/10.1021/acs.jpclett.0c02405); arXiv:2008.03374 (authors); journal, volume and first page as cited by the authors (APS March Meeting 2021, J20.00002) and the VASP Wiki METAGGA page",
+    "date": "2026-11-29"
+   }
+  },
+  "heyd2003_hse": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Heyd",
+     "J."
+    ],
+    [
+     "Scuseria",
+     "G. E."
+    ],
+    [
+     "Ernzerhof",
+     "M."
+    ]
+   ],
+   "title": "Hybrid functionals based on a screened Coulomb potential",
+   "journal": "J. Chem. Phys.",
+   "volume": "118",
+   "pages": "8207–8215",
+   "year": 2003,
+   "doi": "10.1063/1.1564060",
+   "issue": "18",
+   "verified": {
+    "source": "AIP Publishing article page (article 460359); issue from the Scilit record",
+    "date": "2026-11-29"
+   }
+  },
+  "heyd2006_hse_erratum": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Heyd",
+     "J."
+    ],
+    [
+     "Scuseria",
+     "G. E."
+    ],
+    [
+     "Ernzerhof",
+     "M."
+    ]
+   ],
+   "title": "Erratum: “Hybrid functionals based on a screened Coulomb potential” [J. Chem. Phys. 118, 8207 (2003)]",
+   "journal": "J. Chem. Phys.",
+   "volume": "124",
+   "pages": "219906",
+   "year": 2006,
+   "doi": "10.1063/1.2204597",
+   "issue": "21",
+   "verified": {
+    "source": "AIP Publishing article page (article 895871)",
+    "date": "2026-11-29"
+   }
+  },
+  "krukau2006_hse06": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Krukau",
+     "A. V."
+    ],
+    [
+     "Vydrov",
+     "O. A."
+    ],
+    [
+     "Izmaylov",
+     "A. F."
+    ],
+    [
+     "Scuseria",
+     "G. E."
+    ]
+   ],
+   "title": "Influence of the exchange screening parameter on the performance of screened hybrid functionals",
+   "journal": "J. Chem. Phys.",
+   "volume": "125",
+   "pages": "224106",
+   "year": 2006,
+   "doi": "10.1063/1.2404663",
+   "issue": "22",
+   "verified": {
+    "source": "AIP Publishing article page (article 953719); VASP Wiki 'List of hybrid functionals' (HSE06)",
+    "date": "2026-11-29"
+   }
+  },
+  "paier2006_hybrids_solids": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Paier",
+     "J."
+    ],
+    [
+     "Marsman",
+     "M."
+    ],
+    [
+     "Hummer",
+     "K."
+    ],
+    [
+     "Kresse",
+     "G."
+    ],
+    [
+     "Gerber",
+     "I. C."
+    ],
+    [
+     "Ángyán",
+     "J. G."
+    ]
+   ],
+   "title": "Screened hybrid density functionals applied to solids",
+   "journal": "J. Chem. Phys.",
+   "volume": "124",
+   "pages": "154709",
+   "year": 2006,
+   "doi": "10.1063/1.2187006",
+   "verified": {
+    "source": "VASP 'Papers' page, Hybrid functionals section (citation); DOI from the CiteDrive record",
+    "date": "2026-11-29"
+   }
+  },
+  "grimme2010_d3": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Grimme",
+     "S."
+    ],
+    [
+     "Antony",
+     "J."
+    ],
+    [
+     "Ehrlich",
+     "S."
+    ],
+    [
+     "Krieg",
+     "H."
+    ]
+   ],
+   "title": "A consistent and accurate ab initio parametrization of density functional dispersion correction (DFT-D) for the 94 elements H-Pu",
+   "journal": "J. Chem. Phys.",
+   "volume": "132",
+   "pages": "154104",
+   "year": 2010,
+   "doi": "10.1063/1.3382344",
+   "issue": "15",
+   "verified": {
+    "source": "PubMed 20423165 (title, volume, issue, article, DOI); DFT-D3 page of the Grimme group, University of Bonn (authors and citation); VASP Wiki IVDW (IVDW = 11)",
+    "date": "2026-11-29"
+   }
+  },
+  "grimme2011_d3bj": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Grimme",
+     "S."
+    ],
+    [
+     "Ehrlich",
+     "S."
+    ],
+    [
+     "Goerigk",
+     "L."
+    ]
+   ],
+   "title": "Effect of the damping function in dispersion corrected density functional theory",
+   "journal": "J. Comput. Chem.",
+   "volume": "32",
+   "pages": "1456",
+   "year": 2011,
+   "doi": "10.1002/jcc.21759",
+   "verified": {
+    "source": "Wiley Online Library page title and DOI (onlinelibrary.wiley.com/doi/10.1002/jcc.21759); VASP Wiki IVDW (authors, volume, page; IVDW = 12); DFT-D3 page of the Grimme group (to be cited with the 2010 paper for BJ damping)",
+    "date": "2026-11-29"
+   }
+  },
+  "dudarev1998_dftu": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Dudarev",
+     "S. L."
+    ],
+    [
+     "Botton",
+     "G. A."
+    ],
+    [
+     "Savrasov",
+     "S. Y."
+    ],
+    [
+     "Humphreys",
+     "C. J."
+    ],
+    [
+     "Sutton",
+     "A. P."
+    ]
+   ],
+   "title": "Electron-energy-loss spectra and the structural stability of nickel oxide: An LSDA+U study",
+   "journal": "Phys. Rev. B",
+   "volume": "57",
+   "pages": "1505–1509",
+   "year": 1998,
+   "doi": "10.1103/PhysRevB.57.1505",
+   "issue": "3",
+   "verified": {
+    "source": "Scilit record of the DOI and McMaster University Experts record (both: title, authors, volume, issue, pages); VASP Wiki LDAUTYPE (LDAUTYPE = 2)",
+    "date": "2026-11-29"
+   }
+  },
+  "blochl1994_tetrahedron": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Blöchl",
+     "P. E."
+    ],
+    [
+     "Jepsen",
+     "O."
+    ],
+    [
+     "Andersen",
+     "O. K."
+    ]
+   ],
+   "title": "Improved tetrahedron method for Brillouin-zone integrations",
+   "journal": "Phys. Rev. B",
+   "volume": "49",
+   "pages": "16223",
+   "year": 1994,
+   "doi": "10.1103/PhysRevB.49.16223",
+   "issue": "23",
+   "verified": {
+    "source": "APS publisher page journals.aps.org/prb/abstract/10.1103/PhysRevB.49.16223; VASP Wiki ISMEAR (ISMEAR = -5)",
+    "date": "2026-11-29"
+   }
+  },
+  "steiner2016_soc": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Steiner",
+     "S."
+    ],
+    [
+     "Khmelevskyi",
+     "S."
+    ],
+    [
+     "Marsman",
+     "M."
+    ],
+    [
+     "Kresse",
+     "G."
+    ]
+   ],
+   "title": "Calculation of the magnetic anisotropy with projected-augmented-wave methodology and the case study of disordered Fe1−xCox alloys",
+   "journal": "Phys. Rev. B",
+   "volume": "93",
+   "pages": "224425",
+   "year": 2016,
+   "doi": "10.1103/PhysRevB.93.224425",
+   "issue": "22",
+   "verified": {
+    "source": "VASP Wiki LSORBIT (the reference for spin–orbit coupling); TU Wien repositum record (title, issue)",
+    "date": "2026-11-29"
+   }
+  }
+ },
+ "software": {
+  "vasp": {
+   "display": "VASP",
+   "version_source": "vasprun.xml generator",
+   "guidance": [
+    {
+     "versions": {
+      "any": true
+     },
+     "cite": [
+      "kresse1993_prb47",
+      "kresse1993_prb48",
+      "kresse1994_prb49",
+      "kresse1994_jpcm6",
+      "kresse1996_cms6",
+      "kresse1996_prb54",
+      "kresse1999_prb59"
+     ],
+     "source": "https://www.vasp.at/learn/papers/ (VASP 'Papers' page, retrieved 2026-11-29)",
+     "note": "The VASP citation guidance is not stated per version; it applies to every recorded version."
+    }
+   ]
+  },
+  "phonopy": {
+   "display": "Phonopy",
+   "version_source": "phonopy.yaml (phonopy.version)",
+   "guidance": [
+    {
+     "versions": {
+      "min": "2.15.0",
+      "below": "2.17.2"
+     },
+     "cite": [
+      "togo2015_scripta"
+     ],
+     "source": "phonopy doc/citation.md at the release tags in range"
+    },
+    {
+     "versions": {
+      "min": "2.17.2",
+      "below": "2.20.0"
+     },
+     "cite": [
+      "togo2015_scripta",
+      "togo2023_jpsj"
+     ],
+     "source": "phonopy doc/citation.md at the release tags in range"
+    },
+    {
+     "versions": {
+      "min": "2.20.0",
+      "max": "4.11.0"
+     },
+     "cite": [
+      "togo2023_jpcm",
+      "togo2023_jpsj"
+     ],
+     "source": "phonopy doc/citation.md at the release tags in range; v4.8.1 checked directly"
+    }
+   ]
+  },
+  "pymatgen": {
+   "display": "pymatgen",
+   "version_source": "runtime_environment.json or submission.json runtime_parity",
+   "guidance": [
+    {
+     "versions": {
+      "min": "2026.5.4",
+      "max": "2026.5.4"
+     },
+     "cite": [
+      "ong2013_pymatgen"
+     ],
+     "source": "pymatgen 2026.5.4 package metadata"
+    }
+   ]
+  },
+  "atomate2": {
+   "display": "atomate2",
+   "version_source": "runtime_environment.json or submission.json runtime_parity",
+   "guidance": [
+    {
+     "versions": {
+      "min": "0.1.5",
+      "max": "0.1.5"
+     },
+     "cite": [
+      "ganose2025_atomate2"
+     ],
+     "source": "atomate2 0.1.5 package metadata"
+    }
+   ]
+  },
+  "seekpath": {
+   "display": "SeeK-path",
+   "version_source": "runtime_environment.json or submission.json runtime_parity",
+   "guidance": [
+    {
+     "versions": {
+      "min": "2.1.0",
+      "max": "2.1.0"
+     },
+     "cite": [
+      "hinuma2017_seekpath",
+      "togo2018_spglib"
+     ],
+     "source": "seekpath 2.1.0 package metadata"
+    }
+   ]
+  }
+ },
+ "methods": {
+  "paw": {
+   "description": "projector augmented-wave method",
+   "cite": [
+    "blochl1994_paw",
+    "kresse1999_prb59"
+   ]
+  },
+  "pbe": {
+   "description": "PBE generalized-gradient approximation",
+   "cite": [
+    "perdew1996_pbe"
+   ]
+  },
+  "r2scan": {
+   "description": "r2SCAN meta-GGA",
+   "cite": [
+    "furness2020_r2scan"
+   ]
+  },
+  "hse06": {
+   "description": "HSE06 screened hybrid functional, and its VASP implementation for solids",
+   "cite": [
+    "heyd2003_hse",
+    "heyd2006_hse_erratum",
+    "krukau2006_hse06",
+    "paier2006_hybrids_solids"
+   ]
+  },
+  "d3_zero": {
+   "description": "DFT-D3 dispersion correction, zero damping (IVDW = 11)",
+   "cite": [
+    "grimme2010_d3"
+   ]
+  },
+  "d3_bj": {
+   "description": "DFT-D3 dispersion correction, Becke–Johnson damping (IVDW = 12)",
+   "cite": [
+    "grimme2010_d3",
+    "grimme2011_d3bj"
+   ]
+  },
+  "dft_u_dudarev": {
+   "description": "rotationally invariant DFT+U (LDAUTYPE = 2)",
+   "cite": [
+    "dudarev1998_dftu"
+   ]
+  },
+  "spin_orbit": {
+   "description": "spin–orbit coupling in VASP (LSORBIT)",
+   "cite": [
+    "steiner2016_soc"
+   ]
+  },
+  "tetrahedron_blochl": {
+   "description": "tetrahedron method with Blöchl corrections (ISMEAR = -5)",
+   "cite": [
+    "blochl1994_tetrahedron"
+   ]
+  },
+  "methfessel_paxton": {
+   "description": "Methfessel–Paxton smearing (ISMEAR >= 1)",
+   "cite": [],
+   "note": "Methfessel–Paxton smearing is not used by BMD Compute workflows and has no registered reference."
+  },
+  "monkhorst_pack": {
+   "description": "Monkhorst–Pack k-point mesh",
+   "cite": [],
+   "note": "Monkhorst–Pack meshes are not generated by BMD Compute workflows and have no registered reference."
+  },
+  "electronic_kpath": {
+   "description": "high-symmetry band path of Setyawan and Curtarolo (pymatgen HighSymmKpath default, used by atomate2 line mode)",
+   "cite": [
+    "setyawan2010_kpath"
+   ]
+  },
+  "phonon_qpath": {
+   "description": "high-symmetry phonon band path of Hinuma et al. (SeeK-path)",
+   "cite": [
+    "hinuma2017_seekpath"
+   ]
+  }
+ }
+}

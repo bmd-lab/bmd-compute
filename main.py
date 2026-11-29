@@ -101,6 +101,7 @@ from backend.workflow_summary import (
     workflow_label_from_spec,
 )
 from backend.structure_search.planning import StructureSearchPlanRequest, plan_structure_search
+from publication_methods.context import with_methods
 from compute_api.router import build_machine_api_router
 
 app = FastAPI()
@@ -1776,7 +1777,11 @@ def resume_existing_calculation(
     )
     should_load_results = load_results.lower() == "true"
     results_summary = (
-        load_results_for_completed_job(monitoring_result)
+        with_methods(
+            load_results_for_completed_job(monitoring_result),
+            monitoring_result,
+            recorded_spec=recorded_spec if isinstance(recorded_spec, dict) else None,
+        )
         if should_load_results and monitoring_indicates_success(monitoring_result)
         else None
     )
@@ -2182,9 +2187,10 @@ def submit_workflow(
             submission_result["job_id"],
             submission_spec=submission_spec,
         )
-    results_summary = load_results_for_completed_job(
+    results_summary = with_methods(
+        load_results_for_completed_job(monitoring_result, submission_spec=submission_spec),
         monitoring_result,
-        submission_spec=submission_spec,
+        submission_spec,
     )
 
     return templates.TemplateResponse(

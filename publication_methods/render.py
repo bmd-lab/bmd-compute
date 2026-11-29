@@ -1,0 +1,578 @@
+"""Publication Methods text for a completed BMD Compute result.
+
+Built only from execution evidence (``publication_methods.evidence``: the settings VASP executed, the
+Phonopy record, recorded package versions) and the result already parsed (geometry convergence), with
+citations from the verified registry (``publication_methods.registry``). Deterministic and offline. A
+setting that was not recorded is left out of the text and listed in ``notes``; a reference that has
+not been verified is shown as pending and left out of the BibTeX.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any, Iterable
+
+from publication_methods.registry import load_registry, method_references, software_guidance
+
+METHODS_SCHEMA = "bmd_compute.methods"
+METHODS_SCHEMA_VERSION = 1
+# The Plotly.js build that templates/index.html loads for the result figures.
+PLOTLY_JS_VERSION = "2.35.2"
+MAX_LISTED_AUTHORS = 10
+
+STAGE_NOUNS = {
+    "relax": "geometry optimisation",
+    "static": "static",
+    "dos": "density-of-states",
+    "band_structure": "band-structure",
+    "phonon_forces": "phonon force",
+}
+ISIF_DEGREES = {
+    2: "the ionic positions at fixed cell",
+    3: "the ionic positions, cell shape and cell volume",
+    4: "the ionic positions and cell shape at constant volume",
+}
+IBRION_ALGORITHMS = {1: "a quasi-Newton (RMM-DIIS) algorithm", 2: "the conjugate-gradient algorithm"}
+ORBITALS = {0: "s", 1: "p", 2: "d", 3: "f"}
+SUPERSCRIPT = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
+
+
+class Citations:
+    """Numbering by first mention; one number per reference across all stages."""
+
+    def __init__(self, registry: dict):
+        self.registry = registry
+        self.order: list[str] = []
+
+    def cite(self, keys: Iterable[str]) -> str:
+        numbers = []
+        for key in keys:
+            if key not in self.registry["references"]:
+                raise KeyError(key)
+            if key not in self.order:
+                self.order.append(key)
+            numbers.append(self.order.index(key) + 1)
+        return f" [{_compress(sorted(set(numbers)))}]" if numbers else ""
+
+    def pending(self) -> list[tuple[int, str]]:
+        return [
+            (number, key)
+            for number, key in enumerate(self.order, start=1)
+            if self.registry["references"][key]["status"] != "verified"
+        ]
+
+
+def _compress(numbers: list[int]) -> str:
+    groups, start = [], None
+    for index, number in enumerate(numbers):
+        if start is None:
+            start = number
+        if index + 1 == len(numbers) or numbers[index + 1] != number + 1:
+            groups.append(str(start) if number == start else f"{start}{'–' if number - start > 1 else ', '}{number}")
+            start = None
+    return ", ".join(groups)
+
+
+def _number(value: Any) -> str:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return str(value)
+    if value != 0 and (abs(value) < 1e-3 or abs(value) >= 1e5):
+        exponent = math.floor(math.log10(abs(value)))
+        mantissa = value / 10**exponent
+        power = f"10{str(exponent).translate(SUPERSCRIPT)}"
+        return power if math.isclose(mantissa, 1.0) else f"{mantissa:g} × {power}"
+    return f"{value:g}"
+
+
+def _join(items: list[str]) -> str:
+    items = [item for item in items if item]
+    if len(items) <= 2:
+        return " and ".join(items)
+    return ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _setting(stage: dict, name: str) -> Any:
+    vasp = stage.get("vasp") or {}
+    incar, parameters = vasp.get("incar") or {}, vasp.get("parameters") or {}
+    return incar[name] if name in incar else parameters.get(name)
+
+
+def _close(value: Any, target: float) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isclose(value, target, rel_tol=1e-6)
+
+
+def functional(stage: dict) -> str | None:
+    """The exchange-correlation functional VASP executed: ``pbe``, ``r2scan``, ``hse06`` or None."""
+
+    if _setting(stage, "LHFCALC") is True:
+        if _close(_setting(stage, "HFSCREEN"), 0.2) and _close(_setting(stage, "AEXX"), 0.25):
+            return "hse06"
+        return None
+    metagga = str(_setting(stage, "METAGGA") or "").strip().upper()
+    if metagga and metagga not in ("--", "NONE"):
+        return "r2scan" if metagga == "R2SCAN" else None
+    gga = str(_setting(stage, "GGA") or "--").strip().upper()
+    titles = " ".join(p.get("titel", "") for p in (stage.get("vasp") or {}).get("potcars") or [])
+    if gga in ("PE", "PBE") or (gga == "--" and "PAW_PBE" in titles):
+        return "pbe"
+    return None
+
+
+FUNCTIONAL_PHRASES = {
+    "pbe": ("the generalised-gradient approximation of Perdew, Burke and Ernzerhof (PBE)", "pbe"),
+    "r2scan": ("the r²SCAN meta-generalised-gradient approximation", "r2scan"),
+    "hse06": ("the HSE06 screened hybrid functional (25% exact exchange, screening parameter 0.2 Å⁻¹)", "hse06"),
+}
+FUNCTIONAL_SHORT = {"pbe": "PBE", "r2scan": "r²SCAN", "hse06": "HSE06"}
+
+
+def smearing(stage: dict, citations: Citations, notes: list[str]) -> str | None:
+    ismear, sigma = _setting(stage, "ISMEAR"), _setting(stage, "SIGMA")
+    if ismear == 0 and sigma is not None:
+        return f"Gaussian smearing of {_number(sigma)} eV"
+    if ismear == -5:
+        return "the tetrahedron method with Blöchl corrections" + citations.cite(method_references("tetrahedron_blochl")["cite"])
+    if ismear == -4:
+        return "the tetrahedron method without Blöchl corrections"
+    if ismear == -1 and sigma is not None:
+        return f"Fermi–Dirac smearing of {_number(sigma)} eV"
+    if isinstance(ismear, int) and ismear >= 1 and sigma is not None:
+        return f"Methfessel–Paxton smearing of order {ismear} and width {_number(sigma)} eV" + _method_cite("methfessel_paxton", citations, notes)
+    notes.append(f"The smearing of {stage_name(stage)} was not recorded in its vasprun.xml.")
+    return None
+
+
+def _method_cite(name: str, citations: Citations, notes: list[str]) -> str:
+    rule = method_references(name)
+    if not rule["cite"] and rule.get("note"):
+        notes.append(rule["note"])
+    return citations.cite(rule["cite"])
+
+
+def kpoint_mesh(stage: dict, citations: Citations, notes: list[str]) -> str | None:
+    kpoints = (stage.get("vasp") or {}).get("kpoints") or {}
+    style = str(kpoints.get("style") or "").lower()
+    divisions = kpoints.get("divisions")
+    mesh = " × ".join(str(d) for d in divisions) if isinstance(divisions, list) and len(divisions) == 3 else None
+    if style.startswith("gamma") and mesh:
+        return f"a Γ-centred {mesh} k-point mesh"
+    if style.startswith("monkhorst") and mesh:
+        return f"a {mesh} Monkhorst–Pack k-point mesh" + _method_cite("monkhorst_pack", citations, notes)
+    if kpoints.get("count"):
+        return f"an explicit list of {kpoints['count']} k-points"
+    return None
+
+
+def stage_name(stage: dict) -> str:
+    return f"stage {stage.get('index')} ({STAGE_NOUNS.get(stage.get('stage_type'), stage.get('stage_type'))})"
+
+
+def _energy(value: Any) -> str:
+    return f"{_number(value)} eV"
+
+
+def _force_criterion(ediffg: Any) -> str | None:
+    if not isinstance(ediffg, (int, float)) or isinstance(ediffg, bool):
+        return None
+    if ediffg < 0:
+        return f"the residual forces were below {_number(abs(ediffg))} eV Å⁻¹"
+    return f"the total energy changed by less than {_energy(ediffg)} between ionic steps"
+
+
+def _treatments(stage: dict, citations: Citations, notes: list[str]) -> list[str]:
+    """Spin, spin-orbit coupling, DFT+U and dispersion, as executed."""
+
+    parts = []
+    if _setting(stage, "LSORBIT") is True:
+        parts.append("spin–orbit coupling (non-collinear)" + _method_cite("spin_orbit", citations, notes))
+    elif _setting(stage, "ISPIN") == 2:
+        parts.append("spin polarisation")
+    if _setting(stage, "LDAU") is True:
+        ldautype = _setting(stage, "LDAUTYPE")
+        species = [p.get("element") for p in (stage.get("vasp") or {}).get("potcars") or []]
+        values = []
+        for element, l_value, u, j in zip(species, *(_setting(stage, n) or [] for n in ("LDAUL", "LDAUU", "LDAUJ"))):
+            if isinstance(l_value, int) and l_value >= 0 and not math.isclose(u - j, 0.0, abs_tol=1e-9):
+                values.append(f"U_eff = {_number(round(u - j, 6))} eV on {element} {ORBITALS.get(l_value, l_value)}")
+        if ldautype == 2:
+            parts.append("the rotationally invariant DFT+U approach of Dudarev et al."
+                         + citations.cite(method_references("dft_u_dudarev")["cite"])
+                         + (f" ({_join(values)})" if values else ""))
+        else:
+            notes.append(f"{stage_name(stage)} used DFT+U with LDAUTYPE = {ldautype}, which has no registry entry.")
+            parts.append("DFT+U" + (f" ({_join(values)})" if values else ""))
+    ivdw = _setting(stage, "IVDW")
+    if ivdw in (11, 12):
+        rule = "d3_zero" if ivdw == 11 else "d3_bj"
+        damping = "zero damping" if ivdw == 11 else "Becke–Johnson damping"
+        parts.append(f"the DFT-D3 dispersion correction with {damping}" + citations.cite(method_references(rule)["cite"]))
+    elif ivdw not in (None, 0):
+        notes.append(f"{stage_name(stage)} used IVDW = {ivdw}, which has no registry entry.")
+        parts.append(f"a dispersion correction (IVDW = {ivdw})")
+    return parts
+
+
+def _electronic_settings(stage: dict, citations: Citations, notes: list[str], *, with_cutoff: bool = True) -> list[str]:
+    parts = []
+    encut = _setting(stage, "ENCUT")
+    if with_cutoff and encut is not None:
+        parts.append(f"a plane-wave cutoff of {_energy(encut)}")
+    mesh = kpoint_mesh(stage, citations, notes)
+    if mesh:
+        parts.append(mesh)
+    smear = smearing(stage, citations, notes)
+    if smear:
+        parts.append(smear)
+    return parts
+
+
+def _relaxation_sentence(stage: dict, citations: Citations, notes: list[str], *, lead: str) -> str:
+    isif, ibrion = _setting(stage, "ISIF"), _setting(stage, "IBRION")
+    degrees = ISIF_DEGREES.get(isif, f"the structure (ISIF = {isif})")
+    algorithm = IBRION_ALGORITHMS.get(ibrion)
+    criteria = [f"the electronic energy was converged to {_energy(_setting(stage, 'EDIFF'))}"]
+    force = _force_criterion(_setting(stage, "EDIFFG"))
+    if force:
+        criteria.append(force)
+    settings = _electronic_settings(stage, citations, notes)
+    return (f"{lead} {degrees} were optimised" + (f" with {algorithm}" if algorithm else "")
+            + (f", using {_join(settings)}" if settings else "") + f", until {_join(criteria)}.")
+
+
+def geometry_paragraph(relax_stages: list[dict], convergence: dict | None, citations: Citations, notes: list[str]) -> str | None:
+    if not relax_stages:
+        return None
+    sentences = []
+    if len(relax_stages) == 2 and all(_available(s) for s in relax_stages):
+        first, second = relax_stages
+        sentences.append(_relaxation_sentence(first, citations, notes, lead="The structure was relaxed in two successive passes. In the first,"))
+        criteria = [f"an electronic convergence of {_energy(_setting(second, 'EDIFF'))}"]
+        ediffg = _setting(second, "EDIFFG")
+        if isinstance(ediffg, (int, float)) and not isinstance(ediffg, bool):
+            criteria.append(f"residual forces below {_number(abs(ediffg))} eV Å⁻¹" if ediffg < 0
+                            else f"an ionic energy convergence of {_energy(ediffg)}")
+        same = all(_setting(first, k) == _setting(second, k) for k in ("ENCUT", "ISIF", "IBRION", "ISMEAR", "SIGMA"))
+        if same:
+            sentences.append(f"The second pass started from the resulting structure with the same settings and the criteria {_join(criteria)}.")
+        else:
+            sentences.append(_relaxation_sentence(second, citations, notes, lead="In the second pass, starting from the resulting structure,"))
+    else:
+        for position, stage in enumerate(relax_stages):
+            if not _available(stage):
+                continue
+            lead = "The" if position == 0 else "In a further relaxation, the"
+            sentences.append(_relaxation_sentence(stage, citations, notes, lead=lead))
+    sentence = convergence_sentence(convergence, notes)
+    if sentence:
+        sentences.append(sentence)
+    return " ".join(sentences) or None
+
+
+def convergence_sentence(summary: dict | None, notes: list[str]) -> str | None:
+    if not isinstance(summary, dict) or summary.get("status") in (None, "unavailable"):
+        return None
+    if summary.get("status") != "accepted":
+        notes.append("The adaptive geometry-convergence check did not accept this geometry.")
+        return None
+    policy = summary.get("policy") or {}
+    acceptance = policy.get("acceptance") or {}
+    attempts = [a for a in summary.get("attempts") or [] if isinstance(a, dict)]
+    final = attempts[-1] if attempts else {}
+    probe = final.get("probe_encut") or policy.get("probe_encut")
+    if probe is None:
+        return None
+    observed = []
+    if final.get("probe_max_force_ev_a") is not None:
+        observed.append(f"a maximum residual force of {_number(round(final['probe_max_force_ev_a'], 6))} eV Å⁻¹")
+    if final.get("probe_pressure_kbar") is not None:
+        observed.append(f"a hydrostatic pressure of {final['probe_pressure_kbar']:.2f} kbar".replace("-", "−"))
+    if final.get("probe_max_stress_kbar") is not None:
+        observed.append(f"a largest stress component of {final['probe_max_stress_kbar']:.2f} kbar".replace("-", "−"))
+    limits = [
+        f"{_number(acceptance['max_force_ev_a'])} eV Å⁻¹" if acceptance.get("max_force_ev_a") is not None else None,
+        f"{_number(acceptance['max_abs_pressure_kbar'])} kbar" if acceptance.get("max_abs_pressure_kbar") is not None else None,
+        f"{_number(acceptance['max_abs_stress_component_kbar'])} kbar" if acceptance.get("max_abs_stress_component_kbar") is not None else None,
+    ]
+    refined = summary.get("accepted_stage") == "refinement"
+    text = f"The relaxed geometry was then checked by a single-point calculation at a plane-wave cutoff of {_energy(probe)}"
+    if refined:
+        text = (f"The relaxed geometry was checked by a single-point calculation at a plane-wave cutoff of {_energy(probe)}; "
+                f"it did not meet the acceptance criteria, was relaxed once more at {_energy(summary.get('accepted_encut'))} "
+                f"and was accepted after a second check at {_energy(probe)}")
+    if observed:
+        text += f", which gave {_join(observed)}"
+    if all(limits) and not refined:
+        text += f" (acceptance limits {limits[0]}, {limits[1]} and {limits[2]})"
+    elif all(limits):
+        text += f" (limits {limits[0]}, {limits[1]} and {limits[2]})"
+    return text + "."
+
+
+def _available(stage: dict) -> bool:
+    return bool((stage.get("vasp") or {}).get("available"))
+
+
+def electronic_sentences(stages: list[dict], citations: Citations, notes: list[str]) -> list[str]:
+    sentences = []
+    for stage in stages:
+        kind = stage.get("stage_type")
+        settings = _electronic_settings(stage, citations, notes)
+        using = f" using {_join(settings)}" if settings else ""
+        icharg = _setting(stage, "ICHARG")
+        restart = icharg == 11
+        name = FUNCTIONAL_SHORT.get(functional(stage) or "", "")
+        prefix = f"{name} " if name else ""
+        if kind == "static":
+            sentences.append(f"A self-consistent {prefix}static calculation was performed{using}.")
+        elif kind == "dos":
+            how = "non-self-consistently from the converged charge density of the preceding static calculation" if restart else "self-consistently"
+            sentences.append(f"The {prefix}electronic density of states was computed {how}{using}.")
+        elif kind == "band_structure":
+            kpoints = (stage.get("vasp") or {}).get("kpoints") or {}
+            path = "along the high-symmetry path of Setyawan and Curtarolo" + citations.cite(method_references("electronic_kpath")["cite"])
+            settings = _electronic_settings(stage, citations, notes)
+            if restart:
+                text = f"The {prefix}band structure was computed non-self-consistently from the converged charge density {path}"
+            elif kpoints.get("zero_weight_count"):
+                mesh_settings = [s for s in settings if "k-point" not in s]
+                text = (f"The {prefix}band structure was computed self-consistently, with {kpoints['zero_weight_count']} "
+                        f"zero-weight k-points {path} added to the weighted mesh")
+                settings = mesh_settings
+            else:
+                text = f"The {prefix}band structure was computed {path}"
+            sentences.append(text + (f", using {_join(settings)}" if settings else "") + ".")
+    return sentences
+
+
+def _versions(evidence: dict, submission_spec: dict | None) -> dict[str, str]:
+    """Recorded package versions: POWER's runtime record, else the prepared (parity-checked) versions."""
+
+    runtime = evidence.get("runtime") or {}
+    if runtime.get("available"):
+        return dict(runtime.get("packages") or {})
+    prepared = ((submission_spec or {}).get("runtime_parity") or {}).get("packages")
+    return {str(k): str(v) for k, v in (prepared or {}).items() if isinstance(v, str)}
+
+
+def software_mention(name: str, version: str | None, citations: Citations, notes: list[str], *, cite: bool = True) -> str:
+    registry = citations.registry
+    display = registry["software"][name]["display"]
+    guidance = software_guidance(name, version, registry)
+    label = f"{display} {version}" if version else display
+    if guidance["status"] == "mapped":
+        return label + (citations.cite(guidance["cite"]) if cite else "")
+    if guidance["status"] == "unmapped":
+        notes.append(f"{display} {version} has no verified citation guidance in the registry; cite it as that release asks.")
+    else:
+        notes.append(f"The {display} version was not recorded for this run, so no version-specific citation was added.")
+    return label
+
+
+def build_methods(evidence: dict | None, *, result: dict | None = None, submission_spec: dict | None = None) -> dict:
+    """The Methods section of one completed result."""
+
+    registry = load_registry()
+    citations, notes = Citations(registry), []
+    evidence = evidence if isinstance(evidence, dict) else {}
+    stages = [s for s in evidence.get("stages") or [] if isinstance(s, dict)]
+    if not stages or not any(_available(s) for s in stages):
+        return {"schema": METHODS_SCHEMA, "schema_version": METHODS_SCHEMA_VERSION, "status": "unavailable",
+                "reason": "The executed settings could not be read from this run's outputs."}
+    for stage in stages:
+        if not _available(stage):
+            notes.append(f"The executed settings of {stage_name(stage)} could not be read; it is not described.")
+    executed = [s for s in stages if _available(s)]
+    versions = _versions(evidence, submission_spec)
+    paragraphs = []
+
+    # Electronic-structure method common to every stage.
+    vasp_versions = sorted({str((s["vasp"].get("generator") or {}).get("version") or "").strip() for s in executed} - {""})
+    if len(vasp_versions) > 1:
+        notes.append(f"The stages ran different VASP versions ({', '.join(vasp_versions)}).")
+    if not vasp_versions:
+        notes.append("The VASP version was not recorded in vasprun.xml.")
+    vasp = f"VASP {', '.join(vasp_versions)}" if vasp_versions else "VASP"
+    vasp += citations.cite(software_guidance("vasp", vasp_versions[0] if vasp_versions else None, registry)["cite"])
+    datasets = []
+    for stage in executed:
+        for potcar in stage["vasp"].get("potcars") or []:
+            title = potcar.get("titel")
+            if title and title not in datasets:
+                datasets.append(title)
+    paw = "the projector augmented-wave (PAW) method" + citations.cite(method_references("paw")["cite"])
+    if datasets:
+        paw += f" with the {_join(datasets)} dataset{'s' if len(datasets) > 1 else ''}"
+    else:
+        notes.append("The PAW datasets were not recorded in vasprun.xml.")
+    first = [f"Density functional theory calculations were performed with the plane-wave code {vasp}, using {paw}."]
+
+    functionals = []
+    for stage in executed:
+        name = functional(stage)
+        if name is None:
+            notes.append(f"The exchange–correlation functional of {stage_name(stage)} could not be identified from its settings.")
+        elif stage.get("theory") and stage["theory"] != name:
+            notes.append(f"{stage_name(stage)} was specified as {stage['theory']} but executed with {name} settings.")
+        if name and name not in [f for f, _ in functionals]:
+            functionals.append((name, stage))
+    if len(functionals) == 1:
+        phrase, rule = FUNCTIONAL_PHRASES[functionals[0][0]]
+        first.append(f"Exchange and correlation were described with {phrase}{citations.cite(method_references(rule)['cite'])}.")
+    elif functionals:
+        parts = []
+        for name, _ in functionals:
+            phrase, rule = FUNCTIONAL_PHRASES[name]
+            kinds = sorted({STAGE_NOUNS[s['stage_type']] for s in executed if functional(s) == name})
+            parts.append(f"{phrase}{citations.cite(method_references(rule)['cite'])} for the {_join(kinds)} calculations")
+        first.append(f"Exchange and correlation were described with {_join(parts)}.")
+    treatments: dict[str, list[str]] = {}
+    for stage in executed:
+        for part in _treatments(stage, citations, notes):
+            kinds = treatments.setdefault(part, [])
+            if STAGE_NOUNS[stage["stage_type"]] not in kinds:
+                kinds.append(STAGE_NOUNS[stage["stage_type"]])
+    everywhere = [part for part, kinds in treatments.items() if len(kinds) == len({s["stage_type"] for s in executed})]
+    if everywhere:
+        first.append(f"All calculations included {_join(everywhere)}.")
+    for part, kinds in treatments.items():
+        if part not in everywhere:
+            first.append(f"The {_join(kinds)} calculations included {part}.")
+    workflow = [software_mention("atomate2", versions.get("atomate2"), citations, notes),
+                software_mention("pymatgen", versions.get("pymatgen"), citations, notes)]
+    first.append(f"Calculations were set up and run with {workflow[0]}, with input generation and analysis by {workflow[1]}.")
+    paragraphs.append(" ".join(first))
+
+    relax = [s for s in executed if s.get("stage_type") == "relax"]
+    geometry = geometry_paragraph(relax, (result or {}).get("geometry_convergence"), citations, notes)
+    if geometry:
+        paragraphs.append(geometry)
+    electronic = electronic_sentences([s for s in executed if s.get("stage_type") in ("static", "dos", "band_structure")], citations, notes)
+    if electronic:
+        paragraphs.append(" ".join(electronic))
+    phonon_stage = next((s for s in executed if s.get("stage_type") == "phonon_forces"), None)
+    if phonon_stage is not None:
+        paragraphs.append(phonon_paragraph(phonon_stage, evidence, versions, citations, notes))
+    figures = _figures_sentence(result)
+    if figures:
+        paragraphs.append(figures)
+
+    for number, key in citations.pending():
+        notes.append(f"Reference [{number}] ({registry['references'][key]['label']}) is pending verification and is not in the BibTeX.")
+    references = [reference_entry(number, key, registry["references"][key]) for number, key in enumerate(citations.order, start=1)]
+    text = "\n\n".join(paragraphs) + "\n\nReferences\n\n" + "\n".join(f"[{r['number']}] {r['text']}" for r in references)
+    return {
+        "schema": METHODS_SCHEMA,
+        "schema_version": METHODS_SCHEMA_VERSION,
+        "status": "complete" if not notes else "review",
+        "paragraphs": paragraphs,
+        "references": references,
+        "notes": list(dict.fromkeys(notes)),
+        "text": text,
+        "bibtex": bibtex(citations.order, registry["references"]),
+    }
+
+
+def phonon_paragraph(stage: dict, evidence: dict, versions: dict, citations: Citations, notes: list[str]) -> str:
+    phonopy = evidence.get("phonopy") or {}
+    recorded = phonopy.get("version") if phonopy.get("available") else None
+    if recorded and versions.get("phonopy") and versions["phonopy"] != recorded:
+        notes.append(f"phonopy.yaml was written by Phonopy {recorded}, but the runtime record lists {versions['phonopy']}; the citation follows phonopy.yaml.")
+    if not recorded:
+        notes.append("phonopy.yaml could not be read; the Phonopy version is taken from the runtime record.")
+    sentences = [f"Harmonic phonons were calculated by the finite-displacement method with "
+                 f"{software_mention('phonopy', recorded or versions.get('phonopy'), citations, notes)}."]
+    amplitudes = phonopy.get("displacement_amplitudes_angstrom") or []
+    matrix = phonopy.get("supercell_matrix")
+    atoms = (phonopy.get("atoms") or {}).get("supercell")
+    if atoms is None and matrix and (phonopy.get("atoms") or {}).get("unit_cell"):
+        atoms = abs(round(_determinant(matrix))) * phonopy["atoms"]["unit_cell"]
+    cell = None
+    if matrix:
+        size = f"{atoms}-atom " if atoms else ""
+        if all(matrix[i][j] == 0 for i in range(3) for j in range(3) if i != j):
+            cell = f"a {size}{' × '.join(str(matrix[i][i]) for i in range(3))} supercell"
+        else:
+            rows = ", ".join("(" + ", ".join(str(v).replace("-", "−") for v in row) + ")" for row in matrix)
+            cell = f"a {size}supercell defined by the transformation matrix ({rows}) of the relaxed unit cell"
+    count = phonopy.get("displacement_count")
+    if len(amplitudes) == 1 and cell and count:
+        outcome = ("for which symmetry required a single displaced configuration" if count == 1
+                   else f"giving {count} symmetry-inequivalent displaced configurations")
+        sentences.append(f"Atomic displacements of {_number(amplitudes[0])} Å were applied in {cell}, {outcome}.")
+    elif cell:
+        sentences.append(f"The force constants were obtained from {cell}.")
+        notes.append("The phonon displacements could not be read from phonopy.yaml.")
+    found = stage.get("force_calculations")
+    if count and found and found != count:
+        notes.append(f"phonopy.yaml lists {count} displacements, but {found} force calculations were found.")
+    force_settings = _electronic_settings(stage, citations, notes)
+    name = FUNCTIONAL_SHORT.get(functional(stage) or "")
+    sentences.append(f"The forces were calculated{' with ' + name if name else ''}"
+                     + (f" using {_join(force_settings)}" if force_settings else "")
+                     + f", with the electronic energy converged to {_energy(_setting(stage, 'EDIFF'))}.")
+    qpath = "Phonon dispersions were evaluated along the high-symmetry path of Hinuma et al." + citations.cite(method_references("phonon_qpath")["cite"])
+    qpath += f", generated with {software_mention('seekpath', versions.get('seekpath'), citations, notes)}"
+    dos = evidence.get("phonon_dos") or {}
+    if dos.get("available") and "tetrahedron" in str(dos.get("method", "")).lower():
+        qpath += ", and the phonon density of states with the tetrahedron method"
+    sentences.append(qpath + ".")
+    if phonopy.get("symmetry_tolerance") is not None:
+        sentences.append(f"Phonopy used a symmetry tolerance of {_number(phonopy['symmetry_tolerance'])} Å.")
+    return " ".join(sentences)
+
+
+def _determinant(m: list[list[int]]) -> float:
+    return (m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+            - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+            + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]))
+
+
+def _figures_sentence(result: dict | None) -> str | None:
+    if not (result or {}).get("visualizations"):
+        return None
+    return f"Figures were prepared with Plotly.js {PLOTLY_JS_VERSION}."
+
+
+def _author_list(authors: list[list[str]]) -> str:
+    names = [f"{given} {family}" for family, given in authors]
+    if len(names) > MAX_LISTED_AUTHORS:
+        return f"{names[0]} et al."
+    return _join(names)
+
+
+def reference_entry(number: int, key: str, entry: dict) -> dict:
+    if entry.get("status") != "verified":
+        return {"number": number, "key": key, "pending": True, "text": f"Reference pending verification: {entry['label']}."}
+    source = entry["journal"]
+    if entry.get("type") == "preprint":
+        source = f"arXiv:{entry['eprint']}"
+    else:
+        if entry.get("volume"):
+            source += f" {entry['volume']}"
+        if entry.get("pages"):
+            source += f", {entry['pages']}"
+    text = f"{_author_list(entry['authors'])}, {entry['title']}, {source} ({entry['year']})."
+    link = f"https://doi.org/{entry['doi']}" if entry.get("doi") else f"https://arxiv.org/abs/{entry['eprint']}"
+    return {"number": number, "key": key, "pending": False, "text": f"{text} {link}", "doi": entry.get("doi")}
+
+
+def bibtex(order: list[str], references: dict) -> str:
+    blocks = []
+    for key in order:
+        entry = references[key]
+        if entry.get("status") != "verified":
+            continue
+        authors = " and ".join(f"{family}, {given}" for family, given in entry["authors"])
+        if entry.get("type") == "preprint":
+            fields = [("author", authors), ("title", f"{{{entry['title']}}}"), ("year", entry["year"]),
+                      ("eprint", entry["eprint"]), ("archivePrefix", "arXiv")]
+            kind = "misc"
+        else:
+            fields = [("author", authors), ("title", f"{{{entry['title']}}}"), ("journal", entry["journal"]),
+                      ("volume", entry.get("volume")), ("number", entry.get("issue")),
+                      ("pages", str(entry["pages"]).replace("–", "--") if entry.get("pages") else None),
+                      ("year", entry["year"]), ("doi", entry.get("doi"))]
+            kind = "article"
+        lines = [f"  {name} = {{{value}}}" for name, value in fields if value not in (None, "")]
+        blocks.append(f"@{kind}{{{key},\n" + ",\n".join(lines) + "\n}")
+    return "\n\n".join(blocks) + ("\n" if blocks else "")

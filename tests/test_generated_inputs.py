@@ -854,8 +854,9 @@ assert "tab-panel-slurm" in template_source
 assert "generated_inputs.slurm_script" in template_source
 assert "generated_inputs.exact_slurm_script" in template_source
 assert "SLURM Script" in template_source
-assert template_source.count("data-copy-input") == 6
-assert template_source.count('class="input-copy-button" data-copy-input') == 5
+# The generated-input panes and the Methods section of a completed result.
+assert template_source.count("data-copy-input") == 7
+assert template_source.count('class="input-copy-button" data-copy-input') == 6
 assert "navigator.clipboard.writeText" in template_source
 assert "\\u2713 Copied" in template_source
 assert "Copy failed" in template_source
