@@ -1,0 +1,303 @@
+"""Execution evidence for the publication Methods text, read from a completed run directory.
+
+Reads, for each stage of the workflow, the settings VASP actually executed (the header of the stage's
+``vasprun.xml``: generator, INCAR, k-points, parameters and PAW datasets; never the ionic steps), the
+POWER runtime record ``runtime_environment.json`` and, for phonons, the header, supercell and
+displacements of ``phonopy.yaml`` and the header of one displacement force calculation.
+
+Standard library only and self-contained: the results service appends this file's source to the
+remote result parser (``backend.results.remote_result_parser_source``) so it runs on POWER in the
+same pass as the result parse, also for runs prepared before it existed. Nothing is written. A file
+that is missing or unreadable is reported in the evidence, never replaced by an assumed value.
+"""
+
+import gzip as _methods_gzip
+import json as _methods_json
+import math as _methods_math
+import os as _methods_os
+import re as _methods_re
+import xml.etree.ElementTree as _methods_et
+
+METHODS_EVIDENCE_SCHEMA = "bmd_compute.methods_evidence"
+METHODS_EVIDENCE_SCHEMA_VERSION = 1
+METHODS_PHONON_FORCE_DIR = _methods_re.compile(r"^phonon_static_(\d+)_of_(\d+)$")
+METHODS_PHONON_SEARCH_DEPTH = 3
+METHODS_MAX_TEXT = 200
+
+
+def _methods_text(value):
+    return None if value is None else str(value).strip()[:METHODS_MAX_TEXT]
+
+
+def _methods_value(element):
+    """A vasprun ``<i>``/``<v>`` value in its declared type."""
+
+    kind = element.get("type")
+    text = (element.text or "").strip()
+    if element.tag == "v":
+        parts = text.split()
+        if kind == "int":
+            return [int(p) for p in parts]
+        if kind == "logical":
+            return [p == "T" for p in parts]
+        if kind == "string":
+            return text
+        return [float(p) for p in parts]
+    if kind == "int":
+        return int(text)
+    if kind == "logical":
+        return text in ("T", ".TRUE.", "true", "True")
+    if kind == "string":
+        return text
+    try:
+        return float(text)
+    except ValueError:
+        return text
+
+
+def methods_vasprun_header(path):
+    """The executed settings in a ``vasprun.xml``, up to (not including) the first ionic step."""
+
+    evidence = {"source": "vasprun.xml", "available": False}
+    if path and not _methods_os.path.isfile(path) and _methods_os.path.isfile(path + ".gz"):
+        path = path + ".gz"
+    if not path or not _methods_os.path.isfile(path):
+        evidence["problem"] = "vasprun.xml was not found"
+        return evidence
+    generator, incar, parameters, kpoints, potcars = {}, {}, {}, {}, []
+    tags, names = [], []
+    source = None
+    try:
+        source = _methods_gzip.open(path, "rb") if path.endswith(".gz") else open(path, "rb")
+        for event, element in _methods_et.iterparse(source, events=("start", "end")):
+            if event == "start":
+                if element.tag == "calculation":
+                    break
+                tags.append(element.tag)
+                names.append(element.get("name"))
+                continue
+            tags.pop()
+            names.pop()
+            parent = tags[-1] if tags else None
+            name = element.get("name")
+            if element.tag in ("i", "v") and name:
+                if parent == "generator":
+                    generator[name] = _methods_text(element.text)
+                elif parent == "incar":
+                    incar[name] = _methods_value(element)
+                elif "parameters" in tags:
+                    parameters.setdefault(name, _methods_value(element))
+                elif parent == "generation":
+                    kpoints[name] = _methods_value(element)
+            elif element.tag == "generation" and parent == "kpoints":
+                kpoints["style"] = _methods_text(element.get("param"))
+            elif element.tag == "rc" and "atomtypes" in names:
+                cells = [(c.text or "").strip() for c in element.findall("c")]
+                if len(cells) >= 5:
+                    potcars.append({"element": cells[1], "titel": " ".join(cells[4].split())})
+            elif element.tag == "kpoints" and parent == "modeling":
+                kpoints.setdefault("style", "explicit")
+                kpoints["count"] = len(element.findall("./varray[@name='kpointlist']/v"))
+                weights = [(v.text or "").strip() for v in element.findall("./varray[@name='weights']/v")]
+                kpoints["zero_weight_count"] = sum(1 for w in weights if _methods_float(w) == 0.0)
+            if element.tag in ("incar", "generator", "atominfo", "kpoints"):
+                element.clear()
+    except (OSError, EOFError, _methods_et.ParseError, ValueError) as exc:
+        evidence["problem"] = f"vasprun.xml could not be read: {type(exc).__name__}"
+        return evidence
+    finally:
+        if source is not None:
+            source.close()
+    evidence.update(
+        available=bool(generator or incar or parameters),
+        generator=generator,
+        incar=incar,
+        parameters={key: parameters[key] for key in sorted(parameters) if key in METHODS_PARAMETERS},
+        kpoints=kpoints,
+        potcars=potcars,
+    )
+    return evidence
+
+
+# Only the settings the Methods text describes; the full INCAR stays in the run directory.
+METHODS_PARAMETERS = frozenset({
+    "ENCUT", "EDIFF", "EDIFFG", "IBRION", "ISIF", "NSW", "ISMEAR", "SIGMA", "ISPIN", "LSORBIT", "LNONCOLLINEAR",
+    "GGA", "METAGGA", "LHFCALC", "HFSCREEN", "AEXX", "IVDW", "LDAU", "LDAUTYPE", "LDAUL", "LDAUU", "LDAUJ",
+    "ICHARG", "PREC", "LREAL", "LASPH", "ALGO", "NELM", "KSPACING",
+})
+
+
+def methods_phonopy_yaml_evidence(path):
+    """Phonopy version, symmetry tolerance, supercell matrix, cell sizes and displacements of ``phonopy.yaml``."""
+
+    evidence = {"source": "phonopy.yaml", "available": False}
+    if not path or not _methods_os.path.isfile(path):
+        evidence["problem"] = "phonopy.yaml was not found"
+        return evidence
+    version = tolerance = None
+    matrix, section, counts, displacements, lattice, unit_lattice = [], None, {}, [], {}, {}
+    lattice_row = _methods_re.compile(r"^-\s*\[([^\]]*)\]\s*#\s*([abc])\s*$")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            for raw in handle:
+                line = raw.rstrip("\n")
+                stripped = line.strip()
+                if not line.startswith(" ") and stripped.endswith(":"):
+                    section = stripped[:-1]
+                    continue
+                if not line.startswith(" ") and ":" in stripped and not stripped.startswith("-"):
+                    section = stripped.split(":", 1)[0]
+                if section == "phonopy" and stripped.startswith("version:"):
+                    version = stripped.split(":", 1)[1].strip().strip('"')
+                elif section == "phonopy" and stripped.startswith("symmetry_tolerance:"):
+                    tolerance = _methods_float(stripped.split(":", 1)[1])
+                elif section == "supercell_matrix" and stripped.startswith("- ["):
+                    matrix.append([int(x) for x in stripped[3:].rstrip("]").split(",")])
+                elif section in ("supercell", "unit_cell") and lattice_row.match(stripped):
+                    row = lattice_row.match(stripped)
+                    values = [_methods_float(x) for x in row.group(1).split(",")]
+                    if len(values) == 3 and None not in values:
+                        (lattice if section == "supercell" else unit_lattice)[row.group(2)] = values
+                elif section in ("unit_cell", "primitive_cell", "supercell") and stripped.startswith("- symbol:"):
+                    counts[section] = counts.get(section, 0) + 1
+                elif section == "displacements" and stripped.startswith("["):
+                    values = [_methods_float(x) for x in stripped.strip("[] ").split(",")]
+                    if len(values) == 3 and None not in values:
+                        displacements.append(_methods_math.sqrt(sum(v * v for v in values)))
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        evidence["problem"] = f"phonopy.yaml could not be read: {type(exc).__name__}"
+        return evidence
+    evidence.update(
+        available=version is not None,
+        version=version,
+        symmetry_tolerance=tolerance,
+        supercell_matrix=matrix if len(matrix) == 3 and all(len(r) == 3 for r in matrix) else None,
+        atoms=counts,
+        displacement_count=len(displacements) or None,
+        displacement_amplitudes_angstrom=sorted({round(d, 6) for d in displacements}) or None,
+        supercell_lattice=methods_lattice_parameters(lattice),
+        unit_cell_lattice=methods_lattice_parameters(unit_lattice),
+    )
+    return evidence
+
+
+def methods_lattice_parameters(vectors):
+    """Lengths (Å) and angles (degrees) of the a, b, c lattice vectors, or None."""
+
+    if set(vectors) != {"a", "b", "c"}:
+        return None
+    a, b, c = vectors["a"], vectors["b"], vectors["c"]
+
+    def norm(v):
+        return _methods_math.sqrt(sum(x * x for x in v))
+
+    def angle(u, v):
+        cosine = sum(x * y for x, y in zip(u, v)) / (norm(u) * norm(v))
+        return _methods_math.degrees(_methods_math.acos(max(-1.0, min(1.0, cosine))))
+
+    if min(norm(a), norm(b), norm(c)) <= 0:
+        return None
+    return {"a": round(norm(a), 6), "b": round(norm(b), 6), "c": round(norm(c), 6),
+            "alpha": round(angle(b, c), 4), "beta": round(angle(a, c), 4), "gamma": round(angle(a, b), 4)}
+
+
+def _methods_float(text):
+    try:
+        value = float(str(text).strip())
+    except ValueError:
+        return None
+    return value if _methods_math.isfinite(value) else None
+
+
+def methods_phonon_dos_evidence(path):
+    """The integration method Phonopy names in the first line of ``phonon_dos.yaml``."""
+
+    evidence = {"source": "phonon_dos.yaml", "available": False}
+    try:
+        with open(path, encoding="utf-8") as handle:
+            first = handle.readline().strip()
+    except (OSError, UnicodeDecodeError, TypeError) as exc:
+        evidence["problem"] = f"phonon_dos.yaml could not be read: {type(exc).__name__}"
+        return evidence
+    if first.startswith("#"):
+        evidence.update(available=True, method=_methods_text(first.lstrip("# ")))
+    return evidence
+
+
+def methods_runtime_evidence(path):
+    """Package versions installed on POWER at execution (``runtime_environment.json``)."""
+
+    evidence = {"source": "runtime_environment.json", "available": False}
+    if not path or not _methods_os.path.isfile(path):
+        evidence["problem"] = "runtime_environment.json was not found"
+        return evidence
+    try:
+        with open(path, encoding="utf-8") as handle:
+            record = _methods_json.load(handle)
+    except (OSError, ValueError) as exc:
+        evidence["problem"] = f"runtime_environment.json could not be read: {type(exc).__name__}"
+        return evidence
+    if not isinstance(record, dict) or not isinstance(record.get("runtime_packages"), dict):
+        evidence["problem"] = "runtime_environment.json has no runtime_packages"
+        return evidence
+    packages = {}
+    for key in ("supporting_packages", "runtime_packages"):  # parity-critical versions take precedence
+        block = record.get(key)
+        if isinstance(block, dict):
+            packages.update({str(k): _methods_text(v) for k, v in block.items() if isinstance(v, str)})
+    python = record.get("python") if isinstance(record.get("python"), dict) else {}
+    evidence.update(
+        available=True,
+        status=_methods_text(record.get("status")),
+        packages=dict(sorted(packages.items())),
+        python=_methods_text(python.get("version")),
+    )
+    return evidence
+
+
+def methods_phonon_force_vasprun(stage_dir):
+    """``vasprun.xml`` of the first displacement force calculation under a phonon stage, and the count."""
+
+    found = []
+    base_depth = stage_dir.rstrip("/").count("/")
+    for root, dirs, files in _methods_os.walk(stage_dir):
+        depth = root.rstrip("/").count("/") - base_depth
+        if depth >= METHODS_PHONON_SEARCH_DEPTH:
+            dirs[:] = []
+        match = METHODS_PHONON_FORCE_DIR.match(_methods_os.path.basename(root))
+        if match and "vasprun.xml" in files:
+            found.append((int(match.group(1)), int(match.group(2)), _methods_os.path.join(root, "vasprun.xml")))
+    found.sort()
+    return (found[0][2] if found else None), len(found), ({total for _, total, _ in found} if found else set())
+
+
+def collect_methods_evidence(context):
+    """The Methods evidence of one run. ``context``: ``run_dir``, ``stages`` (index, stage_type, theory,
+    modifiers, dir) and optionally ``phonopy_yaml``. Never raises for missing or unreadable files."""
+
+    run_dir = str(context.get("run_dir") or "")
+    stages = []
+    for stage in context.get("stages") or []:
+        entry = {key: stage.get(key) for key in ("index", "stage_type", "theory", "modifiers")}
+        directory = str(stage.get("dir") or "")
+        if stage.get("stage_type") == "phonon_forces":
+            path, count, totals = methods_phonon_force_vasprun(directory) if directory else (None, 0, set())
+            entry["vasp"] = methods_vasprun_header(path) if path else {"available": False,
+                                                               "problem": "no displacement force calculation found"}
+            entry["force_calculations"] = count
+            entry["force_calculations_declared"] = sorted(totals)
+        else:
+            entry["vasp"] = methods_vasprun_header(_methods_os.path.join(directory, "vasprun.xml"))
+        stages.append(entry)
+    evidence = {
+        "schema": METHODS_EVIDENCE_SCHEMA,
+        "schema_version": METHODS_EVIDENCE_SCHEMA_VERSION,
+        "stages": stages,
+        "runtime": methods_runtime_evidence(_methods_os.path.join(run_dir, "runtime_environment.json")) if run_dir else
+        {"available": False, "problem": "no run directory"},
+    }
+    if context.get("phonopy_yaml"):
+        evidence["phonopy"] = methods_phonopy_yaml_evidence(context["phonopy_yaml"])
+    if context.get("phonon_dos"):
+        evidence["phonon_dos"] = methods_phonon_dos_evidence(context["phonon_dos"])
+    return evidence

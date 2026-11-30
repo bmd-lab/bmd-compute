@@ -574,6 +574,62 @@ ul {
     top: 16px;
 }
 
+.methods-pane .input-copy-button {
+    top: 0;
+}
+
+.methods-bibtex-button {
+    right: 72px;
+    text-decoration: none;
+}
+
+.methods-text {
+    color: var(--bmd-text);
+    font-size: 14px;
+    line-height: 1.6;
+    padding-top: 36px;
+}
+
+.methods-text p {
+    margin: 0 0 12px;
+}
+
+.methods-references-title {
+    font-weight: 700;
+    margin: 16px 0 6px;
+}
+
+.methods-references {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.methods-references li {
+    margin-bottom: 4px;
+    overflow-wrap: anywhere;
+}
+
+.methods-reference-pending {
+    color: var(--bmd-warning);
+}
+
+.methods-notes-title {
+    border-top: 1px solid var(--bmd-border);
+    color: var(--bmd-text-soft);
+    font-size: 12px;
+    font-weight: 700;
+    margin-top: 12px;
+    padding-top: 10px;
+}
+
+.methods-notes {
+    color: var(--bmd-text-soft);
+    font-size: 12px;
+    margin: 4px 0 0;
+    padding-left: 18px;
+}
+
 #input-tab-incar:checked ~ .tab-labels label[for="input-tab-incar"],
 #input-tab-kpoints:checked ~ .tab-labels label[for="input-tab-kpoints"],
 #input-tab-poscar:checked ~ .tab-labels label[for="input-tab-poscar"],
@@ -3042,6 +3098,43 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                 {% endif %}
             </div>
             {% endfor %}
+            {% endif %}
+
+            {% set methods = results_summary.methods %}
+            {% if methods and methods.status in ("complete", "review") %}
+            <div class="prep-panel methods-panel" data-methods-section>
+                <div class="prep-title">Methods</div>
+                <div class="input-pane methods-pane">
+                    <a
+                        class="input-copy-button methods-bibtex-button"
+                        download="methods_references.bib"
+                        href="data:application/x-bibtex;charset=utf-8,{{ methods.bibtex | urlencode }}">BibTeX</a>
+                    <button type="button" class="input-copy-button" data-copy-input>Copy</button>
+                    <div class="methods-text">
+                        {% for paragraph in methods.paragraphs %}
+                        <p>{{ paragraph }}</p>
+                        {% endfor %}
+                        <div class="methods-references-title">References</div>
+                        <ol class="methods-references">
+                            {% for reference in methods.references %}
+                            <li class="{{ 'methods-reference-pending' if reference.pending else '' }}">
+                                <span class="methods-reference-number">[{{ reference.number }}]</span>
+                                {{ reference.text }}
+                            </li>
+                            {% endfor %}
+                        </ol>
+                    </div>
+                    <pre class="input-preview" hidden>{{ methods.text }}</pre>
+                </div>
+                {% if methods.notes %}
+                <div class="methods-notes-title">Check before use</div>
+                <ul class="methods-notes">
+                    {% for note in methods.notes %}
+                    <li>{{ note }}</li>
+                    {% endfor %}
+                </ul>
+                {% endif %}
+            </div>
             {% endif %}
 
             <details class="disclosure details-wide">
