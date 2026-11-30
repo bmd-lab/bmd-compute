@@ -22,7 +22,7 @@ from publication_methods.registry import (
     registry_problems,
     software_guidance,
 )
-from publication_methods.render import PLOTLY_JS_VERSION, build_methods
+from publication_methods.render import build_methods
 
 ROOT = Path(__file__).resolve().parents[1]
 SI_PHONONS = ROOT / "tests" / "fixtures" / "phonons" / "si"
@@ -105,17 +105,7 @@ PHONON_FORCES = {"PREC": "accurate", "ENCUT": 700.0, "EDIFF": 1e-07, "IBRION": -
                  "SIGMA": 0.05, "ISPIN": 1, "LASPH": True, "LREAL": False}
 STATIC = {"ENCUT": 620.0, "EDIFF": 1e-06, "ISMEAR": -5, "SIGMA": 0.05, "ISPIN": 1, "NSW": 0}
 
-SUPERCELL_TAIL = """
-supercell:
-  lattice:
-  - [    10.860000000000000,     0.000000000000000,     0.000000000000000 ] # a
-  points:
-""" + "".join("  - symbol: Si # {0}\n    coordinates: [ 0.0, 0.0, 0.0 ]\n    mass: 28.085500\n".format(i + 1) for i in range(64)) + """
-displacements:
-- atom:    1
-  displacement:
-    [   0.0000000000000000,  0.0070710678118655,  0.0070710678118655 ]
-"""
+SI_PHONOPY_WRITER = ROOT / "tests" / "fixtures" / "phonons" / "si_phonopy_writer" / "phonopy.yaml"
 
 
 def write_si_phonon_run(root: Path, *, phonopy_version: str | None = None, runtime: bool = True) -> dict:
@@ -131,10 +121,10 @@ def write_si_phonon_run(root: Path, *, phonopy_version: str | None = None, runti
         vasprun_header_xml(PHONON_FORCES, kpoints=("Gamma", (3, 3, 3))), encoding="utf-8")
     analysis = run_dir / "stage_03" / "generate_frequencies_eigenvectors"
     analysis.mkdir(parents=True)
-    header = (SI_PHONONS / "phonopy.yaml").read_text(encoding="utf-8")
+    record = SI_PHONOPY_WRITER.read_text(encoding="utf-8")
     if phonopy_version:
-        header = header.replace('version: "4.8.1"', f'version: "{phonopy_version}"')
-    (analysis / "phonopy.yaml").write_text(header + SUPERCELL_TAIL, encoding="utf-8")
+        record = record.replace('version: "4.8.1"', f'version: "{phonopy_version}"')
+    (analysis / "phonopy.yaml").write_text(record, encoding="utf-8")
     (analysis / "phonon_dos.yaml").write_text((SI_PHONONS / "phonon_dos.yaml").read_text(encoding="utf-8"), encoding="utf-8")
     if runtime:
         (run_dir / "runtime_environment.json").write_text(json.dumps({
@@ -155,6 +145,11 @@ def write_si_phonon_run(root: Path, *, phonopy_version: str | None = None, runti
     }
 
 
+SI_RELAXATION = {"status": "available", "stage_index": 2, "ionic_steps": 3,
+                 "vasp_reported": {"converged_ionic": True, "converged_electronic": True},
+                 "cell_change": {"final": {"a": 3.839590, "b": 3.839590, "c": 3.839590,
+                                           "alpha": 60.0, "beta": 60.0, "gamma": 60.0}}}
+
 SI_CONVERGENCE = {
     "status": "accepted", "accepted_stage": "initial", "accepted_encut": 250,
     "policy": {"initial_encut": 250, "refinement_encut": 400, "probe_encut": 700, "max_refinements": 1,
@@ -167,7 +162,7 @@ SI_CONVERGENCE = {
 def si_phonon_methods(tmp_path, **kwargs):
     context = write_si_phonon_run(tmp_path, **kwargs)
     evidence = ev.collect_methods_evidence(context)
-    result = {"status": "success", "geometry_convergence": SI_CONVERGENCE,
+    result = {"status": "success", "geometry_convergence": SI_CONVERGENCE, "geometry_relaxation": SI_RELAXATION,
               "visualizations": [{"title": "Phonon Band Structure"}]}
     return build_methods(evidence, result=result), evidence
 
@@ -279,9 +274,10 @@ def test_phonopy_yaml_header_of_the_si_fixture():
 def test_phonon_evidence_of_a_complete_run(tmp_path):
     evidence = ev.collect_methods_evidence(write_si_phonon_run(tmp_path))
     phonopy = evidence["phonopy"]
-    assert phonopy["atoms"]["supercell"] == 64
-    assert phonopy["displacement_count"] == 1
+    assert phonopy["atoms"] == {"primitive_cell": 2, "unit_cell": 2, "supercell": 64}
+    assert phonopy["displacement_count"] == 1  # one entry; its 64 force rows are not displacements
     assert phonopy["displacement_amplitudes_angstrom"] == [0.01]
+    assert phonopy["supercell_lattice"] == {"a": 10.86, "b": 10.86, "c": 10.86, "alpha": 90.0, "beta": 90.0, "gamma": 90.0}
     assert evidence["phonon_dos"]["method"] == "Tetrahedron method"
     forces = evidence["stages"][2]
     assert forces["force_calculations"] == 1 and forces["force_calculations_declared"] == [1]
@@ -294,7 +290,7 @@ def test_phonon_evidence_of_a_complete_run(tmp_path):
 
 def test_si_phonon_methods_text(tmp_path):
     methods, _ = si_phonon_methods(tmp_path)
-    general, geometry, phonons, figures = methods["paragraphs"]
+    general, geometry, phonons = methods["paragraphs"]
     assert general.startswith(
         "Density functional theory calculations were performed with the plane-wave code VASP 6.4.1 [1–7], using the projector "
         f"augmented-wave (PAW) method [7, 8] with the {SI_POTCAR} dataset."
@@ -302,21 +298,28 @@ def test_si_phonon_methods_text(tmp_path):
     assert "Perdew, Burke and Ernzerhof (PBE) [9]." in general
     assert "atomate2 0.1.5 [10]" in general and "pymatgen 2026.5.4 [11]" in general
     assert "spin" not in general
-    assert geometry.startswith("The structure was relaxed in two successive passes. In the first, the ionic positions, cell shape and cell volume were optimised")
-    assert "a plane-wave cutoff of 250 eV, a Γ-centred 8 × 8 × 8 k-point mesh and Gaussian smearing of 0.2 eV" in geometry
-    assert "converged to 10⁻⁶ eV and the residual forces were below 0.01 eV Å⁻¹" in geometry
-    assert ("The second pass started from the resulting structure with the same settings and the criteria an electronic "
-            "convergence of 10⁻⁷ eV and residual forces below 0.001 eV Å⁻¹.") in geometry
-    assert "single-point calculation at a plane-wave cutoff of 700 eV" in geometry
-    assert "hydrostatic pressure of −0.31 kbar" in geometry
-    assert "finite-displacement method with Phonopy 4.8.1 [12, 13]." in phonons
-    assert ("Atomic displacements of 0.01 Å were applied in a 64-atom supercell defined by the transformation matrix "
-            "((−2, 2, 2), (2, −2, 2), (2, 2, −2)) of the relaxed unit cell, for which symmetry required a single "
-            "displaced configuration.") in phonons
-    assert "The forces were calculated with PBE using a plane-wave cutoff of 700 eV, a Γ-centred 3 × 3 × 3 k-point mesh and Gaussian smearing of 0.05 eV" in phonons
-    assert "Hinuma et al. [14], generated with SeeK-path 2.1.0 [14, 15]" in phonons
-    assert "tetrahedron method" in phonons
-    assert figures == f"Figures were prepared with Plotly.js {PLOTLY_JS_VERSION}."
+    assert geometry == (
+        "The structure was relaxed in two successive passes. In the first, the ionic positions, cell shape and cell volume "
+        "were optimised with the conjugate-gradient algorithm, using a plane-wave cutoff of 250 eV, a Γ-centred 8 × 8 × 8 "
+        "k-point mesh and Gaussian smearing of 0.2 eV, with convergence criteria of 10⁻⁶ eV for the electronic "
+        "self-consistency and 0.01 eV Å⁻¹ for the residual forces. The second pass started from the resulting structure "
+        "with the same settings and convergence criteria of 10⁻⁷ eV for the electronic self-consistency and 0.001 eV Å⁻¹ "
+        "for the residual forces. In the final relaxation, the last electronic cycle converged and the ionic relaxation "
+        "ended after 3 steps, before the limit of 99 steps set by NSW. The relaxed geometry was then checked by a single-point calculation at a plane-wave cutoff of 700 eV, "
+        "which gave a maximum residual force of 0 eV Å⁻¹, a hydrostatic pressure of −0.31 kbar and a largest stress "
+        "component of 0.31 kbar (acceptance limits 0.001 eV Å⁻¹, 1 kbar and 2 kbar)."
+    )
+    assert phonons == (
+        "Harmonic phonons were calculated by the finite-displacement method with Phonopy 4.8.1 [12, 13]. Atomic "
+        "displacements of 0.01 Å were applied in a 64-atom supercell (a = b = c = 10.86 Å; α = β = γ = 90°), built from "
+        "the relaxed cell with the supercell matrix [[−2, 2, 2], [2, −2, 2], [2, 2, −2]]. Phonopy generated a single "
+        "displacement, and one force calculation was performed for it. The forces were calculated with PBE using a "
+        "plane-wave cutoff of 700 eV, a Γ-centred 3 × 3 × 3 k-point mesh and Gaussian smearing of 0.05 eV, with an "
+        "electronic convergence criterion of 10⁻⁷ eV. Phonon dispersions were evaluated along the high-symmetry path of "
+        "Hinuma et al. [14], generated with SeeK-path 2.1.0 [14, 15], and the phonon density of states with the "
+        "tetrahedron method. Phonopy used a symmetry tolerance of 10⁻⁵ Å."
+    )
+    assert "Plotly" not in methods["text"] and "converged to" not in methods["text"]
     keys = [r["key"] for r in methods["references"]]
     assert keys == ["kresse1993_prb47", "kresse1993_prb48", "kresse1994_prb49", "kresse1994_jpcm6", "kresse1996_cms6",
                     "kresse1996_prb54", "kresse1999_prb59", "blochl1994_paw", "perdew1996_pbe", "ganose2025_atomate2",
@@ -364,6 +367,7 @@ def test_a_pending_reference_is_marked_and_left_out_of_the_bibtex(tmp_path, monk
 def test_methods_text_is_deterministic_and_has_the_references(tmp_path):
     first, evidence = si_phonon_methods(tmp_path)
     second = build_methods(copy.deepcopy(evidence), result={"status": "success", "geometry_convergence": SI_CONVERGENCE,
+                                                            "geometry_relaxation": SI_RELAXATION,
                                                             "visualizations": [{"title": "x"}]})
     assert first == second
     assert first["text"].split("\n\nReferences\n\n")[1].splitlines()[0].startswith("[1] G. Kresse and J. Hafner")
@@ -509,11 +513,6 @@ def test_with_methods_never_breaks_a_result(monkeypatch):
     assert with_methods(result, {"job_id": "1"}) == {"status": "success", "run_dir": "/r", "final_energy_ev": -1.0}
 
 
-def test_template_plotly_version_matches_the_methods_text():
-    template = (ROOT / "templates" / "index.html").read_text(encoding="utf-8")
-    assert f"plotly-{PLOTLY_JS_VERSION}.min.js" in template or f"plotly.js@{PLOTLY_JS_VERSION}" in template
-
-
 def test_completed_phonon_result_carries_its_methods_section(tmp_path):
     """Results load unchanged; one extra read-only command reads the evidence and the Methods text is added."""
 
@@ -635,3 +634,56 @@ def test_validation_tool_renders_the_page_checks(tmp_path):
     source = (ROOT / "tools" / "methods_validation.py").read_text(encoding="utf-8")
     for forbidden in ("put_text", "put_bytes", "upload_file", "remove(", "rename(", "sbatch", "scancel", "start_background"):
         assert forbidden not in source
+
+
+def test_a_single_relaxation_reads_correctly_and_states_criteria_not_attainment(tmp_path):
+    (tmp_path / "s1").mkdir()
+    (tmp_path / "s1" / "vasprun.xml").write_text(vasprun_header_xml(PASS_2), encoding="utf-8")
+    evidence = ev.collect_methods_evidence({"run_dir": str(tmp_path), "stages": [
+        {"index": 1, "stage_type": "relax", "theory": "pbe", "modifiers": [], "dir": str(tmp_path / "s1")}]})
+    unknown = build_methods(evidence, result={"status": "success"})
+    geometry = unknown["paragraphs"][1]
+    assert geometry.startswith("The ionic positions, cell shape and cell volume were optimised with the conjugate-gradient")
+    assert "The the" not in unknown["text"]
+    assert geometry.endswith("with convergence criteria of 10⁻⁷ eV for the electronic self-consistency and 0.001 eV Å⁻¹ "
+                             "for the residual forces.")
+    not_converged = build_methods(evidence, result={"status": "success", "geometry_relaxation": {
+        "vasp_reported": {"converged_ionic": False, "converged_electronic": True}, "ionic_steps": 99}})
+    assert "ionic relaxation ended" not in not_converged["text"]
+    assert any("does not show convergence" in n for n in not_converged["notes"])
+
+
+def test_displacement_claims_need_matching_force_calculations(tmp_path):
+    context = write_si_phonon_run(tmp_path)
+    evidence = ev.collect_methods_evidence(context)
+    evidence["stages"][2]["force_calculations"] = 2
+    methods = build_methods(evidence, result={"status": "success"})
+    assert "Phonopy generated a single displacement." in methods["paragraphs"][2]
+    assert "built from Phonopy's unit cell" in methods["paragraphs"][2]  # no relaxed cell to match it to
+    assert any("could not be matched to the final relaxed cell" in n for n in methods["notes"])
+    assert "one force calculation was performed" not in methods["text"]
+    assert any("lists 1 displacements, but 2 force calculations" in n for n in methods["notes"])
+
+
+def test_a_diagonal_supercell_reads_as_a_multiple_of_the_cell():
+    from publication_methods.render import _supercell_phrase
+
+    lattice = {"a": 8.0, "b": 8.0, "c": 12.5, "alpha": 90.0, "beta": 90.0, "gamma": 120.0}
+    assert _supercell_phrase([[2, 0, 0], [0, 2, 0], [0, 0, 1]], 48, lattice) == (
+        "a 48-atom 2 × 2 × 1 supercell of the relaxed cell (a = 8 Å, b = 8 Å, c = 12.5 Å; α = 90°, β = 90°, γ = 120°)")
+
+
+def test_without_the_relaxation_diagnostic_the_reported_relaxation_is_used(tmp_path):
+    context = write_si_phonon_run(tmp_path)
+    evidence = ev.collect_methods_evidence(context)
+    cif = ("data_Si\n_cell_length_a   3.83959000\n_cell_length_b   3.83959000\n_cell_length_c   3.83959000\n"
+           "_cell_angle_alpha   60.00000000\n_cell_angle_beta   60.00000000\n_cell_angle_gamma   60.00000000\n")
+    result = {"status": "success", "ionic_convergence": True, "electronic_convergence": True, "ionic_steps": 2,
+              "viewer": {"format": "cif", "cif": cif}}
+    methods = build_methods(evidence, result=result)
+    assert "the ionic relaxation ended after 2 steps, before the limit of 99 steps set by NSW." in methods["text"]
+    assert "built from the relaxed cell with the supercell matrix" in methods["text"]
+    # A workflow whose reported output is not the relaxation makes no convergence claim from it.
+    static = {"ionic_convergence": True, "electronic_convergence": True}
+    from publication_methods.render import final_relaxation_record
+    assert final_relaxation_record(static, ["relax", "static"]) is None

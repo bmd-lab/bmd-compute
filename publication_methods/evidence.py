@@ -135,7 +135,8 @@ def methods_phonopy_yaml_evidence(path):
         evidence["problem"] = "phonopy.yaml was not found"
         return evidence
     version = tolerance = None
-    matrix, section, counts, displacements = [], None, {}, []
+    matrix, section, counts, displacements, lattice, unit_lattice = [], None, {}, [], {}, {}
+    lattice_row = _methods_re.compile(r"^-\s*\[([^\]]*)\]\s*#\s*([abc])\s*$")
     try:
         with open(path, encoding="utf-8") as handle:
             for raw in handle:
@@ -152,6 +153,11 @@ def methods_phonopy_yaml_evidence(path):
                     tolerance = _methods_float(stripped.split(":", 1)[1])
                 elif section == "supercell_matrix" and stripped.startswith("- ["):
                     matrix.append([int(x) for x in stripped[3:].rstrip("]").split(",")])
+                elif section in ("supercell", "unit_cell") and lattice_row.match(stripped):
+                    row = lattice_row.match(stripped)
+                    values = [_methods_float(x) for x in row.group(1).split(",")]
+                    if len(values) == 3 and None not in values:
+                        (lattice if section == "supercell" else unit_lattice)[row.group(2)] = values
                 elif section in ("unit_cell", "primitive_cell", "supercell") and stripped.startswith("- symbol:"):
                     counts[section] = counts.get(section, 0) + 1
                 elif section == "displacements" and stripped.startswith("["):
@@ -169,8 +175,30 @@ def methods_phonopy_yaml_evidence(path):
         atoms=counts,
         displacement_count=len(displacements) or None,
         displacement_amplitudes_angstrom=sorted({round(d, 6) for d in displacements}) or None,
+        supercell_lattice=methods_lattice_parameters(lattice),
+        unit_cell_lattice=methods_lattice_parameters(unit_lattice),
     )
     return evidence
+
+
+def methods_lattice_parameters(vectors):
+    """Lengths (Å) and angles (degrees) of the a, b, c lattice vectors, or None."""
+
+    if set(vectors) != {"a", "b", "c"}:
+        return None
+    a, b, c = vectors["a"], vectors["b"], vectors["c"]
+
+    def norm(v):
+        return _methods_math.sqrt(sum(x * x for x in v))
+
+    def angle(u, v):
+        cosine = sum(x * y for x, y in zip(u, v)) / (norm(u) * norm(v))
+        return _methods_math.degrees(_methods_math.acos(max(-1.0, min(1.0, cosine))))
+
+    if min(norm(a), norm(b), norm(c)) <= 0:
+        return None
+    return {"a": round(norm(a), 6), "b": round(norm(b), 6), "c": round(norm(c), 6),
+            "alpha": round(angle(b, c), 4), "beta": round(angle(a, c), 4), "gamma": round(angle(a, b), 4)}
 
 
 def _methods_float(text):

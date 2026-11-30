@@ -10,14 +10,13 @@ not been verified is shown as pending and left out of the BibTeX.
 from __future__ import annotations
 
 import math
+import re
 from typing import Any, Iterable
 
 from publication_methods.registry import load_registry, method_references, software_guidance
 
 METHODS_SCHEMA = "bmd_compute.methods"
 METHODS_SCHEMA_VERSION = 1
-# The Plotly.js build that templates/index.html loads for the result figures.
-PLOTLY_JS_VERSION = "2.35.2"
 MAX_LISTED_AUTHORS = 10
 
 STAGE_NOUNS = {
@@ -28,9 +27,9 @@ STAGE_NOUNS = {
     "phonon_forces": "phonon force",
 }
 ISIF_DEGREES = {
-    2: "the ionic positions at fixed cell",
-    3: "the ionic positions, cell shape and cell volume",
-    4: "the ionic positions and cell shape at constant volume",
+    2: "ionic positions at fixed cell",
+    3: "ionic positions, cell shape and cell volume",
+    4: "ionic positions and cell shape at constant volume",
 }
 IBRION_ALGORITHMS = {1: "a quasi-Newton (RMM-DIIS) algorithm", 2: "the conjugate-gradient algorithm"}
 ORBITALS = {0: "s", 1: "p", 2: "d", 3: "f"}
@@ -171,14 +170,6 @@ def _energy(value: Any) -> str:
     return f"{_number(value)} eV"
 
 
-def _force_criterion(ediffg: Any) -> str | None:
-    if not isinstance(ediffg, (int, float)) or isinstance(ediffg, bool):
-        return None
-    if ediffg < 0:
-        return f"the residual forces were below {_number(abs(ediffg))} eV Å⁻¹"
-    return f"the total energy changed by less than {_energy(ediffg)} between ionic steps"
-
-
 def _treatments(stage: dict, citations: Citations, notes: list[str]) -> list[str]:
     """Spin, spin-orbit coupling, DFT+U and dispersion, as executed."""
 
@@ -228,40 +219,76 @@ def _electronic_settings(stage: dict, citations: Citations, notes: list[str], *,
 
 def _relaxation_sentence(stage: dict, citations: Citations, notes: list[str], *, lead: str) -> str:
     isif, ibrion = _setting(stage, "ISIF"), _setting(stage, "IBRION")
-    degrees = ISIF_DEGREES.get(isif, f"the structure (ISIF = {isif})")
+    degrees = ISIF_DEGREES.get(isif, f"structure (ISIF = {isif})")
     algorithm = IBRION_ALGORITHMS.get(ibrion)
-    criteria = [f"the electronic energy was converged to {_energy(_setting(stage, 'EDIFF'))}"]
-    force = _force_criterion(_setting(stage, "EDIFFG"))
-    if force:
-        criteria.append(force)
     settings = _electronic_settings(stage, citations, notes)
+    criteria = _convergence_criteria(stage)
     return (f"{lead} {degrees} were optimised" + (f" with {algorithm}" if algorithm else "")
-            + (f", using {_join(settings)}" if settings else "") + f", until {_join(criteria)}.")
+            + (f", using {_join(settings)}" if settings else "")
+            + (f", with convergence criteria of {_join(criteria)}" if criteria else "") + ".")
 
 
-def geometry_paragraph(relax_stages: list[dict], convergence: dict | None, citations: Citations, notes: list[str]) -> str | None:
+def _convergence_criteria(stage: dict) -> list[str]:
+    """The requested (INCAR) convergence criteria, never a claim that they were reached."""
+
+    criteria = []
+    ediff = _setting(stage, "EDIFF")
+    if isinstance(ediff, (int, float)) and not isinstance(ediff, bool):
+        criteria.append(f"{_energy(ediff)} for the electronic self-consistency")
+    ediffg = _setting(stage, "EDIFFG")
+    if isinstance(ediffg, (int, float)) and not isinstance(ediffg, bool):
+        criteria.append(f"{_number(abs(ediffg))} eV Å⁻¹ for the residual forces" if ediffg < 0
+                        else f"{_energy(ediffg)} for the ionic energy change")
+    return criteria
+
+
+def achieved_convergence_sentence(relaxation: dict | None, notes: list[str], nsw: Any = None) -> str | None:
+    """What the final relaxation's vasprun.xml shows (pymatgen's convergence tests), never the criteria.
+
+    Electronic: the last electronic cycle converged within NELM. Ionic: the relaxation ended before its
+    NSW limit, which VASP does when the EDIFFG criterion is met.
+    """
+
+    reported = (relaxation or {}).get("vasp_reported") if isinstance(relaxation, dict) else None
+    if not isinstance(reported, dict):
+        return None
+    ionic, electronic = reported.get("converged_ionic"), reported.get("converged_electronic")
+    if ionic is True and electronic is True:
+        steps = relaxation.get("ionic_steps")
+        if not (isinstance(steps, int) and steps > 0):
+            return None
+        limit = f"the limit of {nsw} steps set by NSW" if isinstance(nsw, int) and nsw > steps else "its step limit"
+        return (f"In the final relaxation, the last electronic cycle converged and the ionic relaxation ended after "
+                f"{steps} step{'s' if steps != 1 else ''}, before {limit}.")
+    if ionic is False or electronic is False:
+        notes.append("The final relaxation's vasprun.xml does not show convergence; only the requested criteria are stated.")
+    return None
+
+
+def geometry_paragraph(relax_stages: list[dict], convergence: dict | None, citations: Citations, notes: list[str],
+                       relaxation: dict | None = None) -> str | None:
     if not relax_stages:
         return None
     sentences = []
     if len(relax_stages) == 2 and all(_available(s) for s in relax_stages):
         first, second = relax_stages
-        sentences.append(_relaxation_sentence(first, citations, notes, lead="The structure was relaxed in two successive passes. In the first,"))
-        criteria = [f"an electronic convergence of {_energy(_setting(second, 'EDIFF'))}"]
-        ediffg = _setting(second, "EDIFFG")
-        if isinstance(ediffg, (int, float)) and not isinstance(ediffg, bool):
-            criteria.append(f"residual forces below {_number(abs(ediffg))} eV Å⁻¹" if ediffg < 0
-                            else f"an ionic energy convergence of {_energy(ediffg)}")
+        sentences.append(_relaxation_sentence(first, citations, notes, lead="The structure was relaxed in two successive passes. In the first, the"))
+        criteria = _convergence_criteria(second)
         same = all(_setting(first, k) == _setting(second, k) for k in ("ENCUT", "ISIF", "IBRION", "ISMEAR", "SIGMA"))
-        if same:
-            sentences.append(f"The second pass started from the resulting structure with the same settings and the criteria {_join(criteria)}.")
+        if same and criteria:
+            sentences.append(f"The second pass started from the resulting structure with the same settings and convergence criteria of {_join(criteria)}.")
         else:
-            sentences.append(_relaxation_sentence(second, citations, notes, lead="In the second pass, starting from the resulting structure,"))
+            sentences.append(_relaxation_sentence(second, citations, notes, lead="In the second pass, starting from the resulting structure, the"))
     else:
-        for position, stage in enumerate(relax_stages):
-            if not _available(stage):
-                continue
+        readable = [stage for stage in relax_stages if _available(stage)]
+        for position, stage in enumerate(readable):
             lead = "The" if position == 0 else "In a further relaxation, the"
             sentences.append(_relaxation_sentence(stage, citations, notes, lead=lead))
+    readable_relax = [stage for stage in relax_stages if _available(stage)]
+    nsw = _setting(readable_relax[-1], "NSW") if readable_relax else None
+    achieved = achieved_convergence_sentence(relaxation, notes, nsw)
+    if achieved:
+        sentences.append(achieved)
     sentence = convergence_sentence(convergence, notes)
     if sentence:
         sentences.append(sentence)
@@ -443,7 +470,9 @@ def build_methods(evidence: dict | None, *, result: dict | None = None, submissi
     paragraphs.append(" ".join(first))
 
     relax = [s for s in executed if s.get("stage_type") == "relax"]
-    geometry = geometry_paragraph(relax, (result or {}).get("geometry_convergence"), citations, notes)
+    relaxation = final_relaxation_record(result, [s.get("stage_type") for s in stages])
+    geometry = geometry_paragraph(relax, (result or {}).get("geometry_convergence"), citations, notes,
+                                  relaxation=relaxation)
     if geometry:
         paragraphs.append(geometry)
     electronic = electronic_sentences([s for s in executed if s.get("stage_type") in ("static", "dos", "band_structure")], citations, notes)
@@ -451,10 +480,8 @@ def build_methods(evidence: dict | None, *, result: dict | None = None, submissi
         paragraphs.append(" ".join(electronic))
     phonon_stage = next((s for s in executed if s.get("stage_type") == "phonon_forces"), None)
     if phonon_stage is not None:
-        paragraphs.append(phonon_paragraph(phonon_stage, evidence, versions, citations, notes))
-    figures = _figures_sentence(result)
-    if figures:
-        paragraphs.append(figures)
+        paragraphs.append(phonon_paragraph(phonon_stage, evidence, versions, citations, notes,
+                                           relaxation=relaxation))
 
     for number, key in citations.pending():
         notes.append(f"Reference [{number}] ({registry['references'][key]['label']}) is pending verification and is not in the BibTeX.")
@@ -472,7 +499,57 @@ def build_methods(evidence: dict | None, *, result: dict | None = None, submissi
     }
 
 
-def phonon_paragraph(stage: dict, evidence: dict, versions: dict, citations: Citations, notes: list[str]) -> str:
+def _cif_lattice(cif: Any) -> dict | None:
+    values = {}
+    for key, tag in (("a", "_cell_length_a"), ("b", "_cell_length_b"), ("c", "_cell_length_c"),
+                     ("alpha", "_cell_angle_alpha"), ("beta", "_cell_angle_beta"), ("gamma", "_cell_angle_gamma")):
+        match = re.search(rf"^{tag}\s+([-+0-9.eE]+)", str(cif or ""), flags=re.M)
+        if not match:
+            return None
+        values[key] = float(match.group(1))
+    return values
+
+
+def final_relaxation_record(result: dict | None, stage_types: list) -> dict | None:
+    """Convergence and final cell of the last relaxation, as the parsed result records them.
+
+    ``geometry_relaxation`` when the run has that diagnostic; otherwise the result's own VASP
+    convergence flags and final structure, but only when the reported VASP output is that relaxation
+    (the workflow ends with it, or with the phonon stage that follows it).
+    """
+
+    result = result or {}
+    record = dict(result.get("geometry_relaxation") or {}) if isinstance(result.get("geometry_relaxation"), dict) else {}
+    reported_is_relax = bool(stage_types) and (
+        stage_types[-1] == "relax" or (len(stage_types) >= 2 and stage_types[-1] == "phonon_forces" and stage_types[-2] == "relax"))
+    if not reported_is_relax and not record:
+        return None
+    if not isinstance(record.get("vasp_reported"), dict) and reported_is_relax:
+        record["vasp_reported"] = {"converged_ionic": result.get("ionic_convergence"),
+                                   "converged_electronic": result.get("electronic_convergence")}
+        record.setdefault("ionic_steps", result.get("ionic_steps"))
+    if not ((record.get("cell_change") or {}).get("final")) and reported_is_relax:
+        lattice = _cif_lattice((result.get("viewer") or {}).get("cif"))
+        if lattice:
+            record["cell_change"] = {"final": lattice}
+    return record or None
+
+
+def _is_relaxed_cell(unit_lattice, relaxation) -> bool:
+    """Whether Phonopy's unit cell has the lattice of the final relaxed structure (lengths and angles)."""
+
+    final = (((relaxation or {}).get("cell_change") or {}).get("final")) if isinstance(relaxation, dict) else None
+    if not isinstance(unit_lattice, dict) or not isinstance(final, dict):
+        return False
+    keys = ("a", "b", "c", "alpha", "beta", "gamma")
+    try:
+        return all(abs(float(unit_lattice[k]) - float(final[k])) <= 1e-3 for k in keys)
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def phonon_paragraph(stage: dict, evidence: dict, versions: dict, citations: Citations, notes: list[str],
+                     relaxation: dict | None = None) -> str:
     phonopy = evidence.get("phonopy") or {}
     recorded = phonopy.get("version") if phonopy.get("available") else None
     if recorded and versions.get("phonopy") and versions["phonopy"] != recorded:
@@ -486,30 +563,35 @@ def phonon_paragraph(stage: dict, evidence: dict, versions: dict, citations: Cit
     atoms = (phonopy.get("atoms") or {}).get("supercell")
     if atoms is None and matrix and (phonopy.get("atoms") or {}).get("unit_cell"):
         atoms = abs(round(_determinant(matrix))) * phonopy["atoms"]["unit_cell"]
-    cell = None
-    if matrix:
-        size = f"{atoms}-atom " if atoms else ""
-        if all(matrix[i][j] == 0 for i in range(3) for j in range(3) if i != j):
-            cell = f"a {size}{' × '.join(str(matrix[i][i]) for i in range(3))} supercell"
-        else:
-            rows = ", ".join("(" + ", ".join(str(v).replace("-", "−") for v in row) + ")" for row in matrix)
-            cell = f"a {size}supercell defined by the transformation matrix ({rows}) of the relaxed unit cell"
+    relaxed = _is_relaxed_cell(phonopy.get("unit_cell_lattice"), relaxation)
+    if matrix and not relaxed:
+        notes.append("Phonopy's unit cell could not be matched to the final relaxed cell in the results; the supercell is described relative to Phonopy's unit cell.")
+    cell = _supercell_phrase(matrix, atoms, phonopy.get("supercell_lattice"),
+                             base="the relaxed cell" if relaxed else "Phonopy's unit cell")
     count = phonopy.get("displacement_count")
+    found = stage.get("force_calculations")
+    declared = stage.get("force_calculations_declared") or []
     if len(amplitudes) == 1 and cell and count:
-        outcome = ("for which symmetry required a single displaced configuration" if count == 1
-                   else f"giving {count} symmetry-inequivalent displaced configurations")
-        sentences.append(f"Atomic displacements of {_number(amplitudes[0])} Å were applied in {cell}, {outcome}.")
+        sentences.append(f"Atomic displacements of {_number(amplitudes[0])} Å were applied in {cell}.")
+        if found == count and declared in ([], [count]):
+            sentences.append("Phonopy generated a single displacement, and one force calculation was performed for it."
+                             if count == 1 else
+                             f"Phonopy generated {count} displacements, and one force calculation was performed for each.")
+        else:
+            sentences.append("Phonopy generated a single displacement." if count == 1
+                             else f"Phonopy generated {count} displacements.")
+            if found and found != count:
+                notes.append(f"phonopy.yaml lists {count} displacements, but {found} force calculations were found.")
+            elif not found:
+                notes.append("The displacement force calculations were not found, so their number could not be checked against phonopy.yaml.")
     elif cell:
         sentences.append(f"The force constants were obtained from {cell}.")
         notes.append("The phonon displacements could not be read from phonopy.yaml.")
-    found = stage.get("force_calculations")
-    if count and found and found != count:
-        notes.append(f"phonopy.yaml lists {count} displacements, but {found} force calculations were found.")
     force_settings = _electronic_settings(stage, citations, notes)
     name = FUNCTIONAL_SHORT.get(functional(stage) or "")
     sentences.append(f"The forces were calculated{' with ' + name if name else ''}"
                      + (f" using {_join(force_settings)}" if force_settings else "")
-                     + f", with the electronic energy converged to {_energy(_setting(stage, 'EDIFF'))}.")
+                     + f", with an electronic convergence criterion of {_energy(_setting(stage, 'EDIFF'))}.")
     qpath = "Phonon dispersions were evaluated along the high-symmetry path of Hinuma et al." + citations.cite(method_references("phonon_qpath")["cite"])
     qpath += f", generated with {software_mention('seekpath', versions.get('seekpath'), citations, notes)}"
     dos = evidence.get("phonon_dos") or {}
@@ -521,16 +603,31 @@ def phonon_paragraph(stage: dict, evidence: dict, versions: dict, citations: Cit
     return " ".join(sentences)
 
 
+def _supercell_phrase(matrix, atoms, lattice, base: str = "the relaxed cell") -> str | None:
+    """The supercell: size, shape and the exact supercell matrix relative to Phonopy's unit cell."""
+
+    if not matrix:
+        return None
+    size = f"{atoms}-atom " if atoms else ""
+    shape = ""
+    if isinstance(lattice, dict) and all(isinstance(lattice.get(k), (int, float)) for k in ("a", "b", "c", "alpha", "beta", "gamma")):
+        lengths = [round(lattice[k], 3) for k in ("a", "b", "c")]
+        angles = [round(lattice[k], 2) for k in ("alpha", "beta", "gamma")]
+        length_text = (f"a = b = c = {_number(lengths[0])} Å" if len(set(lengths)) == 1
+                       else f"a = {_number(lengths[0])} Å, b = {_number(lengths[1])} Å, c = {_number(lengths[2])} Å")
+        angle_text = (f"α = β = γ = {_number(angles[0])}°" if len(set(angles)) == 1
+                      else f"α = {_number(angles[0])}°, β = {_number(angles[1])}°, γ = {_number(angles[2])}°")
+        shape = f" ({length_text}; {angle_text})"
+    if all(matrix[i][j] == 0 for i in range(3) for j in range(3) if i != j):
+        return f"a {size}{' × '.join(str(matrix[i][i]) for i in range(3))} supercell of {base}{shape}"
+    rows = ", ".join("[" + ", ".join(str(v).replace("-", "−") for v in row) + "]" for row in matrix)
+    return f"a {size}supercell{shape}, built from {base} with the supercell matrix [{rows}]"
+
+
 def _determinant(m: list[list[int]]) -> float:
     return (m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
             - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
             + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]))
-
-
-def _figures_sentence(result: dict | None) -> str | None:
-    if not (result or {}).get("visualizations"):
-        return None
-    return f"Figures were prepared with Plotly.js {PLOTLY_JS_VERSION}."
 
 
 def _author_list(authors: list[list[str]]) -> str:

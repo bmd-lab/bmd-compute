@@ -21,6 +21,20 @@ Only execution evidence, read from the completed run directory
 | Phonon DOS integration method | first line of `phonon_dos.yaml` |
 | Package versions (atomate2, pymatgen, SeeK-path, Phonopy) | `runtime_environment.json` (POWER, at execution); for runs without it, the parity-checked `runtime_parity` versions in `submission.json` |
 | Geometry-convergence check | the result's existing `geometry_convergence` summary |
+| Whether the final relaxation converged (as its vasprun.xml shows), and its final cell | the result's `geometry_relaxation` diagnostic, or (older runs) the result's own convergence flags and final structure when the reported output is that relaxation |
+
+Requested and achieved convergence are kept apart: `EDIFF` and `EDIFFG` are
+stated as the convergence criteria the run requested; attainment is stated
+only as the final relaxation's `vasprun.xml` shows it (pymatgen's
+`converged_electronic`/`converged_ionic`: the last electronic cycle converged
+within `NELM`, and the relaxation ended before `NSW`, which VASP does when the
+`EDIFFG` criterion is met), with the step count and the `NSW` limit, and the
+geometry-convergence check reports its own measured forces and stress. The
+supercell is described relative to the relaxed cell only when Phonopy's unit
+cell matches the final relaxed lattice; "one force calculation was performed
+for each displacement" is stated only when the number of displacements in
+`phonopy.yaml` equals the number of force calculations found. The text does not
+say how publication figures were made.
 
 ### Where it runs
 
