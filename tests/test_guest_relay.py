@@ -12,6 +12,8 @@ import logging
 import os
 import subprocess
 import sys
+import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -21,6 +23,7 @@ from compute_api import auth
 from guest_relay import app as relay
 
 REPO = Path(__file__).resolve().parents[1]
+REAL_SPAWN = relay._spawn
 BODY = b'{"name": "POLICY.md"}'
 
 
@@ -36,25 +39,45 @@ def _entry(principal: str, scopes: list[str], enabled: bool = True):
                    "enabled": enabled}
 
 
+class _FakeStdin:
+    def __init__(self):
+        self.data, self.closed = b"", False
+
+    def write(self, data):
+        self.data += data
+
+    async def drain(self):
+        return None
+
+    def close(self):
+        self.closed = True
+
+
+class _FakeStdout:
+    def __init__(self, data):
+        self.data = data
+
+    async def read(self, n):
+        chunk, self.data = self.data[:n], self.data[n:]
+        return chunk
+
+
 class FakeProcess:
-    def __init__(self, stdout=b'{"text": "verbatim"}\n', returncode=0, delay=0.0, error=None):
-        self.stdout, self.final_code, self.delay, self.error = stdout, returncode, delay, error
+    """Stands in for ssh in the protocol tests. Real child processes are used for the
+    size, timeout and cancellation tests below."""
+
+    pid = 2 ** 30                     # never a real process group, should cleanup ever be attempted
+
+    def __init__(self, stdout=b'{"text": "verbatim"}\n', returncode=0):
+        self.stdin, self.stdout, self.final_code = _FakeStdin(), _FakeStdout(stdout), returncode
         self.returncode = None
-        self.received = None
-        self.killed = False
 
-    async def communicate(self, data):
-        self.received = data
-        if self.delay:
-            await asyncio.sleep(self.delay)
-        self.returncode = self.final_code
-        return self.stdout, None
-
-    def kill(self):
-        self.killed = True
-        self.returncode = -9
+    @property
+    def received(self):
+        return self.stdin.data
 
     async def wait(self):
+        self.returncode = self.final_code
         return self.returncode
 
 
@@ -173,7 +196,7 @@ def test_body_and_reply_pass_through_unchanged(relay_env):
     process = relay_env["use"](FakeProcess(stdout=b"\x00not json\xff"))
     raw = b'{"message": "caf\xc3\xa9", "conversation": [] } trailing-not-json'
     reply = _post(relay_env, "document", relay_env["agent"], body=raw)
-    assert process.received == raw
+    assert process.received == raw and process.stdin.closed
     assert reply.status_code == 200 and reply.content == b"\x00not json\xff"
     assert reply.headers["cache-control"] == "no-store"
 
@@ -206,23 +229,13 @@ def test_ask_is_disabled_unless_configured(relay_env):
 
 # --- failures are typed; nothing is retried or substituted -------------------------------------
 
-def test_guest_errors_timeouts_and_busy(relay_env):
+def test_guest_errors_are_typed(relay_env):
     relay_env["use"](FakeProcess(stdout=b'{"error": "guest_unavailable"}\n', returncode=1))
     reply = _post(relay_env, "document", relay_env["agent"])
     assert reply.status_code == 502 and reply.content == b'{"error": "guest_unavailable"}\n'
     relay_env["use"](FakeProcess(stdout=b"", returncode=255))
     assert _post(relay_env, "document", relay_env["agent"]).json()["error"]["code"] == "guest_unreachable"
-    relay_env["use"](FakeProcess(stdout=b"x" * (relay.MAX_REPLY_BYTES + 1)))
-    assert _post(relay_env, "document", relay_env["agent"]).json()["error"]["code"] == "reply_too_large"
-    relay_env["set_config"](timeout_seconds=10)
-    slow = relay_env["use"](FakeProcess(delay=11))
-    original = asyncio.wait_for
-    relay.asyncio.wait_for = lambda awaitable, timeout: original(awaitable, timeout=0.05)
-    try:
-        reply = _post(relay_env, "document", relay_env["agent"])
-    finally:
-        relay.asyncio.wait_for = original
-    assert reply.status_code == 504 and slow.killed
+    assert relay_env["client"].app.state.relay_active == 0
 
 
 def test_busy_relay_refuses_instead_of_queueing(relay_env):
@@ -232,6 +245,118 @@ def test_busy_relay_refuses_instead_of_queueing(relay_env):
                                  headers={"Content-Type": "application/json", **_auth(relay_env["agent"])})
     assert reply.status_code == 503 and reply.json()["error"]["code"] == "relay_busy"
     assert relay_env["spawned"] == []
+
+
+# --- real child processes: size limit while reading, timeout and cancellation clean-up -----------
+
+CHILD = textwrap.dedent("""
+    import os, subprocess, sys, time
+    grandchild = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    with open(sys.argv[1] + ".tmp", "w") as handle:
+        handle.write("%d %d" % (os.getpid(), grandchild.pid))
+    os.rename(sys.argv[1] + ".tmp", sys.argv[1])
+    request = sys.stdin.buffer.read()
+    if sys.argv[2] == "echo":
+        sys.stdout.buffer.write(request)
+        grandchild.kill(); grandchild.wait()
+        sys.exit(0)
+    if sys.argv[2] == "flood":                   # a reply three times the cap, then no end
+        chunk = b"x" * 65536
+        for _ in range(3 * 4 * 1024 * 1024 // 65536):
+            sys.stdout.buffer.write(chunk)
+        sys.stdout.buffer.flush()
+    time.sleep(120)                              # never answers
+""")
+
+
+@pytest.fixture
+def child(tmp_path):
+    script = tmp_path / "child.py"
+    script.write_text(CHILD)
+    pidfile = tmp_path / "pids"
+
+    def argv(mode):
+        return [sys.executable, "-I", str(script), str(pidfile), mode]
+
+    def pids():
+        return tuple(int(x) for x in pidfile.read_text().split())
+
+    return {"argv": argv, "pidfile": pidfile, "pids": pids}
+
+
+def _state(pid):
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+    except FileNotFoundError:
+        return None                                # gone (reaped)
+
+
+def _assert_group_ended(pids):
+    child_pid, grandchild_pid = pids
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and _state(grandchild_pid) not in (None, "Z"):
+        time.sleep(0.02)
+    assert _state(child_pid) is None, "the relay's child was not reaped"
+    assert _state(grandchild_pid) in (None, "Z"), "a process in the child's group survived"
+
+
+def test_oversized_reply_is_refused_while_reading(relay_env, child, monkeypatch):
+    relay_env["set_config"](timeout_seconds=10)    # a reader that waited for the end would time out instead
+    monkeypatch.setattr(relay, "_spawn", REAL_SPAWN)
+    monkeypatch.setattr(relay, "ssh_argv", lambda config, word, principal: child["argv"]("flood"))
+    started = time.monotonic()
+    reply = _post(relay_env, "document", relay_env["agent"])
+    assert reply.status_code == 502 and reply.json()["error"]["code"] == "reply_too_large"
+    assert time.monotonic() - started < 5          # cut off at the cap, without waiting for an end
+    _assert_group_ended(child["pids"]())
+    assert relay_env["client"].app.state.relay_active == 0
+
+
+def test_reply_cap_bounds_buffering():
+    async def scenario():
+        reader = asyncio.StreamReader()
+        reader.feed_data(b"x" * (relay.MAX_REPLY_BYTES + 1))
+        reader.feed_eof()
+        consumed = []
+        original = reader.read
+
+        async def read(n):
+            chunk = await original(n)
+            consumed.append(len(chunk))
+            return chunk
+        reader.read = read
+        with pytest.raises(relay.RelayError) as error:
+            await relay._read_limited(reader, relay.MAX_REPLY_BYTES)
+        assert error.value.code == "reply_too_large"
+        assert sum(consumed) <= relay.MAX_REPLY_BYTES + 64 * 1024
+    asyncio.run(scenario())
+
+
+def test_timeout_kills_and_reaps_the_process_group(child):
+    with pytest.raises(relay.RelayError) as error:
+        asyncio.run(relay.exchange(child["argv"]("silent"), b"{}", timeout=1))
+    assert error.value.status_code == 504 and error.value.code == "guest_timeout"
+    _assert_group_ended(child["pids"]())
+
+
+def test_cancellation_kills_and_reaps_the_process_group(child):
+    async def scenario():
+        task = asyncio.ensure_future(relay.exchange(child["argv"]("silent"), b"{}", timeout=60))
+        while not child["pidfile"].exists():
+            await asyncio.sleep(0.02)
+        task.cancel()                              # what a client disconnect does to the request
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    asyncio.run(scenario())
+    _assert_group_ended(child["pids"]())
+
+
+def test_normal_exchange_with_a_real_process(relay_env, child, monkeypatch):
+    monkeypatch.setattr(relay, "_spawn", REAL_SPAWN)
+    monkeypatch.setattr(relay, "ssh_argv", lambda config, word, principal: child["argv"]("echo"))
+    reply = _post(relay_env, "document", relay_env["agent"], body=b'{"name": "POLICY.md"}')
+    assert reply.status_code == 200 and reply.content == b'{"name": "POLICY.md"}'
+    _assert_group_ended(child["pids"]())
 
 
 # --- configuration fails closed ----------------------------------------------------------------

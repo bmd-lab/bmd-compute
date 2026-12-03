@@ -31,6 +31,7 @@ import json
 import logging
 import os
 import re
+import signal
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -117,9 +118,76 @@ def ssh_argv(config: Config, word: str, principal: str) -> list[str]:
 
 
 async def _spawn(argv: list[str]):
+    # start_new_session: the child leads its own process group, so cleanup can end the whole group.
     return await asyncio.create_subprocess_exec(
         *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL, env=dict(SSH_ENV), start_new_session=True)
+
+
+async def _feed(stdin, body: bytes) -> None:
+    try:
+        stdin.write(body)
+        await stdin.drain()
+    except (BrokenPipeError, ConnectionResetError):
+        pass                                  # the reader side reports what happened
+    finally:
+        stdin.close()
+
+
+async def _read_limited(stdout, limit: int) -> bytes:
+    """Read the reply in chunks and stop as soon as it exceeds `limit`: never buffers more than limit + 64 KiB."""
+    data = bytearray()
+    while True:
+        chunk = await stdout.read(64 * 1024)
+        if not chunk:
+            return bytes(data)
+        data.extend(chunk)
+        if len(data) > limit:
+            raise RelayError(502, "reply_too_large", "BMD Guest's reply was too large.")
+
+
+def _kill_group(process) -> None:
+    """SIGKILL the child's whole process group. Only while the child is unreaped, so its
+    pid (which is also the group id) cannot have been reused."""
+    if process.returncode is None:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+
+async def exchange(argv: list[str], body: bytes, timeout: float) -> tuple[int, bytes]:
+    """Run the one relay command: send `body`, return (exit status, reply).
+
+    The reply is size-limited while it is read. On every exit other than a normal
+    finish (timeout, oversized reply, cancellation such as a client disconnect, or
+    any error) the process group is killed and the child reaped before returning."""
+    process = await _spawn(argv)
+    try:
+        async def run() -> bytes:
+            feeding = asyncio.ensure_future(_feed(process.stdin, body))
+            try:
+                reply = await _read_limited(process.stdout, MAX_REPLY_BYTES)
+            except BaseException:
+                feeding.cancel()
+                await asyncio.gather(feeding, return_exceptions=True)
+                raise
+            await feeding                      # the whole request is always sent before a normal finish
+            await process.wait()
+            return reply
+
+        try:
+            reply = await asyncio.wait_for(run(), timeout=timeout)
+        except asyncio.TimeoutError:
+            raise RelayError(504, "guest_timeout", "BMD Guest did not answer in time.") from None
+        return process.returncode, reply
+    finally:
+        if process.returncode is None:
+            _kill_group(process)
+            try:                               # shielded: a second cancellation must not skip reaping
+                await asyncio.shield(asyncio.wait_for(process.wait(), timeout=5))
+            except (asyncio.TimeoutError, asyncio.CancelledError):
+                pass
 
 
 def _error(status_code: int, code: str, message: str, headers: dict | None = None) -> JSONResponse:
@@ -164,28 +232,16 @@ def create_app() -> FastAPI:
         if app.state.relay_active >= config.max_concurrent:
             raise RelayError(503, "relay_busy", "BMD Guest is busy; try again shortly.")
         app.state.relay_active += 1
-        process = None
         try:
-            process = await _spawn(ssh_argv(config, word, principal))
-            stdout, _ = await asyncio.wait_for(process.communicate(body), timeout=config.timeout_seconds)
-        except asyncio.TimeoutError:
-            raise RelayError(504, "guest_timeout", "BMD Guest did not answer in time.") from None
+            returncode, stdout = await exchange(ssh_argv(config, word, principal), body, config.timeout_seconds)
         except OSError:
             raise RelayError(502, "guest_unreachable", "BMD Guest could not be reached.") from None
         finally:
             app.state.relay_active -= 1
-            if process is not None and process.returncode is None:
-                try:
-                    process.kill()
-                    await asyncio.wait_for(process.wait(), timeout=5)
-                except (ProcessLookupError, asyncio.TimeoutError):
-                    pass
-        if len(stdout) > MAX_REPLY_BYTES:
-            raise RelayError(502, "reply_too_large", "BMD Guest's reply was too large.")
-        if process.returncode not in (0, 1):
+        if returncode not in (0, 1):
             raise RelayError(502, "guest_unreachable", "BMD Guest could not be reached.")
-        text_reply = word == "onboard" and process.returncode == 0
-        return Response(stdout, status_code=200 if process.returncode == 0 else 502,
+        text_reply = word == "onboard" and returncode == 0
+        return Response(stdout, status_code=200 if returncode == 0 else 502,
                         media_type="text/plain; charset=utf-8" if text_reply else "application/json",
                         headers={"Cache-Control": "no-store"})
 

@@ -29,6 +29,11 @@ agent ──HTTPS + relay token──▶ guest_relay (VM; separate process, TLS 
   parsed, stored, queued, cached or logged. The log line is principal,
   operation, status, byte counts and duration. Unexpected failures log only the
   exception type.
+- **Bounded and cleaned up.** Replies are size-checked while they are read
+  (4 MiB), so an oversized reply is cut off without being buffered. On a
+  timeout, an oversized reply or a cancelled request (for example a client
+  disconnect), the relay kills the `ssh` process's whole process group and
+  reaps it.
 - **One POWER command.** The relay runs `ssh -F none -T` with `BatchMode`,
   `IdentitiesOnly`, no agent and strict host-key checking against its own
   known-hosts file. The remote command is `<word> <principal>`. On POWER the
