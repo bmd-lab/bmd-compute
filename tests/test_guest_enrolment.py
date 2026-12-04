@@ -1,7 +1,7 @@
 """Tests for prompt-only enrolment (guest_relay/enrolment.py) against a fake GitHub.
 
 The fake GitHub is a real local HTTP server implementing the four endpoints
-the relay uses: device code, token polling, /user and team membership.
+the relay uses: device code, token polling, /user and organisation membership.
 No network, no ssh, no POWER.
 """
 
@@ -25,11 +25,11 @@ CLIENT_ID = "Iv23liFAKEclient"
 
 
 class FakeGitHub:
-    """State the tests control: which device codes are approved, by whom, and team members."""
+    """State the tests control: which device codes are approved, by whom, and organisation members."""
 
     def __init__(self):
         self.users = {"tok-alice": ("alice", 101), "tok-bob": ("Bob-Smith", 202), "tok-eve": ("eve", 303)}
-        self.team = {"alice", "Bob-Smith"}
+        self.members = {"alice", "Bob-Smith"}
         self.device = {}          # device_code -> state: pending | denied | expired | <user token>
         self.calls = []
         self.counter = 0
@@ -88,10 +88,8 @@ class FakeGitHub:
                         return self.reply(401, {})
                     if self.path == "/user":
                         return self.reply(200, {"login": user[0], "id": user[1]})
-                    prefix = "/orgs/bmd-lab/teams/bmd-guest/memberships/"
-                    if self.path.startswith(prefix):
-                        member = self.path[len(prefix):]
-                        if member == user[0] and member in fake.team:
+                    if self.path == "/user/memberships/orgs/bmd-lab":      # the token holder's own membership
+                        if user[0] in fake.members:
                             return self.reply(200, {"state": "active", "role": "member"})
                         return self.reply(404, {"message": "Not Found"})
                 self.reply(404, {})
@@ -135,7 +133,7 @@ def env(tmp_path, monkeypatch, github):
     config = {"tokens_file": str(tokens), "ssh_key": "/home/svc/.ssh/relay", "known_hosts": "/home/svc/.ssh/kh",
               "target": "bmdguest@power.example", "words": ["onboard", "document", "ask"], "max_concurrent": 2,
               "timeout_seconds": 30,
-              "enrolment": {"github_client_id": CLIENT_ID, "github_org": "bmd-lab", "github_team": "bmd-guest",
+              "enrolment": {"github_client_id": CLIENT_ID, "github_org": "bmd-lab",
                             "registry_file": str(tmp_path / "enrolments.json"),
                             "agents": ["codex", "claude", "agent"], "token_days": 30, "max_pending": 3,
                             "starts_per_minute": 10, "starts_per_address_per_minute": 4}}
@@ -225,7 +223,7 @@ def test_device_flow_uses_the_client_id_only(env, github):
     assert path == "/login/device/code" and form == {"client_id": CLIENT_ID}
 
 
-# --- authorisation by the PI-controlled team -------------------------------------------------------
+# --- authorisation by the PI-controlled organisation -------------------------------------------------------
 
 def test_non_members_are_refused_and_nothing_is_issued(env, github):
     before = env["tokens"].read_text()
@@ -311,7 +309,7 @@ def test_enrolling_again_replaces_the_earlier_token(env, github):
 
 def test_manual_token_identities_are_never_replaced(env, github, monkeypatch):
     github.users["tok-lee"] = ("lee", 404)
-    github.team.add("lee")
+    github.members.add("lee")
     reply = enrol(env, github, "tok-lee", "codex")
     assert reply.status_code == 409 and reply.json()["error"]["code"] == "principal_conflict"
     assert identity(env, env["manual"]).status_code == 200
@@ -336,7 +334,7 @@ def test_admin_revocation_is_immediate_for_all_agents_of_a_user(env, github, cap
     assert "alice.claude, alice.codex" in capsys.readouterr().out
     assert identity(env, codex).status_code == 401 and identity(env, claude).status_code == 401
     assert identity(env, bob).status_code == 200 and identity(env, env["manual"]).status_code == 200
-    assert enrol(env, github).status_code == 200                           # team member, not blocked: may re-enrol
+    assert enrol(env, github).status_code == 200                           # organisation member, not blocked: may re-enrol
 
 
 def test_block_prevents_re_enrolment_until_unblocked(env, github, capsys):
@@ -355,10 +353,10 @@ def test_admin_list_shows_no_credentials(env, github, capsys):
     assert "alice.codex" in out and "github=alice (101)" in out and token not in out and "bmdc1." not in out
 
 
-def test_team_removal_alone_does_not_revoke(env, github):
-    """Removing someone from the team stops new enrolments only; revocation is the admin command."""
+def test_organisation_removal_alone_does_not_revoke(env, github):
+    """Removing someone from the organisation stops new enrolments only; revocation is the admin command."""
     token = enrol(env, github).json()["token"]
-    github.team.discard("alice")
+    github.members.discard("alice")
     assert identity(env, token).status_code == 200
     assert enrol(env, github).json()["error"]["code"] == "not_authorised"
 
@@ -389,10 +387,10 @@ def test_enrolment_is_off_unless_configured(env, github):
     assert github.calls == []
 
 
-def test_membership_is_checked_with_the_user_token_against_the_configured_team(env, github):
+def test_membership_is_checked_with_the_user_token_against_the_configured_organisation(env, github):
     enrol(env, github)
     reads = [(path, token) for path, form, token in github.calls if form is None]
-    assert reads == [("/user", "tok-alice"), ("/orgs/bmd-lab/teams/bmd-guest/memberships/alice", "tok-alice")]
+    assert reads == [("/user", "tok-alice"), ("/user/memberships/orgs/bmd-lab", "tok-alice")]
 
 
 def test_inactive_membership_is_refused(env, github, monkeypatch):
@@ -418,7 +416,7 @@ def test_inactive_membership_is_refused(env, github, monkeypatch):
     assert reply.status_code == 403 and reply.json()["error"]["code"] == "not_authorised"
 
 
-@pytest.mark.parametrize("change", [{"github_team": "a/b"}, {"github_client_id": "Ov23liOAuthAppId"},
+@pytest.mark.parametrize("change", [{"github_org": "a/b"}, {"github_team": "bmd-guest"}, {"github_client_id": "Ov23liOAuthAppId"},
                                     {"github_client_id": "0123456789abcdef0123"}, {"token_days": 0}, {"token_days": 91},
                                     {"agents": []}, {"registry_file": "relative"}, {"extra": 1}])
 def test_bad_enrolment_configuration_refuses_everything(env, github, change):

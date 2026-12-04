@@ -76,7 +76,7 @@ metadata-only line through the `guest_relay` logger.
 
 Agents can obtain their own relay token without any manual step except one
 browser approval by the person. This uses GitHub's device authorisation and
-the PI-controlled team `bmd-lab/bmd-guest`.
+membership of the PI-controlled GitHub organisation `bmd-lab`.
 
 1. `POST /guest/v1/enrol` `{"agent": "codex"}` returns `enrolment_id`,
    `enrolment_secret` (private), `user_code`, `verification_uri`,
@@ -95,7 +95,8 @@ the PI-controlled team `bmd-lab/bmd-guest`.
 - Polling faster than `interval` is refused without contacting GitHub.
 - Identifiers and secrets are random (18 and 32 bytes).
 - The token is returned only to a request carrying the enrolment secret.
-- The GitHub user token is used for `/user` and the team-membership read,
+- The GitHub user token is used for `/user` and the person's own
+  organisation-membership read (`/user/memberships/orgs/bmd-lab`),
   then discarded.
 - Logs carry no token, secret or code.
 
@@ -113,7 +114,7 @@ the PI-controlled team `bmd-lab/bmd-guest`.
   token file on every request, so this takes effect immediately.
 - Add `--block` to refuse re-enrolment until `unblock`.
 - `list` shows holders and expiry dates, never tokens.
-- Removing someone from the GitHub team stops **new** enrolments only. It
+- Removing someone from the GitHub organisation stops **new** enrolments only. It
   does not revoke tokens already issued: use `revoke`.
 
 **GitHub App (once, by an organisation owner).**
@@ -125,7 +126,6 @@ the PI-controlled team `bmd-lab/bmd-guest`.
 - Put its client ID in the configuration. It begins `Iv`; the relay refuses
   any other kind, such as an OAuth app's ID. The device flow uses no client
   secret, so none is stored on the VM.
-- Create the team `bmd-guest`.
 
 **Configuration** (add to the relay configuration):
 
@@ -133,7 +133,6 @@ the PI-controlled team `bmd-lab/bmd-guest`.
 "enrolment": {
   "github_client_id": "<GitHub App client ID>",
   "github_org": "bmd-lab",
-  "github_team": "bmd-guest",
   "registry_file": "/a/home/cc/enginer/leeburton/.config/bmd-guest-relay/enrolments.json",
   "agents": ["codex", "claude", "cursor", "agent"],
   "token_days": 30,

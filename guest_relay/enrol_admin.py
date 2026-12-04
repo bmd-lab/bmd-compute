@@ -8,7 +8,7 @@
 `revoke` removes every enrolled relay token of that GitHub user (all agents)
 from the relay's token file. The relay reads that file on every request, so
 the tokens stop working at once. `--block` also refuses future enrolments by
-that account until `unblock`. Removing someone from the GitHub team only stops
+that account until `unblock`. Removing someone from the GitHub organisation only stops
 new enrolments; use `revoke` to end existing access. Manually issued tokens
 are managed in the token file as before. Nothing printed here is a credential.
 """
