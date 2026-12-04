@@ -1019,7 +1019,9 @@ def test_the_runtime_package_is_the_reviewed_one():
     record's description sections (``backend/calculations/capabilities.py`` only, read-only producer; planner,
     admission, INCAR/KPOINTS/POTCAR and job scripts unchanged; ``e1b24bb5…`` alone) and the optional USPEX random
     seed (``fixRndSeed``) and per-search node exclusion for the blind Si8 benchmark (S1, S2; spec, input writer,
-    search plan, resources; ``afbaa18f…`` alone): together still 80 files, ``09f75d91…``. Attempts staged with an earlier
+    search plan, resources; ``afbaa18f…`` alone): together still 80 files, ``09f75d91…``. Then the duplicate composition
+    helpers removed from ``backend/structure_search/prediction_plan.py`` (behaviour unchanged; PR #93): still 80 files,
+    ``6f6872b7…``. Attempts staged with an earlier
     package are refused with ``runtime_package_changed`` and need a new attempt ID.
     """
 
@@ -1028,7 +1030,7 @@ def test_the_runtime_package_is_the_reviewed_one():
     manifest = build_runtime_package_manifest()
     assert len(manifest) == 80
     assert runtime_package_manifest_digest(manifest) == (
-        "09f75d912e345e753ac69f2d8064a1dd8b265ae09b879925b91bbe38d7439e51")
+        "6f6872b76afdd06ee97c6b3e52e15a17bc43bd93983098adcfa3ca45f881a458")
 
 
 def test_scancel_command_takes_only_a_numeric_job_id():
