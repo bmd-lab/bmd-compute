@@ -129,7 +129,7 @@ def _post(env, word, token=None, body=BODY, content_type="application/json"):
 
 def test_only_guest_routes_exist():
     paths = {route.path for route in relay.create_app().routes}
-    assert paths == {"/guest/v1/identity", "/guest/v1/{word}"}
+    assert paths == {"/guest/v1/identity", "/guest/v1/{word}", "/guest/v1/enrol", "/guest/v1/enrol/poll"}
 
 
 def test_relay_imports_nothing_from_compute_but_auth():

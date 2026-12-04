@@ -40,6 +40,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
 from compute_api import auth
+from guest_relay import enrolment
 
 CONFIG_ENV = "BMD_GUEST_RELAY_CONFIG"
 WORDS = ("onboard", "document", "ask")
@@ -69,6 +70,7 @@ class Config:
     words: frozenset
     max_concurrent: int
     timeout_seconds: int
+    enrolment: object = None            # enrolment.EnrolConfig when prompt-only enrolment is offered
 
 
 def _not_configured() -> RelayError:
@@ -85,7 +87,7 @@ def load_config(environ=None) -> Config:
         document = json.loads(path.read_bytes().decode("utf-8"))
     except (auth.ApiAuthError, OSError, UnicodeDecodeError, json.JSONDecodeError):
         raise _not_configured() from None
-    if not isinstance(document, dict) or set(document) != CONFIG_KEYS:
+    if not isinstance(document, dict) or not CONFIG_KEYS <= set(document) <= CONFIG_KEYS | {"enrolment"}:
         raise _not_configured()
     paths = [document[k] for k in ("tokens_file", "ssh_key", "known_hosts")]
     words = document["words"]
@@ -97,8 +99,14 @@ def load_config(environ=None) -> Config:
         or not (type(document["timeout_seconds"]) is int and 10 <= document["timeout_seconds"] <= 900)
     ):
         raise _not_configured()
+    enrol = None
+    if "enrolment" in document:                  # absent: enrolment is not offered (the default)
+        try:
+            enrol = enrolment.parse_config(document["enrolment"])
+        except ValueError:
+            raise _not_configured() from None
     return Config(Path(document["tokens_file"]), document["ssh_key"], document["known_hosts"], document["target"],
-                  frozenset(words), document["max_concurrent"], document["timeout_seconds"])
+                  frozenset(words), document["max_concurrent"], document["timeout_seconds"], enrol)
 
 
 def ssh_argv(config: Config, word: str, principal: str) -> list[str]:
@@ -198,6 +206,7 @@ def _error(status_code: int, code: str, message: str, headers: dict | None = Non
 def create_app() -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.state.relay_active = 0          # requests in progress; above the limit the relay refuses, never queues
+    app.state.enrolment = enrolment.Enrolment()     # pending enrolments: in memory, bounded, single-use
 
     def authorize(request: Request) -> tuple[Config, auth.Principal]:
         if request.url.query:
@@ -208,6 +217,8 @@ def create_app() -> FastAPI:
         if principal.scopes:
             raise RelayError(403, "scientific_token_refused",
                              "BMD Compute tokens are not accepted here; use a BMD Guest relay token.")
+        if config.enrolment is not None and enrolment.token_expired(config.enrolment, principal.token_id):
+            raise RelayError(401, "token_expired", "This relay token has expired; enrol again.")
         return config, principal
 
     async def read_body(request: Request, word: str) -> bytes:
@@ -271,6 +282,63 @@ def create_app() -> FastAPI:
         log.info("principal=%s operation=%s status=%d in=%d out=%d ms=%d", principal, word or "identity",
                  response.status_code, size, len(response.body), int((time.monotonic() - started) * 1000))
         return response
+
+    async def enrol_handle(request: Request, operation: str) -> Response:
+        """Enrolment never reaches BMD Guest. Logs carry no token, secret or code."""
+        started, outcome, response = time.monotonic(), "-", None
+        address = request.client.host if request.client is not None else "-"
+        try:
+            if request.url.query:
+                raise RelayError(400, "query_not_allowed", "Requests must not carry a query string.")
+            config = load_config()
+            if config.enrolment is None:
+                raise RelayError(404, "enrolment_disabled", "Enrolment is not offered by this relay.")
+            if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+                raise RelayError(415, "unsupported_media_type", "Send the request body as application/json.")
+            raw = bytearray()
+            async for chunk in request.stream():
+                raw.extend(chunk)
+                if len(raw) > 4096:
+                    raise RelayError(413, "request_too_large", "The request body is too large.")
+            try:
+                body = json.loads(bytes(raw).decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                body = None
+            expected = {"agent"} if operation == "start" else {"enrolment_id", "enrolment_secret"}
+            if not isinstance(body, dict) or set(body) != expected:
+                raise RelayError(400, "invalid_request", "Send exactly: " + ", ".join(sorted(expected)) + ".")
+            if operation == "start":
+                status, reply = 200, await app.state.enrolment.start(config.enrolment, body["agent"], address)
+                outcome = "started agent=" + body["agent"]
+            else:
+                status, reply = await app.state.enrolment.poll(config.enrolment, config.tokens_file,
+                                                               body["enrolment_id"], body["enrolment_secret"])
+                outcome = "issued principal=" + reply["principal"] if status == 200 else "pending"
+            response = JSONResponse({"api_version": API, **reply}, status_code=status,
+                                    headers={"Cache-Control": "no-store"})
+        except enrolment.EnrolError as exc:
+            retry = exc.extra.get("retry_after")
+            response = _error(exc.status_code, exc.code, exc.message,
+                              {"Retry-After": str(retry)} if retry else None)
+            outcome = exc.code
+        except RelayError as exc:
+            response = _error(exc.status_code, exc.code, exc.message)
+            outcome = exc.code
+        except Exception as exc:                       # never let a traceback (or a token) reach a log or client
+            log.error("enrol_error type=%s", type(exc).__name__)
+            response = _error(500, "relay_error", "Enrolment failed; nothing was issued.")
+            outcome = "error"
+        log.info("enrol operation=%s status=%d outcome=%s address=%s ms=%d", operation, response.status_code,
+                 outcome, address, int((time.monotonic() - started) * 1000))
+        return response
+
+    @app.post("/guest/v1/enrol")
+    async def enrol_start(request: Request) -> Response:
+        return await enrol_handle(request, "start")
+
+    @app.post("/guest/v1/enrol/poll")
+    async def enrol_poll(request: Request) -> Response:
+        return await enrol_handle(request, "poll")
 
     @app.get("/guest/v1/identity")
     async def identity(request: Request) -> Response:
