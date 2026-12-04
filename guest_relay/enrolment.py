@@ -53,7 +53,9 @@ GITHUB_API = "https://api.github.com"
 REGISTRY_SCHEMA = "bmd_guest_relay.enrolments"
 CONFIG_KEYS = {"github_client_id", "github_org", "github_team", "registry_file", "agents", "token_days",
                "max_pending", "starts_per_minute", "starts_per_address_per_minute"}
-_CLIENT_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
+# GitHub App client IDs begin "Iv"; OAuth app IDs do not. Only a GitHub App gives the relay user access tokens
+# limited to the App's permissions (Organization "Members: read") and to the organisations it is installed on.
+_CLIENT_ID = re.compile(r"^Iv[A-Za-z0-9._-]{6,62}$")
 _SLUG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 _AGENT = re.compile(r"^[a-z][a-z0-9-]{0,19}$")
 _LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")

@@ -389,7 +389,37 @@ def test_enrolment_is_off_unless_configured(env, github):
     assert github.calls == []
 
 
-@pytest.mark.parametrize("change", [{"github_team": "a/b"}, {"token_days": 0}, {"token_days": 91},
+def test_membership_is_checked_with_the_user_token_against_the_configured_team(env, github):
+    enrol(env, github)
+    reads = [(path, token) for path, form, token in github.calls if form is None]
+    assert reads == [("/user", "tok-alice"), ("/orgs/bmd-lab/teams/bmd-guest/memberships/alice", "tok-alice")]
+
+
+def test_inactive_membership_is_refused(env, github, monkeypatch):
+    original = github.handler
+
+    def pending_handler():
+        handler = original()
+
+        class Pending(handler):
+            def reply(self, status, document):
+                if document.get("state") == "active":
+                    document = {**document, "state": "pending"}     # invited but not yet accepted
+                super().reply(status, document)
+        return Pending
+    github.handler = pending_handler
+    server = __import__("http.server").server.ThreadingHTTPServer(("127.0.0.1", 0), github.handler())
+    __import__("threading").Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    monkeypatch.setattr(enrolment, "GITHUB_WEB", base)
+    monkeypatch.setattr(enrolment, "GITHUB_API", base)
+    reply = enrol(env, github)
+    server.shutdown()
+    assert reply.status_code == 403 and reply.json()["error"]["code"] == "not_authorised"
+
+
+@pytest.mark.parametrize("change", [{"github_team": "a/b"}, {"github_client_id": "Ov23liOAuthAppId"},
+                                    {"github_client_id": "0123456789abcdef0123"}, {"token_days": 0}, {"token_days": 91},
                                     {"agents": []}, {"registry_file": "relative"}, {"extra": 1}])
 def test_bad_enrolment_configuration_refuses_everything(env, github, change):
     env["set_enrolment"](**change)

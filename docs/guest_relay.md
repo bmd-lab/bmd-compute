@@ -122,7 +122,8 @@ the PI-controlled team `bmd-lab/bmd-guest`.
 - Enable Device Flow.
 - Install it on `bmd-lab` only. An app owned by the organisation needs no
   separate OAuth approval.
-- Put its client ID in the configuration. The device flow uses no client
+- Put its client ID in the configuration. It begins `Iv`; the relay refuses
+  any other kind, such as an OAuth app's ID. The device flow uses no client
   secret, so none is stored on the VM.
 - Create the team `bmd-guest`.
 
