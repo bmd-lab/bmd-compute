@@ -339,6 +339,30 @@ def test_spin_polarised_cases_keep_both_channels():
     assert non_scf["band_gap_ev"] is None and non_scf["band_gap_unavailable_reason"]
 
 
+def test_one_implementation_of_the_payloads():
+    """The web application renders with the parser's own payload functions."""
+
+    assert workflow_results._dos_result_payload is remote_result_parser._dos_result_payload
+    assert workflow_results._band_structure_result_payload is remote_result_parser._band_structure_result_payload
+    assert workflow_results.BAND_STRUCTURE_INITIAL_YAXIS_RANGE is remote_result_parser.BAND_STRUCTURE_INITIAL_YAXIS_RANGE
+
+
+def test_remote_parser_stays_self_contained():
+    """The POWER parser is sent as source and must not import the web application."""
+
+    import ast
+
+    tree = ast.parse(Path(remote_result_parser.__file__).read_text(encoding="utf-8"))
+    imported = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported.add(node.module.split(".")[0])
+    assert "backend" not in imported
+    assert "compute_api" not in imported
+
+
 def _record() -> None:
     import tempfile
 
