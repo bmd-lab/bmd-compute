@@ -2,7 +2,8 @@
 
 An agent asks the relay to enrol; the relay obtains a one-time code from
 GitHub; the person approves that code once in their browser; the relay checks
-that their GitHub account belongs to the PI-controlled team and issues a relay
+that their GitHub account is an active member of the PI-controlled GitHub
+organisation and issues a relay
 token for ``<github-login>.<agent>``. The token goes back only to the client
 that holds the private enrolment secret returned when enrolment started.
 
@@ -11,7 +12,8 @@ Design limits:
 - The relay uses a GitHub App owned by the organisation, with only the
   "Members: read" organisation permission and device flow enabled. No client
   secret exists on the VM. The GitHub user token is used for two reads
-  (``/user`` and the team membership) and then discarded: never stored or logged.
+  (``/user`` and the user's own organisation membership) and then discarded:
+  never stored or logged.
 - Pending enrolments are held in memory only, bounded in number, expire with
   GitHub's device code (15 minutes by default) and are single-use. Starts are
   rate-limited overall and per client address. Polling faster than GitHub's
@@ -22,7 +24,7 @@ Design limits:
   changed.
 - ``revoke`` removes every enrolled token of a GitHub user from the token file
   at once. The relay reads that file on every request, so revocation is
-  immediate. Removing someone from the GitHub team only stops new enrolments.
+  immediate. Removing someone from the GitHub organisation only stops new enrolments.
   It does not revoke tokens already issued.
 """
 
@@ -51,7 +53,7 @@ from compute_api import auth
 GITHUB_WEB = "https://github.com"
 GITHUB_API = "https://api.github.com"
 REGISTRY_SCHEMA = "bmd_guest_relay.enrolments"
-CONFIG_KEYS = {"github_client_id", "github_org", "github_team", "registry_file", "agents", "token_days",
+CONFIG_KEYS = {"github_client_id", "github_org", "registry_file", "agents", "token_days",
                "max_pending", "starts_per_minute", "starts_per_address_per_minute"}
 # GitHub App client IDs begin "Iv"; OAuth app IDs do not. Only a GitHub App gives the relay user access tokens
 # limited to the App's permissions (Organization "Members: read") and to the organisations it is installed on.
@@ -72,7 +74,6 @@ class EnrolError(Exception):
 class EnrolConfig:
     client_id: str
     org: str
-    team: str
     registry_file: Path
     agents: frozenset
     token_days: int
@@ -89,13 +90,13 @@ def parse_config(document) -> EnrolConfig:
     ints = {"token_days": (1, 90), "max_pending": (1, 100), "starts_per_minute": (1, 120),
             "starts_per_address_per_minute": (1, 30)}
     if (not (isinstance(d["github_client_id"], str) and _CLIENT_ID.fullmatch(d["github_client_id"]))
-            or not all(isinstance(d[k], str) and _SLUG.fullmatch(d[k]) for k in ("github_org", "github_team"))
+            or not (isinstance(d["github_org"], str) and _SLUG.fullmatch(d["github_org"]))
             or not (isinstance(d["registry_file"], str) and d["registry_file"].startswith("/") and "\n" not in d["registry_file"])
             or not (isinstance(d["agents"], list) and d["agents"] and len(set(d["agents"])) == len(d["agents"])
                     and all(isinstance(a, str) and _AGENT.fullmatch(a) for a in d["agents"]))
             or not all(type(d[k]) is int and lo <= d[k] <= hi for k, (lo, hi) in ints.items())):
         raise ValueError("enrolment values")
-    return EnrolConfig(d["github_client_id"], d["github_org"], d["github_team"], Path(d["registry_file"]),
+    return EnrolConfig(d["github_client_id"], d["github_org"], Path(d["registry_file"]),
                        frozenset(d["agents"]), d["token_days"], d["max_pending"], d["starts_per_minute"],
                        d["starts_per_address_per_minute"])
 
@@ -358,13 +359,13 @@ class Enrolment:
         login, github_id = user.get("login"), user.get("id")
         if status != 200 or not (isinstance(login, str) and _LOGIN.fullmatch(login)) or type(github_id) is not int:
             raise EnrolError(502, "github_error", "GitHub did not identify the account.")
-        url = (f"{GITHUB_API}/orgs/{urllib.parse.quote(config.org)}/teams/{urllib.parse.quote(config.team)}"
-               f"/memberships/{urllib.parse.quote(login)}")
+        # The person's own membership; needs only the App's Organization "Members: read" permission.
+        url = f"{GITHUB_API}/user/memberships/orgs/{urllib.parse.quote(config.org)}"
         status, membership = github("GET", url, token=github_token)
         del github_token                                    # used for these two reads only; never stored
         if status != 200 or membership.get("state") != "active":
             raise EnrolError(403, "not_authorised",
-                             f"GitHub account '{login}' is not an active member of {config.org}/{config.team}. "
+                             f"GitHub account '{login}' is not an active member of the {config.org} organisation. "
                              "Ask the PI to add it, then enrol again.")
         principal, token, expires = issue(config, tokens_file, github_id, login, agent)
         return {"principal": principal, "token": token, "expires_at": int(expires)}
