@@ -24,6 +24,7 @@ server-built submission specification.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import time
@@ -168,20 +169,30 @@ def _remote_unavailable(exc: Exception | None = None) -> ExecutionError:
     )
 
 
-def read_remote_attempt_state(record: Mapping[str, Any]) -> dict[str, Any] | None:
-    """Read the authoritative remote attempt state through a server-owned profile."""
-
+def _attempt_state_path(record: Mapping[str, Any]) -> str:
     path = str((record.get("remote") or {}).get("attempt_state") or "")
     if not path:
         raise ExecutionError(500, "ledger_inconsistent", "The attempt record is incomplete.")
+    return path
+
+
+def _server_connection():
+    return connected_remote_runner(profile=default_connection_profile(), runner_factory=RUNNER_FACTORY)
+
+
+def read_remote_attempt_state(record: Mapping[str, Any], *, runner: Any = None) -> dict[str, Any] | None:
+    """Read the authoritative remote attempt state through a server-owned profile.
+
+    ``runner`` is a connection already opened with the server's profile
+    (``_server_connection``) and owned by the caller; without it one is opened here.
+    """
+
+    path = _attempt_state_path(record)
     try:
-        with connected_remote_runner(
-            profile=default_connection_profile(),
-            runner_factory=RUNNER_FACTORY,
-        ) as runner:
-            if not runner.is_file(path):
+        with contextlib.nullcontext(runner) if runner is not None else _server_connection() as active:
+            if not active.is_file(path):
                 return None
-            text = runner.read_text(path, max_bytes=REMOTE_STATE_MAX_BYTES)
+            text = active.read_text(path, max_bytes=REMOTE_STATE_MAX_BYTES)
     except Exception as exc:  # noqa: BLE001 - classified, never echoed
         raise _remote_unavailable(exc) from None
     try:
@@ -295,7 +306,7 @@ def _sacct_brief_fields(brief: str, job_id: str) -> dict[str, str | None]:
     return {"elapsed": None, "started_at": None, "ended_at": None}
 
 
-def _refresh_scheduler(ledger: AttemptLedger, record: Mapping[str, Any]) -> dict:
+def _refresh_scheduler(ledger: AttemptLedger, record: Mapping[str, Any], *, runner: Any = None) -> dict:
     job_id = record["submission"].get("job_id")
     if not job_id:
         return dict(record)
@@ -303,6 +314,7 @@ def _refresh_scheduler(ledger: AttemptLedger, record: Mapping[str, Any]) -> dict
         job_id,
         authenticated_attempt_id=record["attempt_id"],
         runner_factory=RUNNER_FACTORY,
+        runner=runner,
     )
     checked_at = isoformat(utc_now())
     if result.get("status") != "success":
@@ -637,12 +649,21 @@ def lookup_attempt(*, principal: str, attempt_id: str) -> dict[str, Any]:
     if record is None:
         raise ExecutionError(404, "attempt_not_found", "No machine attempt with this ID exists.")
     _authorize_record(record, principal)
+    _attempt_state_path(record)
 
-    state = read_remote_attempt_state(record)
-    if state is not None:
-        _require_state_matches(state, record)
-        if state.get("state") in {"PREPARED", "SUBMITTING", "SUBMITTED"}:
-            record = _record_remote_state(ledger, attempt_id, state)
-    if record["submission"].get("job_id"):
-        record = _refresh_scheduler(ledger, record)
+    # One connection (and one remote-operation slot) serves both the attempt-state
+    # read and the scheduler refresh; the reads, the SLURM queries and their order
+    # are unchanged, so every lookup still reconciles with SLURM.
+    with contextlib.ExitStack() as connection:
+        try:
+            runner = connection.enter_context(_server_connection())
+        except Exception as exc:  # noqa: BLE001 - classified, never echoed
+            raise _remote_unavailable(exc) from None
+        state = read_remote_attempt_state(record, runner=runner)
+        if state is not None:
+            _require_state_matches(state, record)
+            if state.get("state") in {"PREPARED", "SUBMITTING", "SUBMITTED"}:
+                record = _record_remote_state(ledger, attempt_id, state)
+        if record["submission"].get("job_id"):
+            record = _refresh_scheduler(ledger, record, runner=runner)
     return attempt_response(record)

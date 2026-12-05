@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import posixpath
@@ -314,11 +315,17 @@ def monitor_submitted_job(
     *,
     authenticated_attempt_id: str,
     runner_factory: Callable[[], RemoteRunner] | None = None,
+    runner: RemoteRunner | None = None,
 ) -> tuple[dict, dict | None]:
     """Monitor a submitted job after binding it to trusted remote state.
 
     Caller-carried submission state is intentionally not accepted here. The
     connection profile and job-record path are both derived from server policy.
+
+    ``runner`` is an already connected runner, opened through
+    ``connected_remote_runner`` with the server's own profile, that the caller
+    owns together with its remote-operation slot; the same reads and scheduler
+    queries then run on it. Without it a connection is opened and closed here.
     """
 
     stripped_job_id = strip_job_id(job_id)
@@ -335,18 +342,15 @@ def monitor_submitted_job(
 
     authoritative_record = None
     try:
-        with connected_remote_runner(
-            profile=default_connection_profile(),
-            runner_factory=runner_factory,
-        ) as runner:
+        with _monitoring_connection(runner, runner_factory) as active:
             authoritative_record = _authenticated_job_record(
-                runner,
+                active,
                 stripped_job_id,
                 authenticated_attempt_id,
             )
-            status = runner.query_job(stripped_job_id)
+            status = active.query_job(stripped_job_id)
             result = _success_result(status)
-            convergence = geometry_convergence_diagnostic(runner, authoritative_record, result)
+            convergence = geometry_convergence_diagnostic(active, authoritative_record, result)
             if convergence is not None:
                 result["geometry_convergence"] = convergence
     except Exception as exc:
@@ -366,6 +370,12 @@ def monitor_submitted_job(
         return result, authoritative_record
 
     return result, authoritative_record
+
+
+def _monitoring_connection(runner: RemoteRunner | None, runner_factory: Callable[[], RemoteRunner] | None):
+    if runner is not None:
+        return contextlib.nullcontext(runner)
+    return connected_remote_runner(profile=default_connection_profile(), runner_factory=runner_factory)
 
 
 GEOMETRY_CONVERGENCE_RECORD_MAX_BYTES = 1024 * 1024
