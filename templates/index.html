@@ -3215,13 +3215,42 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                     </tr>
                     {% endif %}
                     <tr>
-                        <td>OUTCAR parsed</td>
+                        <td>OUTCAR read</td>
                         <td>{{ "Yes" if results_summary.diagnostics.outcar_parsed else "No" }}</td>
                     </tr>
                     {% if results_summary.diagnostics.outcar_error %}
                     <tr>
                         <td>OUTCAR parser note</td>
                         <td class="log-output">{{ results_summary.diagnostics.outcar_error }}</td>
+                    </tr>
+                    {% endif %}
+                    {% set outcar_evidence = results_summary.diagnostics.outcar_evidence %}
+                    {% if outcar_evidence and outcar_evidence.readable %}
+                    <tr data-outcar-evidence-note>
+                        <td colspan="2">The next rows repeat what VASP reported in OUTCAR. They are not an independent
+                            validation and are not used to accept these results.</td>
+                    </tr>
+                    <tr data-outcar-evidence="normal_termination">
+                        <td>Normal termination, as reported by VASP (OUTCAR)</td>
+                        <td>{{ "Yes" if outcar_evidence.normal_termination else "No" }}</td>
+                    </tr>
+                    <tr data-outcar-evidence="electronic">
+                        <td>Electronic convergence of the final ionic step, as reported by VASP (OUTCAR)</td>
+                        <td>
+                            {% if outcar_evidence.electronic_converged_final_step is none %}No completed ionic step
+                            {% elif outcar_evidence.electronic_converged_final_step %}Yes{% else %}No{% endif %}
+                            {% if outcar_evidence.electronic_unconverged_steps %}
+                            ({{ outcar_evidence.electronic_unconverged_steps }} of {{ outcar_evidence.ionic_steps }} ionic steps without electronic convergence)
+                            {% endif %}
+                        </td>
+                    </tr>
+                    <tr data-outcar-evidence="ionic">
+                        <td>Ionic convergence (EDIFFG reached), as reported by VASP (OUTCAR)</td>
+                        <td>
+                            {% if outcar_evidence.ionic_relaxation is none %}Unknown
+                            {% elif not outcar_evidence.ionic_relaxation %}Not applicable (not a relaxation)
+                            {% elif outcar_evidence.ionic_converged %}Yes{% else %}No{% endif %}
+                        </td>
                     </tr>
                     {% endif %}
                 </table>

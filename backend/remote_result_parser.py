@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import bz2
+import gzip
+import lzma
 import math
 import os
 import time
@@ -21,6 +24,26 @@ GEOMETRY_CONVERGENCE_RECORD_SCHEMA_VERSION = 1
 # diagnostic only; they never fail a calculation.
 RESIDUAL_STRESS_REFERENCE_KBAR = {"pressure": 1.0, "max_component": 2.0, "review_above": 5.0}
 FINAL_PASS_VOLUME_CHANGE_REVIEW_PERCENT = 0.5
+# Termination and convergence as reported by VASP in OUTCAR (diagnostics only;
+# not an independent validation and not used to accept a calculation).
+# What VASP itself writes to OUTCAR (unchanged from VASP 5.2 to 6.3):
+# - each ionic step's SCF loop prints EDIFF_REACHED before that step's
+#   IONIC_STEP energy block, and prints nothing when it stops at NELM;
+# - a relaxation (IBRION 1-3) prints IONIC_CONVERGED when EDIFFG is met;
+# - NORMAL_TERMINATION opens the timing block written when VASP exits normally,
+#   including after a soft stop (STOPCAR).
+# Linear-response loops (LEPSILON, DFPT) print further EDIFF_REACHED lines after
+# the last ionic step; only lines before an ionic step's energy block count.
+OUTCAR_EDIFF_REACHED = b"aborting loop because EDIFF is reached"
+OUTCAR_IONIC_STEP = b"FREE ENERGIE OF THE ION-ELECTRON SYSTEM"
+OUTCAR_IONIC_CONVERGED = b"reached required accuracy - stopping structural energy minimisation"
+OUTCAR_NORMAL_TERMINATION = b"General timing and accounting informations for this job"
+OUTCAR_HEADER = b" vasp."
+_OUTCAR_MARKERS = (OUTCAR_EDIFF_REACHED, OUTCAR_IONIC_STEP, OUTCAR_IONIC_CONVERGED, OUTCAR_NORMAL_TERMINATION)
+_OUTCAR_READ_BYTES = 1 << 20
+_OUTCAR_HEADER_BYTES = 4096
+# IBRION values of an ionic relaxation (quasi-Newton, conjugate gradient, damped MD).
+RELAXATION_IBRION = (1, 2, 3)
 
 
 def parse_result_paths(
@@ -42,7 +65,7 @@ def parse_result_paths(
     started = time.time()
 
     from pymatgen.core import Structure
-    from pymatgen.io.vasp.outputs import Outcar, Vasprun
+    from pymatgen.io.vasp.outputs import Vasprun
 
     shown_paths = display_paths or paths
     files = {
@@ -64,14 +87,6 @@ def parse_result_paths(
     )
 
     contcar_structure = Structure.from_file(str(paths["contcar"]))
-
-    outcar_parsed = True
-    outcar_error = ""
-    try:
-        Outcar(str(paths["outcar"]))
-    except Exception as exc:
-        outcar_parsed = False
-        outcar_error = str(exc)
 
     try:
         vasprun = Vasprun(
@@ -115,9 +130,14 @@ def parse_result_paths(
     final_formula = final_structure.composition.reduced_formula
     cif_text = final_structure.to(fmt="cif")
 
+    outcar_evidence = outcar_termination_evidence(
+        paths["outcar"],
+        parameters=getattr(vasprun, "parameters", None),
+    )
     diagnostics = {
-        "outcar_parsed": outcar_parsed,
-        "outcar_error": outcar_error,
+        "outcar_parsed": outcar_evidence["readable"],
+        "outcar_error": outcar_evidence["error"],
+        "outcar_evidence": outcar_evidence,
         "parser": parser_name,
     }
     if include_remote_metadata:
@@ -163,6 +183,129 @@ def parse_result_paths(
         result["geometry_convergence"] = convergence
         apply_accepted_relaxation(relaxation, convergence)
     return result
+
+
+def _open_outcar(path: str):
+    lowered = str(path).lower()
+    if lowered.endswith(".gz"):
+        return gzip.open(path, "rb")
+    if lowered.endswith(".bz2"):
+        return bz2.open(path, "rb")
+    if lowered.endswith((".xz", ".lzma")):
+        return lzma.open(path, "rb")
+    return open(path, "rb")
+
+
+def _outcar_events(path: str) -> tuple[list[bytes], bytes]:
+    """VASP's own OUTCAR statements in file order, and the first bytes of the file.
+
+    The whole file is read (in 1 MiB blocks, decompressed as needed) and
+    searched for fixed byte strings; nothing is inferred from where the file ends.
+    """
+
+    overlap = max(len(marker) for marker in _OUTCAR_MARKERS) - 1
+    events: list[tuple[int, bytes]] = []
+    head = b""
+    carry = b""
+    offset = 0  # absolute file offset of ``carry``'s first byte
+    with _open_outcar(path) as handle:
+        while True:
+            block = handle.read(_OUTCAR_READ_BYTES)
+            if not block:
+                break
+            if len(head) < _OUTCAR_HEADER_BYTES:
+                head += block[: _OUTCAR_HEADER_BYTES - len(head)]
+            window = carry + block
+            for marker in _OUTCAR_MARKERS:
+                start = window.find(marker)
+                while start >= 0:
+                    # A match lying wholly inside ``carry`` was found in the previous window.
+                    if start + len(marker) > len(carry):
+                        events.append((offset + start, marker))
+                    start = window.find(marker, start + 1)
+            carry = window[-overlap:] if overlap else b""
+            offset += len(window) - len(carry)
+    events.sort(key=lambda event: event[0])
+    return [marker for _offset, marker in events], head
+
+
+def _ionic_relaxation(parameters) -> bool | None:
+    """Whether the calculation is an ionic relaxation, from its own effective parameters."""
+
+    try:
+        nsw = int((parameters or {}).get("NSW"))
+        ibrion = int((parameters or {}).get("IBRION"))
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return nsw > 0 and ibrion in RELAXATION_IBRION
+
+
+def outcar_termination_evidence(path: str | None, *, parameters=None) -> dict:
+    """Termination and convergence as reported by VASP itself in OUTCAR.
+
+    These fields repeat VASP's own statements. They are not an independent
+    validation of the calculation, and they never decide whether a calculation
+    is accepted: they are reported beside, never instead of, the vasprun.xml
+    convergence flags and the existing acceptance logic. ``parameters`` are the
+    calculation's effective parameters (vasprun.xml); they decide only whether
+    VASP's ionic-convergence statement applies (an ionic relaxation: NSW > 0
+    and IBRION 1, 2 or 3).
+
+    - ``normal_termination``: VASP wrote its end-of-run timing block (also after a soft stop).
+    - ``ionic_steps``: ionic steps whose energy block VASP wrote.
+    - ``electronic_converged_final_step``: VASP reported EDIFF reached in the last ionic step's SCF loop.
+    - ``electronic_unconverged_steps``: ionic steps for which VASP did not report it.
+    - ``ionic_relaxation`` / ``ionic_converged``: for a relaxation, whether VASP reported
+      EDIFFG reached; ``None`` when not a relaxation or unknown.
+    """
+
+    relaxation = _ionic_relaxation(parameters)
+    evidence = {
+        "source": "OUTCAR",
+        "reported_by": "VASP",
+        "independent_validation": False,
+        "used_for_acceptance": False,
+        "readable": False,
+        "error": "",
+        "normal_termination": None,
+        "ionic_steps": None,
+        "electronic_converged_final_step": None,
+        "electronic_unconverged_steps": None,
+        "ionic_relaxation": relaxation,
+        "ionic_converged": None,
+    }
+    if not path:
+        evidence["error"] = "No OUTCAR was found."
+        return evidence
+    try:
+        events, head = _outcar_events(str(path))
+    except FileNotFoundError:
+        evidence["error"] = "No OUTCAR was found."
+        return evidence
+    except Exception as exc:  # noqa: BLE001 - unreadable or corrupt (compressed) file
+        evidence["error"] = f"OUTCAR could not be read: {type(exc).__name__}: {exc}"
+        return evidence
+    if not events and OUTCAR_HEADER not in head:
+        evidence["error"] = "OUTCAR is empty." if not head else "The file is not a VASP OUTCAR."
+        return evidence
+
+    step_electronic: list[bool] = []
+    ediff_reached = False
+    for marker in events:
+        if marker == OUTCAR_EDIFF_REACHED:
+            ediff_reached = True
+        elif marker == OUTCAR_IONIC_STEP:
+            step_electronic.append(ediff_reached)
+            ediff_reached = False
+    evidence.update(
+        readable=True,
+        normal_termination=OUTCAR_NORMAL_TERMINATION in events,
+        ionic_steps=len(step_electronic),
+        electronic_converged_final_step=step_electronic[-1] if step_electronic else None,
+        electronic_unconverged_steps=step_electronic.count(False),
+        ionic_converged=(OUTCAR_IONIC_CONVERGED in events) if relaxation else None,
+    )
+    return evidence
 
 
 def apply_accepted_relaxation(relaxation, convergence) -> None:

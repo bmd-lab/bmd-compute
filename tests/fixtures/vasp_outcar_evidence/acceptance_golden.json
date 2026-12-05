@@ -16,8 +16,8 @@
    "energy_per_atom_ev": -1.9246,
    "files": {
     "contcar": "<tmp>/relax_v5.CONTCAR",
-    "outcar": "/home/claude/wt-d/tests/fixtures/vasp_outcar_evidence/relax_v5.OUTCAR.gz",
-    "vasprun": "/home/claude/wt-d/tests/fixtures/vasp_outcar_evidence/relax_v5.vasprun.xml.gz"
+    "outcar": "<fixtures>/relax_v5.OUTCAR.gz",
+    "vasprun": "<fixtures>/relax_v5.vasprun.xml.gz"
    },
    "final_energy_ev": -1.9246,
    "final_formula": "Li",
@@ -44,8 +44,8 @@
    "energy_per_atom_ev": -3.410392,
    "files": {
     "contcar": "<tmp>/scan_relax_v6.CONTCAR",
-    "outcar": "/home/claude/wt-d/tests/fixtures/vasp_outcar_evidence/scan_relax_v6.OUTCAR.gz",
-    "vasprun": "/home/claude/wt-d/tests/fixtures/vasp_outcar_evidence/scan_relax_v6.vasprun.xml.gz"
+    "outcar": "<fixtures>/scan_relax_v6.OUTCAR.gz",
+    "vasprun": "<fixtures>/scan_relax_v6.vasprun.xml.gz"
    },
    "final_energy_ev": -6.820784,
    "final_formula": "LiH",
@@ -72,8 +72,8 @@
    "energy_per_atom_ev": -5.322639,
    "files": {
     "contcar": "<tmp>/static_si.CONTCAR",
-    "outcar": "/home/claude/wt-d/tests/fixtures/vasp_outcar_evidence/static_si.OUTCAR.gz",
-    "vasprun": "/home/claude/wt-d/tests/fixtures/vasp_outcar_evidence/static_si.vasprun.xml.gz"
+    "outcar": "<fixtures>/static_si.OUTCAR.gz",
+    "vasprun": "<fixtures>/static_si.vasprun.xml.gz"
    },
    "final_energy_ev": -10.645278,
    "final_formula": "Si",
