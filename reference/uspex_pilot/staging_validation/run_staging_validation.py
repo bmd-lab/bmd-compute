@@ -4,12 +4,16 @@ Run on the BMD Compute VM, from a separate checkout of the reviewed commit
 (never the live deployment directory), with the interpreter of the service
 environment. Each step is a subcommand taking the same new ROOT:
 
-    setup ROOT [--acceptance-walltime 00:15:00 | --execution | --execution-shared]
+    setup ROOT [--acceptance-walltime 00:15:00 | --execution | --execution-shared | --profile NAME]
                      create a new, private validation root (it must not exist); --acceptance-walltime: the
                      operational acceptance (10-15 minutes); --execution: the scientific execution acceptance
                      (Si, 2 atoms, 2 generations, 04:00:00, pinned plan digest) on one exclusive 192-core node
                      (4 x 48 ranks); --execution-shared: the same search on 48 cores of a shared node
-                     (3 x 16 ranks, --mem=32G), all via the planner
+                     (3 x 16 ranks, --mem=32G), all via the planner; --profile t1a_seed: that shared search
+                     with fixRndSeed 20261126 and compute-0-270 excluded (T1a, run from two roots);
+                     --profile si8_blind_r1|r2|r3: a blind Si8 benchmark replicate (8 atoms, 30 generations,
+                     72:00:00, seeds 20261126-20261128, compute-0-270 excluded). Every profile's plan digest
+                     and resource request hash are pinned
     preflight ROOT   read-only POWER checks (power_preflight.sh over SSH)
     run ROOT         plan -> prepare -> stage -> read back -> fresh re-verification
     promote ROOT     acknowledge the resource request -> promote to SEARCH_PREPARED (no sbatch)
@@ -127,6 +131,9 @@ EXECUTION_SPEC = {"min_atoms": 2, "max_atoms": 2, "num_generations": 2, "populat
 EXECUTION_LAUNCH = {"mode": "srun_steps", "parallel_relaxations": 4, "ranks_per_relaxation": 48}
 EXECUTION_STEPS = 5
 EXECUTION_DIR = HERE.parent / "execution_validation"
+SHARED_CONFIGURATION = {"STRUCTURE_SEARCH_LAUNCH_MODE": "srun_steps", "STRUCTURE_SEARCH_PARALLEL_RELAXATIONS": 3,
+                        "STRUCTURE_SEARCH_RANKS_PER_RELAXATION": 16, "STRUCTURE_SEARCH_EXCLUSIVE_NODE": False,
+                        "STRUCTURE_SEARCH_JOB_MEMORY": "32G"}
 # Every scientific execution profile: the same search and ladder; only the node request and the launch
 # settings differ. ``configuration`` is applied to backend.config in the kit's own process before the in-process
 # service plans anything (the live service and its configuration are never touched); the job on POWER reads
@@ -142,6 +149,9 @@ EXECUTION_PROFILES = {
         "request": {"nodes": 1, "ntasks": 192, "exclusive": True, "mem": "0"},
         "launch": EXECUTION_LAUNCH,
         "configuration": {},
+        "search": EXECUTION_SEARCH,
+        "walltime": EXECUTION_WALLTIME,
+        "spec": EXECUTION_SPEC,
     },
     "execution_shared": {
         "flag": "--execution-shared",
@@ -155,11 +165,65 @@ EXECUTION_PROFILES = {
         ),
         "request": {"nodes": 1, "ntasks": 48, "exclusive": False, "mem": "32G"},
         "launch": {"mode": "srun_steps", "parallel_relaxations": 3, "ranks_per_relaxation": 16},
-        "configuration": {"STRUCTURE_SEARCH_LAUNCH_MODE": "srun_steps", "STRUCTURE_SEARCH_PARALLEL_RELAXATIONS": 3,
-                          "STRUCTURE_SEARCH_RANKS_PER_RELAXATION": 16, "STRUCTURE_SEARCH_EXCLUSIVE_NODE": False,
-                          "STRUCTURE_SEARCH_JOB_MEMORY": "32G"},
+        "configuration": SHARED_CONFIGURATION,
+        "search": EXECUTION_SEARCH,
+        "walltime": EXECUTION_WALLTIME,
+        "spec": EXECUTION_SPEC,
     },
 }
+
+
+def _seeded_shared_profile(*, flag: str, note: str, search: dict, spec: dict, plan_digest: str,
+                           resources_sha256: str) -> dict:
+    """A seeded scientific profile on the shared-node layout, compute-0-270 excluded per search (S2)."""
+
+    walltime = search["walltime"]
+    return {
+        "flag": flag, "note": note, "plan_digest": plan_digest, "resources_sha256": resources_sha256,
+        "directives": (
+            "#SBATCH -p leeburton-pool", "#SBATCH --account=power-leeburton-users_v2", "#SBATCH --qos=owner100d",
+            f"#SBATCH --time={walltime}", "#SBATCH --nodes=1", "#SBATCH --ntasks=48", "#SBATCH --mem=32G",
+            "#SBATCH --exclude=compute-0-[332-333],compute-0-270",
+        ),
+        "request": {"nodes": 1, "ntasks": 48, "exclusive": False, "mem": "32G"},
+        "launch": {"mode": "srun_steps", "parallel_relaxations": 3, "ranks_per_relaxation": 16},
+        "configuration": SHARED_CONFIGURATION,
+        "search": dict(search), "walltime": walltime, "spec": dict(spec),
+    }
+
+
+# T1a (seed determinism): the accepted shared execution search, unchanged but for an explicit seed and the
+# per-search exclusion of compute-0-270. Two roots are set up with this one profile and submitted separately;
+# their generated structures are then compared. Pinned plan digest and request hash (frozen 5 Dec 2026,
+# bmd-compute 3b3600b).
+T1A_SEED = 20261126
+EXECUTION_PROFILES["t1a_seed"] = _seeded_shared_profile(
+    flag="--t1a-seed",
+    note="T1a seed determinism: the shared execution search (Si, 2 atoms, 2 generations) with fixRndSeed 20261126",
+    search={**EXECUTION_SEARCH, "random_seed": T1A_SEED, "excluded_nodes": "compute-0-270"},
+    spec={**EXECUTION_SPEC, "random_seed": T1A_SEED},
+    plan_digest="sha256:6cafa03534d1e11d70a7cf77a79d4a8a16ab857cc468be0c873288af23e96082",
+    resources_sha256="sha256:f320bdf319e78ed8fb4ec964e47b5d0db0e4c26aa4e6dacc0f142658abba78eb",
+)
+# The blind Si8 benchmark (si8_blind_benchmark/SI8_BLIND_BENCHMARK_DESIGN.md as amended by the PI on 26 Nov 2026):
+# Si, 8 atoms, population 20/20 and stopCrit 8 (USPEX defaults, applied by the planner), 30 generations, the frozen
+# five-step ladder, one 72-hour allocation per replicate (from T2, job 23918800), seeds 20261126-20261128.
+BENCHMARK_SEARCH = {"min_atoms": 8, "max_atoms": 8, "num_generations": 30, "walltime": "72:00:00",
+                    "excluded_nodes": "compute-0-270"}
+BENCHMARK_SPEC = {"min_atoms": 8, "max_atoms": 8, "num_generations": 30, "population_size": 20,
+                  "initial_population_size": 20, "stop_criterion": 8, "walltime": "72:00:00"}
+for _replicate, (_seed, _digest) in enumerate((
+        (20261126, "sha256:fd14fa448d84117a6ee71e5237bb96a163d6d02ff5021a0cf7c37042706f68e7"),
+        (20261127, "sha256:8dafd0e10527154453c67aa45347d1cfad3824dba8927045f607ca7dc3c2f717"),
+        (20261128, "sha256:4ae0dbc647392baa03a0c6596755f60da3ce6f926b5d1acaf898a59b58daa483")), start=1):
+    EXECUTION_PROFILES[f"si8_blind_r{_replicate}"] = _seeded_shared_profile(
+        flag=f"--si8-blind-r{_replicate}",
+        note=f"blind Si8 benchmark replicate {_replicate} of 3 (fixRndSeed {_seed})",
+        search={**BENCHMARK_SEARCH, "random_seed": _seed}, spec={**BENCHMARK_SPEC, "random_seed": _seed},
+        plan_digest=_digest,
+        resources_sha256="sha256:1f1c659c114fc7600eaf4305e355053b7bbea852303ae7305f6364c9e00bb62f",
+    )
+SEEDED_PROFILES = ("t1a_seed", "si8_blind_r1", "si8_blind_r2", "si8_blind_r3")
 _CONFIGURATION_RESTORE: dict = {}
 
 
@@ -265,8 +329,8 @@ def setup(root: Path, *, acceptance_walltime: str | None = None, execution: bool
                                 "note": "submission-and-cancellation acceptance: short allocation via the planner"}
     if execution:
         definition = EXECUTION_PROFILES[execution]
-        marker["acceptance"] = {"profile": execution, "walltime": EXECUTION_WALLTIME,
-                                "search": dict(EXECUTION_SEARCH), "plan_digest": definition["plan_digest"],
+        marker["acceptance"] = {"profile": execution, "walltime": definition["walltime"],
+                                "search": dict(definition["search"]), "plan_digest": definition["plan_digest"],
                                 "request": dict(definition["request"]), "launch": dict(definition["launch"]),
                                 "note": definition["note"]}
         if execution == "execution":  # the 4 x 48 roots made before the shared profile existed carry no more
@@ -275,7 +339,7 @@ def setup(root: Path, *, acceptance_walltime: str | None = None, execution: bool
             marker["acceptance"]["note"] = "scientific execution acceptance: a 2-atom, two-generation Si search"
     _private_file(root / "VALIDATION_ROOT.json", json.dumps(marker, indent=2) + "\n")
     print(f"Validation root ready: {root}" + (f" (acceptance, walltime {walltime})" if walltime else "")
-          + (f" ({execution} acceptance, walltime {EXECUTION_WALLTIME})" if execution else ""))
+          + (f" ({execution} acceptance, walltime {EXECUTION_PROFILES[execution]['walltime']})" if execution else ""))
 
 
 def acceptance_profile(root: Path) -> dict | None:
@@ -288,12 +352,12 @@ def acceptance_profile(root: Path) -> dict | None:
     if acceptance.get("profile") in EXECUTION_PROFILES:
         name = acceptance["profile"]
         definition = EXECUTION_PROFILES[name]
-        _require(acceptance.get("walltime") == EXECUTION_WALLTIME and acceptance.get("search") == EXECUTION_SEARCH
+        _require(acceptance.get("walltime") == definition["walltime"] and acceptance.get("search") == definition["search"]
                  and acceptance.get("plan_digest") == definition["plan_digest"]
                  and (name == "execution" or (acceptance.get("request") == definition["request"]
                                               and acceptance.get("launch") == definition["launch"])),
                  f"the validation root's {name} profile is not the approved one.")
-        return {"profile": name, "walltime": EXECUTION_WALLTIME, "search": dict(EXECUTION_SEARCH),
+        return {"profile": name, "walltime": definition["walltime"], "search": dict(definition["search"]),
                 "plan_digest": definition["plan_digest"]}
     _require("profile" not in acceptance, f"unknown acceptance profile {acceptance.get('profile')!r}.")
     walltime = canonical_acceptance_walltime(acceptance.get("walltime"))
@@ -820,7 +884,7 @@ def verify_execution_plan(api: dict, attempt_id: str, digest: str, current: dict
     _require(resource_request_sha256(plan) == definition["resources_sha256"],
              "the frozen plan's resource request is not the approved one (hash); nothing was sent.")
     spec = plan.record["search"]["spec"]
-    _require({key: spec.get(key) for key in EXECUTION_SPEC} == EXECUTION_SPEC,
+    _require({key: spec.get(key) for key in definition["spec"]} == definition["spec"],
              f"the frozen search settings are not the approved ones: {spec}; nothing was sent.")
     launch = plan.record["runtime"]["launch"]
     _require({key: launch.get(key) for key in definition["launch"]} == definition["launch"],
@@ -828,7 +892,7 @@ def verify_execution_plan(api: dict, attempt_id: str, digest: str, current: dict
     _require(plan.record["execution"]["input_txt"]["num_parallel_calcs"] == definition["launch"]["parallel_relaxations"],
              "USPEX's numParallelCalcs is not the profile's concurrency; nothing was sent.")
     _require(len(plan.record["incar_files"]) == EXECUTION_STEPS, "the frozen plan is not the five-step ladder.")
-    return {"spec": {key: spec.get(key) for key in EXECUTION_SPEC}, "launch": dict(definition["launch"]),
+    return {"spec": {key: spec.get(key) for key in definition["spec"]}, "launch": dict(definition["launch"]),
             "request": dict(expected), "resources_sha256": definition["resources_sha256"],
             "incar_sha256": {name: row["sha256"] for name, row in sorted(plan.record["incar_files"].items())}}
 
@@ -1104,10 +1168,10 @@ def execution_expected(root: Path, attempt: str, job_id: str) -> dict:
         "walltime": request["walltime"], "parallel": launch["parallel_relaxations"],
         "ranks": launch["ranks_per_relaxation"], "ncpus": request["ntasks"], "exclusive": request["exclusive"],
         "job_memory": request["mem"], "steps": EXECUTION_STEPS,
-        "generations": EXECUTION_SEARCH["num_generations"],
+        "generations": definition["search"]["num_generations"],
         # One cell size (min_atoms = max_atoms = 2) and zero pressure (admission policy): USPEX's
         # listed energy is then F per cell, or per atom, never an enthalpy.
-        "cell_atoms": EXECUTION_SEARCH["min_atoms"], "pressure_gpa": 0.0,
+        "cell_atoms": definition["search"]["min_atoms"], "pressure_gpa": 0.0,
         "job_script_sha256": record["promotion"]["job_script"]["sha256"],
         "acknowledgement_sha256": record["promotion"]["acknowledgement"]["acknowledgement_sha256"],
         "incar_sha256": {name: row["sha256"] for name, row in sorted(incars.items())},
@@ -1256,6 +1320,9 @@ def main(argv=None) -> int:
                                            "one exclusive 192-core node)")
     sub.choices["setup"].add_argument("--execution-shared", action="store_true",
                                       help="the same acceptance on 48 cores of a shared node (3 x 16 ranks, 32G)")
+    sub.choices["setup"].add_argument("--profile", choices=SEEDED_PROFILES,
+                                      help="a frozen seeded profile: t1a_seed (T1a seed determinism, run twice from "
+                                           "two roots) or si8_blind_r1/r2/r3 (the blind Si8 benchmark replicates)")
     sub.choices["submit"].add_argument("--confirm-walltime", metavar="HH:MM:SS",
                                        help="required for the execution profile: exactly its walltime")
     args = parser.parse_args(argv)
@@ -1276,8 +1343,10 @@ def main(argv=None) -> int:
         return execution_evidence(args.root)
     if args.command == "setup":
         _require(not (args.execution and args.execution_shared), "choose --execution or --execution-shared.")
+        _require(not (args.profile and (args.execution or args.execution_shared)),
+                 "choose one of --execution, --execution-shared or --profile.")
         setup(args.root, acceptance_walltime=args.acceptance_walltime,
-              execution="execution_shared" if args.execution_shared else args.execution)
+              execution=args.profile or ("execution_shared" if args.execution_shared else args.execution))
         return 0
     if args.command == "run":
         run(args.root, allow_dirty=args.allow_dirty)

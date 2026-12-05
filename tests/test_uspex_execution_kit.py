@@ -423,3 +423,127 @@ def test_a_shared_run_with_a_192_core_record_fails_its_analysis(kit, finished_ro
     assert kit.execution_evidence(root, proc=root / "no-proc") == 1
     report = json.loads((root / "execution_analysis_01.json").read_text())
     assert "allocation" in report["failed"]
+
+
+# --- the seeded profiles: T1a and the blind Si8 benchmark replicates (frozen 5 Dec 2026) ----------------------
+
+FROZEN_SI_LADDER = {
+    "INCAR_1": "6e4749b2427f50073aab33a5d1e5b19e4cd2222a182b2ddd258ba13ffdab50d5",
+    "INCAR_2": "3fdfff7bde3712b3185ae2a21c10b36c5eddfce284e0662eaafc101150238b09",
+    "INCAR_3": "48fe4194602f06dc5813d67efb60611315a541d56e532bf9336495648283c166",
+    "INCAR_4": "e0c6e6f3fa870ed266dae9f31b813a3734f4a3376f1ceb0ab86b03cef3f2fe38",
+    "INCAR_5": "d0c740ca0955a357ad5d2bd6d674b7cb01d156549dc821b388fd313bc447b060",
+}
+SEEDED = {
+    "t1a_seed": (20261126, "sha256:6cafa03534d1e11d70a7cf77a79d4a8a16ab857cc468be0c873288af23e96082"),
+    "si8_blind_r1": (20261126, "sha256:fd14fa448d84117a6ee71e5237bb96a163d6d02ff5021a0cf7c37042706f68e7"),
+    "si8_blind_r2": (20261127, "sha256:8dafd0e10527154453c67aa45347d1cfad3824dba8927045f607ca7dc3c2f717"),
+    "si8_blind_r3": (20261128, "sha256:4ae0dbc647392baa03a0c6596755f60da3ce6f926b5d1acaf898a59b58daa483"),
+}
+
+
+def test_the_seeded_profiles_are_the_planners_frozen_plans(kit):
+    """In a clean process, with the shared-node settings, each pinned digest is the planner's; the ladder is frozen."""
+
+    probe = r"""
+import hashlib, json, sys
+from backend.structure_search.planning import StructureSearchPlanRequest as R, plan_structure_search as p
+from backend.structure_search.job import resource_request_sha256 as h
+from backend.structure_search.search_plan import render_prepared_files
+out = {}
+for name, search in json.loads(sys.argv[1]).items():
+    plan = p(R(formula="Si", **search)).plan
+    files = render_prepared_files(plan, bridge_path="/bmd/placeholder/bmd_bridge.sh", generator={})
+    out[name] = [plan.digest, h(plan), plan.record["resources"]["sbatch_directives"], plan.record["resources"]["request"],
+                 plan.record["runtime"]["launch"], plan.record["search"]["spec"],
+                 {k: v["sha256"] for k, v in plan.record["incar_files"].items()},
+                 {k: hashlib.sha256(v).hexdigest() for k, v in files.items() if k.startswith("Specific/")},
+                 files["INPUT.txt"].decode()]
+print(json.dumps(out))
+"""
+    searches = {name: kit.EXECUTION_PROFILES[name]["search"] for name in SEEDED}
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("BMD_")}
+    environment.update({"BMD_SEARCH_PARALLEL_RELAXATIONS": "3", "BMD_SEARCH_RANKS_PER_RELAXATION": "16",
+                        "BMD_SEARCH_EXCLUSIVE_NODE": "false", "BMD_SEARCH_JOB_MEMORY": "32G"})
+    result = subprocess.run([sys.executable, "-W", "ignore", "-c", probe, json.dumps(searches)], capture_output=True,
+                            text=True, cwd=Path(kit.REPO), env=environment)
+    found = json.loads(result.stdout.strip().splitlines()[-1])
+    for name, (seed, digest) in SEEDED.items():
+        definition = kit.EXECUTION_PROFILES[name]
+        plan_digest, resources, directives, request, launch, spec, ladder, files, input_txt = found[name]
+        assert plan_digest == definition["plan_digest"] == digest, name
+        assert resources == definition["resources_sha256"], name
+        assert tuple(directives) == definition["directives"], name
+        assert "#SBATCH --exclude=compute-0-[332-333],compute-0-270" in directives
+        assert f"#SBATCH --time={definition['walltime']}" in directives
+        assert {key: request[key] for key in definition["request"]} == definition["request"]
+        assert {key: launch[key] for key in definition["launch"]} == definition["launch"]
+        assert {key: spec.get(key) for key in definition["spec"]} == definition["spec"]
+        assert ladder == FROZEN_SI_LADDER and files == {f"Specific/{k}": v for k, v in FROZEN_SI_LADDER.items()}
+        assert input_txt.count("fixRndSeed") == 1 and f"\n{seed} : fixRndSeed\n" in input_txt
+        for forbidden in ("Latticevalues", "symmetries", "fitLimit", "stopFitness", "Seeds"):
+            assert forbidden not in input_txt
+    for replicate in ("si8_blind_r1", "si8_blind_r2", "si8_blind_r3"):
+        spec = kit.EXECUTION_PROFILES[replicate]["spec"]
+        assert (spec["population_size"], spec["initial_population_size"], spec["stop_criterion"],
+                spec["num_generations"], spec["walltime"]) == (20, 20, 8, 30, "72:00:00")
+    t1a = kit.EXECUTION_PROFILES["t1a_seed"]
+    shared = kit.EXECUTION_PROFILES["execution_shared"]
+    assert {key: value for key, value in t1a["spec"].items() if key != "random_seed"} == shared["spec"]
+
+
+def test_the_seeded_profiles_are_recorded_and_exclusive_of_other_flags(kit, tmp_path):
+    kit.setup(tmp_path / "r1", execution="si8_blind_r1")
+    profile = kit.acceptance_profile(tmp_path / "r1")
+    assert profile["profile"] == "si8_blind_r1" and profile["walltime"] == "72:00:00"
+    assert profile["search"] == {"min_atoms": 8, "max_atoms": 8, "num_generations": 30, "walltime": "72:00:00",
+                                 "excluded_nodes": "compute-0-270", "random_seed": 20261126}
+    assert kit.search_body(tmp_path / "r1") == {"formula": "Si", "search": profile["search"]}
+    marker = json.loads((tmp_path / "r1" / "VALIDATION_ROOT.json").read_text())
+    marker["acceptance"]["search"]["random_seed"] = 20261127
+    (tmp_path / "r1" / "VALIDATION_ROOT.json").write_text(json.dumps(marker))
+    with pytest.raises(SystemExit, match="not the approved one"):
+        kit.acceptance_profile(tmp_path / "r1")
+    with pytest.raises(SystemExit, match="choose one of"):
+        kit.main(["setup", str(tmp_path / "both"), "--execution-shared", "--profile", "si8_blind_r2"])
+    assert not (tmp_path / "both").exists()
+    kit.main(["setup", str(tmp_path / "t1a_a"), "--profile", "t1a_seed"])
+    kit.main(["setup", str(tmp_path / "t1a_b"), "--profile", "t1a_seed"])
+    assert kit.acceptance_profile(tmp_path / "t1a_a") == kit.acceptance_profile(tmp_path / "t1a_b")
+
+
+@pytest.mark.parametrize("profile", ["si8_blind_r1", "t1a_seed"])
+def test_a_seeded_submission_is_the_frozen_request(kit, tmp_path, cluster, clean_env, monkeypatch, profile):
+    from backend import config
+    from backend.structure_search.planning import StructureSearchPlanRequest, plan_structure_search
+
+    definition = kit.EXECUTION_PROFILES[profile]
+    with monkeypatch.context() as patch:  # the fake environment's POTCAR library gives its own digest
+        for name, value in definition["configuration"].items():
+            patch.setattr(config, name, value)
+        digest = plan_structure_search(StructureSearchPlanRequest(formula="Si", **definition["search"])).digest
+    monkeypatch.setitem(definition, "plan_digest", digest)
+    root = tmp_path / profile
+    kit.setup(root, execution=profile)
+    step(kit, clean_env, "run", root, cluster)
+    step(kit, clean_env, "promote", root, cluster)
+    walltime = definition["walltime"]
+    with pytest.raises(SystemExit, match=f"--confirm-walltime must be exactly {walltime}"):
+        submit(kit, clean_env, root, cluster, walltime="04:00:00" if walltime != "04:00:00" else "72:00:00")
+    job = submit(kit, clean_env, root, cluster, walltime=walltime)
+    assert job["profile"] == profile and cluster.sbatch_runs == 1
+    directives = cluster.jobs["9001"]["directives"]
+    assert (directives["time"], directives["ntasks"], directives["mem"]) == (walltime, "48", "32G")
+    attempt = attempt_of(root)
+    run_dir = search_record(root / "state", attempt)["staging"]["spec"]["paths"]["run_dir"]
+    script = (cluster.at(run_dir) / "bmd_search_job.sbatch").read_text()
+    assert "#SBATCH --exclude=compute-0-[332-333],compute-0-270" in script and "#SBATCH --exclusive" not in script
+    input_txt = next(cluster.at(run_dir).rglob("INPUT.txt")).read_text()
+    assert f"\n{definition['search']['random_seed']} : fixRndSeed\n" in input_txt
+    [check] = sorted((root / "evidence").glob("*-execution_allocation_check.json"))
+    recorded = json.loads(check.read_text())["execution"]
+    assert recorded["spec"] == definition["spec"]
+    assert len(recorded["incar_sha256"]) == 5  # the fake POTCAR library sets other cutoffs; the real ladder is pinned above
+    expected = kit.execution_expected(root, attempt, "9001")
+    assert (expected["generations"], expected["cell_atoms"], expected["walltime"]) == (
+        definition["search"]["num_generations"], definition["search"]["min_atoms"], walltime)
