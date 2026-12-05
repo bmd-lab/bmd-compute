@@ -158,17 +158,6 @@ def walltime_display(walltime: str) -> str:
     return " ".join(words) or "0 min"
 
 
-def reduce_composition(composition: Mapping[str, int]) -> dict[str, int]:
-    divisor = 0
-    for count in composition.values():
-        divisor = math.gcd(divisor, count)
-    return {element: count // divisor for element, count in composition.items()}
-
-
-def formula_text(composition: Mapping[str, int]) -> str:
-    return "".join(f"{e}{n if n != 1 else ''}" for e, n in composition.items())
-
-
 @dataclass(frozen=True)
 class AdvancedSettings:
     """Optional overrides from the collapsed Advanced panel (blank = default).
