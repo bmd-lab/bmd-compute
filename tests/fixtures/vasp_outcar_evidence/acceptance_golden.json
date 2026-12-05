@@ -1,0 +1,93 @@
+{
+ "outcar_parsed": {
+  "relax_v5": true,
+  "scan_relax_v6": true,
+  "static_si": true
+ },
+ "results": {
+  "relax_v5": {
+   "completion_status": "COMPLETED (ExitCode 0:0)",
+   "converged_electronic": true,
+   "converged_ionic": true,
+   "diagnostics": {
+    "parser": "pymatgen"
+   },
+   "electronic_convergence": true,
+   "energy_per_atom_ev": -1.9246,
+   "files": {
+    "contcar": "<tmp>/relax_v5.CONTCAR",
+    "outcar": "/home/claude/wt-d/tests/fixtures/vasp_outcar_evidence/relax_v5.OUTCAR.gz",
+    "vasprun": "/home/claude/wt-d/tests/fixtures/vasp_outcar_evidence/relax_v5.vasprun.xml.gz"
+   },
+   "final_energy_ev": -1.9246,
+   "final_formula": "Li",
+   "ionic_convergence": true,
+   "ionic_steps": 3,
+   "natoms": 1,
+   "status": "success",
+   "title": "Results Summary",
+   "viewer": {
+    "cif": "# generated using pymatgen\ndata_Li\n_symmetry_space_group_name_H-M   'P 1'\n_cell_length_a   2.97869668\n_cell_length_b   3.43950266\n_cell_length_c   3.43950266\n_cell_angle_alpha   90.00000000\n_cell_angle_beta   54.73561032\n_cell_angle_gamma   54.73561032\n_symmetry_Int_Tables_number   1\n_chemical_formula_structural   Li\n_chemical_formula_sum   Li1\n_cell_volume   20.34496529\n_cell_formula_units_Z   1\nloop_\n _symmetry_equiv_pos_site_id\n _symmetry_equiv_pos_as_xyz\n  1  'x, y, z'\nloop_\n _atom_site_type_symbol\n _atom_site_label\n _atom_site_symmetry_multiplicity\n _atom_site_fract_x\n _atom_site_fract_y\n _atom_site_fract_z\n _atom_site_occupancy\n  Li  Li0  1  -0.00000000  -0.00000000  -0.00000000  1\n",
+    "format": "cif",
+    "source": "CONTCAR"
+   },
+   "visualizations": []
+  },
+  "scan_relax_v6": {
+   "completion_status": "COMPLETED (ExitCode 0:0)",
+   "converged_electronic": true,
+   "converged_ionic": true,
+   "diagnostics": {
+    "parser": "pymatgen"
+   },
+   "electronic_convergence": true,
+   "energy_per_atom_ev": -3.410392,
+   "files": {
+    "contcar": "<tmp>/scan_relax_v6.CONTCAR",
+    "outcar": "/home/claude/wt-d/tests/fixtures/vasp_outcar_evidence/scan_relax_v6.OUTCAR.gz",
+    "vasprun": "/home/claude/wt-d/tests/fixtures/vasp_outcar_evidence/scan_relax_v6.vasprun.xml.gz"
+   },
+   "final_energy_ev": -6.820784,
+   "final_formula": "LiH",
+   "ionic_convergence": true,
+   "ionic_steps": 1,
+   "natoms": 2,
+   "status": "success",
+   "title": "Results Summary",
+   "viewer": {
+    "cif": "# generated using pymatgen\ndata_LiH\n_symmetry_space_group_name_H-M   'P 1'\n_cell_length_a   2.82855016\n_cell_length_b   2.82855016\n_cell_length_c   2.82855016\n_cell_angle_alpha   60.00000000\n_cell_angle_beta   60.00000000\n_cell_angle_gamma   60.00000000\n_symmetry_Int_Tables_number   1\n_chemical_formula_structural   LiH\n_chemical_formula_sum   'Li1 H1'\n_cell_volume   16.00208809\n_cell_formula_units_Z   1\nloop_\n _symmetry_equiv_pos_site_id\n _symmetry_equiv_pos_as_xyz\n  1  'x, y, z'\nloop_\n _atom_site_type_symbol\n _atom_site_label\n _atom_site_symmetry_multiplicity\n _atom_site_fract_x\n _atom_site_fract_y\n _atom_site_fract_z\n _atom_site_occupancy\n  Li  Li0  1  0.00000000  0.00000000  0.00000000  1\n  H  H1  1  0.50000000  0.50000000  0.50000000  1\n",
+    "format": "cif",
+    "source": "CONTCAR"
+   },
+   "visualizations": []
+  },
+  "static_si": {
+   "completion_status": "COMPLETED (ExitCode 0:0)",
+   "converged_electronic": true,
+   "converged_ionic": null,
+   "diagnostics": {
+    "parser": "pymatgen"
+   },
+   "electronic_convergence": true,
+   "energy_per_atom_ev": -5.322639,
+   "files": {
+    "contcar": "<tmp>/static_si.CONTCAR",
+    "outcar": "/home/claude/wt-d/tests/fixtures/vasp_outcar_evidence/static_si.OUTCAR.gz",
+    "vasprun": "/home/claude/wt-d/tests/fixtures/vasp_outcar_evidence/static_si.vasprun.xml.gz"
+   },
+   "final_energy_ev": -10.645278,
+   "final_formula": "Si",
+   "ionic_convergence": null,
+   "ionic_steps": 1,
+   "natoms": 2,
+   "status": "success",
+   "title": "Results Summary",
+   "viewer": {
+    "cif": "# generated using pymatgen\ndata_Si\n_symmetry_space_group_name_H-M   'P 1'\n_cell_length_a   3.86697465\n_cell_length_b   3.86697465\n_cell_length_c   3.86697465\n_cell_angle_alpha   60.00000000\n_cell_angle_beta   60.00000000\n_cell_angle_gamma   60.00000000\n_symmetry_Int_Tables_number   1\n_chemical_formula_structural   Si\n_chemical_formula_sum   Si2\n_cell_volume   40.88829285\n_cell_formula_units_Z   2\nloop_\n _symmetry_equiv_pos_site_id\n _symmetry_equiv_pos_as_xyz\n  1  'x, y, z'\nloop_\n _atom_site_type_symbol\n _atom_site_label\n _atom_site_symmetry_multiplicity\n _atom_site_fract_x\n _atom_site_fract_y\n _atom_site_fract_z\n _atom_site_occupancy\n  Si  Si0  1  0.37500000  0.37500000  0.37500000  1\n  Si  Si1  1  0.62500000  0.62500000  0.62500000  1\n",
+    "format": "cif",
+    "source": "CONTCAR"
+   },
+   "visualizations": []
+  }
+ }
+}
