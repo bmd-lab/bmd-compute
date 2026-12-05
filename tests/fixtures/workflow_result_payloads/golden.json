@@ -1,0 +1,2724 @@
+{
+ "payloads": {
+  "band_malformed_duck_band_structure": {
+   "summary": {
+    "available": true,
+    "band_gap_ev": null,
+    "bands": 3,
+    "direct_gap": null,
+    "fermi_level_ev": null,
+    "is_metal": null,
+    "kpoints": "/runs/example/KPOINTS",
+    "kpoints_count": 3,
+    "source": "vasprun.xml",
+    "spin_channels": 2
+   },
+   "visualization": {
+    "download_filename": "band_structure.png",
+    "element_id": "workflow-visualization-band-structure",
+    "id": "band_structure",
+    "kind": "line_plot",
+    "plot": {
+     "energy_reference": "absolute",
+     "fermi_level_ev": null,
+     "reference_axis": null,
+     "source": "vasprun.xml",
+     "ticktext": [
+      "\u0393",
+      "\u0393|K"
+     ],
+     "tickvals": [
+      0.0,
+      2.0
+     ],
+     "traces": [
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Spin up",
+       "name": "Spin up",
+       "showlegend": true,
+       "y": [
+        0.0,
+        1.0,
+        2.0
+       ]
+      },
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Spin up",
+       "name": "Spin up",
+       "showlegend": false,
+       "y": [
+        1.0,
+        2.0,
+        3.0
+       ]
+      }
+     ],
+     "vertical_lines": [
+      0.0,
+      2.0
+     ],
+     "x": [
+      0.0,
+      1.0,
+      2.0
+     ],
+     "x_hover_unit": "",
+     "xaxis_title": "K-point path",
+     "y_hover_unit": " eV",
+     "yaxis_range": [
+      -10,
+      10
+     ],
+     "yaxis_title": "Energy (eV)"
+    },
+    "subtitle": "Line-mode band path from vasprun.xml",
+    "title": "Band Structure"
+   }
+  },
+  "band_missing_kpoints_file_entry": {
+   "summary": {
+    "available": true,
+    "band_gap_ev": 0.0625,
+    "bands": 3,
+    "direct_gap": false,
+    "fermi_level_ev": 0.0,
+    "is_metal": false,
+    "kpoints": null,
+    "kpoints_count": 17,
+    "source": "vasprun.xml",
+    "spin_channels": 1
+   },
+   "visualization": {
+    "download_filename": "band_structure.png",
+    "element_id": "workflow-visualization-band-structure",
+    "id": "band_structure",
+    "kind": "line_plot",
+    "plot": {
+     "energy_reference": "fermi",
+     "fermi_level_ev": 0.0,
+     "reference_axis": "y",
+     "source": "vasprun.xml",
+     "ticktext": [
+      "\u0393",
+      "X|U",
+      "\u0393"
+     ],
+     "tickvals": [
+      0.0,
+      0.578562,
+      1.641449
+     ],
+     "traces": [
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Bands",
+       "name": "Bands",
+       "showlegend": false,
+       "y": [
+        -4.7,
+        -4.705764,
+        -4.722836,
+        -4.750559,
+        -4.787868,
+        -4.833329,
+        -4.885195,
+        -4.941473,
+        -5.0,
+        -5.058527,
+        -5.114805,
+        -5.166671,
+        -5.212132,
+        -5.249441,
+        -5.277164,
+        -5.294236,
+        -5.3
+       ]
+      },
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Bands",
+       "name": "Bands",
+       "showlegend": false,
+       "y": [
+        -0.0,
+        -0.0625,
+        -0.125,
+        -0.1875,
+        -0.25,
+        -0.3125,
+        -0.375,
+        -0.4375,
+        -0.5,
+        -0.5625,
+        -0.625,
+        -0.6875,
+        -0.75,
+        -0.8125,
+        -0.875,
+        -0.9375,
+        -1.0
+       ]
+      },
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Bands",
+       "name": "Bands",
+       "showlegend": false,
+       "y": [
+        1.6,
+        1.539453,
+        1.482813,
+        1.430078,
+        1.38125,
+        1.336328,
+        1.295313,
+        1.258203,
+        1.225,
+        1.195703,
+        1.170313,
+        1.148828,
+        1.13125,
+        1.117578,
+        1.107813,
+        1.101953,
+        1.1
+       ]
+      }
+     ],
+     "vertical_lines": [
+      0.0,
+      0.578562,
+      1.641449
+     ],
+     "x": [
+      0.0,
+      0.057856,
+      0.115712,
+      0.173569,
+      0.231425,
+      0.289281,
+      0.347137,
+      0.404994,
+      0.46285,
+      0.520706,
+      0.578562,
+      0.578562,
+      0.79114,
+      1.003717,
+      1.216294,
+      1.428871,
+      1.641449
+     ],
+     "x_hover_unit": "",
+     "xaxis_title": "K-point path",
+     "y_hover_unit": " eV",
+     "yaxis_range": [
+      -10,
+      10
+     ],
+     "yaxis_title": "Energy - E_F (eV)"
+    },
+    "subtitle": "Line-mode band path from vasprun.xml",
+    "title": "Band Structure"
+   }
+  },
+  "band_non_scf_spin_polarised_static_fermi_used": {
+   "summary": {
+    "available": true,
+    "band_gap_ev": null,
+    "band_gap_unavailable_reason": "Not reported for a non-self-consistent band path: band filling is not established along the path, so the gap and metallicity would depend on the Fermi reference.",
+    "band_structure_run_fermi_level_ev": 0.9,
+    "bands": 3,
+    "direct_gap": null,
+    "fermi_level_ev": 0.31,
+    "fermi_level_fallback_reason": null,
+    "fermi_level_source": "preceding_static",
+    "is_metal": null,
+    "kpoints": "/runs/example/KPOINTS",
+    "kpoints_count": 17,
+    "preceding_static_fermi_level_ev": 0.31,
+    "source": "vasprun.xml",
+    "spin_channels": 2
+   },
+   "visualization": {
+    "download_filename": "band_structure.png",
+    "element_id": "workflow-visualization-band-structure",
+    "id": "band_structure",
+    "kind": "line_plot",
+    "plot": {
+     "energy_reference": "fermi",
+     "fermi_level_ev": 0.31,
+     "reference_axis": "y",
+     "source": "vasprun.xml",
+     "ticktext": [
+      "\u0393",
+      "X|U",
+      "\u0393"
+     ],
+     "tickvals": [
+      0.0,
+      0.578562,
+      1.641449
+     ],
+     "traces": [
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Spin up",
+       "name": "Spin up",
+       "showlegend": true,
+       "y": [
+        -5.01,
+        -5.015764,
+        -5.032836,
+        -5.060559,
+        -5.097868,
+        -5.143329,
+        -5.195195,
+        -5.251473,
+        -5.31,
+        -5.368527,
+        -5.424805,
+        -5.476671,
+        -5.522132,
+        -5.559441,
+        -5.587164,
+        -5.604236,
+        -5.61
+       ]
+      },
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Spin up",
+       "name": "Spin up",
+       "showlegend": false,
+       "y": [
+        -0.31,
+        -0.3725,
+        -0.435,
+        -0.4975,
+        -0.56,
+        -0.6225,
+        -0.685,
+        -0.7475,
+        -0.81,
+        -0.8725,
+        -0.935,
+        -0.9975,
+        -1.06,
+        -1.1225,
+        -1.185,
+        -1.2475,
+        -1.31
+       ]
+      },
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Spin up",
+       "name": "Spin up",
+       "showlegend": false,
+       "y": [
+        1.29,
+        1.229453,
+        1.172813,
+        1.120078,
+        1.07125,
+        1.026328,
+        0.985313,
+        0.948203,
+        0.915,
+        0.885703,
+        0.860313,
+        0.838828,
+        0.82125,
+        0.807578,
+        0.797813,
+        0.791953,
+        0.79
+       ]
+      },
+      {
+       "color": "#c94001",
+       "dash": "dash",
+       "legendgroup": "Spin down",
+       "name": "Spin down",
+       "showlegend": true,
+       "y": [
+        -4.91,
+        -4.915764,
+        -4.932836,
+        -4.960559,
+        -4.997868,
+        -5.043329,
+        -5.095195,
+        -5.151473,
+        -5.21,
+        -5.268527,
+        -5.324805,
+        -5.376671,
+        -5.422132,
+        -5.459441,
+        -5.487164,
+        -5.504236,
+        -5.51
+       ]
+      },
+      {
+       "color": "#c94001",
+       "dash": "dash",
+       "legendgroup": "Spin down",
+       "name": "Spin down",
+       "showlegend": false,
+       "y": [
+        -0.26,
+        -0.335,
+        -0.41,
+        -0.485,
+        -0.56,
+        -0.635,
+        -0.71,
+        -0.785,
+        -0.86,
+        -0.935,
+        -1.01,
+        -1.085,
+        -1.16,
+        -1.235,
+        -1.31,
+        -1.385,
+        -1.46
+       ]
+      },
+      {
+       "color": "#c94001",
+       "dash": "dash",
+       "legendgroup": "Spin down",
+       "name": "Spin down",
+       "showlegend": false,
+       "y": [
+        1.09,
+        1.115,
+        1.14,
+        1.165,
+        1.19,
+        1.215,
+        1.24,
+        1.265,
+        1.29,
+        1.315,
+        1.34,
+        1.365,
+        1.39,
+        1.415,
+        1.44,
+        1.465,
+        1.49
+       ]
+      }
+     ],
+     "vertical_lines": [
+      0.0,
+      0.578562,
+      1.641449
+     ],
+     "x": [
+      0.0,
+      0.057856,
+      0.115712,
+      0.173569,
+      0.231425,
+      0.289281,
+      0.347137,
+      0.404994,
+      0.46285,
+      0.520706,
+      0.578562,
+      0.578562,
+      0.79114,
+      1.003717,
+      1.216294,
+      1.428871,
+      1.641449
+     ],
+     "x_hover_unit": "",
+     "xaxis_title": "K-point path",
+     "y_hover_unit": " eV",
+     "yaxis_range": [
+      -10,
+      10
+     ],
+     "yaxis_title": "Energy - E_F (eV)"
+    },
+    "subtitle": "Line-mode band path from vasprun.xml",
+    "title": "Band Structure"
+   }
+  },
+  "band_non_scf_static_fermi_none": {
+   "summary": {
+    "available": true,
+    "band_gap_ev": null,
+    "band_gap_unavailable_reason": "Not reported for a non-self-consistent band path: band filling is not established along the path, so the gap and metallicity would depend on the Fermi reference.",
+    "band_structure_run_fermi_level_ev": 0.9,
+    "bands": 3,
+    "direct_gap": null,
+    "fermi_level_ev": 0.9,
+    "fermi_level_fallback_reason": "preceding static OUTCAR records no Fermi energy",
+    "fermi_level_source": "band_structure_run",
+    "is_metal": null,
+    "kpoints": "/runs/example/KPOINTS",
+    "kpoints_count": 17,
+    "preceding_static_fermi_level_ev": null,
+    "source": "vasprun.xml",
+    "spin_channels": 1
+   },
+   "visualization": {
+    "download_filename": "band_structure.png",
+    "element_id": "workflow-visualization-band-structure",
+    "id": "band_structure",
+    "kind": "line_plot",
+    "plot": {
+     "energy_reference": "fermi",
+     "fermi_level_ev": 0.9,
+     "reference_axis": "y",
+     "source": "vasprun.xml",
+     "ticktext": [
+      "\u0393",
+      "X|U",
+      "\u0393"
+     ],
+     "tickvals": [
+      0.0,
+      0.578562,
+      1.641449
+     ],
+     "traces": [
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Bands",
+       "name": "Bands",
+       "showlegend": false,
+       "y": [
+        -5.6,
+        -5.605764,
+        -5.622836,
+        -5.650559,
+        -5.687868,
+        -5.733329,
+        -5.785195,
+        -5.841473,
+        -5.9,
+        -5.958527,
+        -6.014805,
+        -6.066671,
+        -6.112132,
+        -6.149441,
+        -6.177164,
+        -6.194236,
+        -6.2
+       ]
+      },
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Bands",
+       "name": "Bands",
+       "showlegend": false,
+       "y": [
+        -0.9,
+        -0.9625,
+        -1.025,
+        -1.0875,
+        -1.15,
+        -1.2125,
+        -1.275,
+        -1.3375,
+        -1.4,
+        -1.4625,
+        -1.525,
+        -1.5875,
+        -1.65,
+        -1.7125,
+        -1.775,
+        -1.8375,
+        -1.9
+       ]
+      },
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Bands",
+       "name": "Bands",
+       "showlegend": false,
+       "y": [
+        0.7,
+        0.639453,
+        0.582813,
+        0.530078,
+        0.48125,
+        0.436328,
+        0.395313,
+        0.358203,
+        0.325,
+        0.295703,
+        0.270313,
+        0.248828,
+        0.23125,
+        0.217578,
+        0.207813,
+        0.201953,
+        0.2
+       ]
+      }
+     ],
+     "vertical_lines": [
+      0.0,
+      0.578562,
+      1.641449
+     ],
+     "x": [
+      0.0,
+      0.057856,
+      0.115712,
+      0.173569,
+      0.231425,
+      0.289281,
+      0.347137,
+      0.404994,
+      0.46285,
+      0.520706,
+      0.578562,
+      0.578562,
+      0.79114,
+      1.003717,
+      1.216294,
+      1.428871,
+      1.641449
+     ],
+     "x_hover_unit": "",
+     "xaxis_title": "K-point path",
+     "y_hover_unit": " eV",
+     "yaxis_range": [
+      -10,
+      10
+     ],
+     "yaxis_title": "Energy - E_F (eV)"
+    },
+    "subtitle": "Line-mode band path from vasprun.xml",
+    "title": "Band Structure"
+   }
+  },
+  "band_non_scf_static_fermi_not_finite": {
+   "summary": {
+    "available": true,
+    "band_gap_ev": null,
+    "band_gap_unavailable_reason": "Not reported for a non-self-consistent band path: band filling is not established along the path, so the gap and metallicity would depend on the Fermi reference.",
+    "band_structure_run_fermi_level_ev": 0.9,
+    "bands": 3,
+    "direct_gap": null,
+    "fermi_level_ev": 0.9,
+    "fermi_level_fallback_reason": "preceding static Fermi energy is not a finite number",
+    "fermi_level_source": "band_structure_run",
+    "is_metal": null,
+    "kpoints": "/runs/example/KPOINTS",
+    "kpoints_count": 17,
+    "preceding_static_fermi_level_ev": null,
+    "source": "vasprun.xml",
+    "spin_channels": 1
+   },
+   "visualization": {
+    "download_filename": "band_structure.png",
+    "element_id": "workflow-visualization-band-structure",
+    "id": "band_structure",
+    "kind": "line_plot",
+    "plot": {
+     "energy_reference": "fermi",
+     "fermi_level_ev": 0.9,
+     "reference_axis": "y",
+     "source": "vasprun.xml",
+     "ticktext": [
+      "\u0393",
+      "X|U",
+      "\u0393"
+     ],
+     "tickvals": [
+      0.0,
+      0.578562,
+      1.641449
+     ],
+     "traces": [
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Bands",
+       "name": "Bands",
+       "showlegend": false,
+       "y": [
+        -5.6,
+        -5.605764,
+        -5.622836,
+        -5.650559,
+        -5.687868,
+        -5.733329,
+        -5.785195,
+        -5.841473,
+        -5.9,
+        -5.958527,
+        -6.014805,
+        -6.066671,
+        -6.112132,
+        -6.149441,
+        -6.177164,
+        -6.194236,
+        -6.2
+       ]
+      },
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Bands",
+       "name": "Bands",
+       "showlegend": false,
+       "y": [
+        -0.9,
+        -0.9625,
+        -1.025,
+        -1.0875,
+        -1.15,
+        -1.2125,
+        -1.275,
+        -1.3375,
+        -1.4,
+        -1.4625,
+        -1.525,
+        -1.5875,
+        -1.65,
+        -1.7125,
+        -1.775,
+        -1.8375,
+        -1.9
+       ]
+      },
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Bands",
+       "name": "Bands",
+       "showlegend": false,
+       "y": [
+        0.7,
+        0.639453,
+        0.582813,
+        0.530078,
+        0.48125,
+        0.436328,
+        0.395313,
+        0.358203,
+        0.325,
+        0.295703,
+        0.270313,
+        0.248828,
+        0.23125,
+        0.217578,
+        0.207813,
+        0.201953,
+        0.2
+       ]
+      }
+     ],
+     "vertical_lines": [
+      0.0,
+      0.578562,
+      1.641449
+     ],
+     "x": [
+      0.0,
+      0.057856,
+      0.115712,
+      0.173569,
+      0.231425,
+      0.289281,
+      0.347137,
+      0.404994,
+      0.46285,
+      0.520706,
+      0.578562,
+      0.578562,
+      0.79114,
+      1.003717,
+      1.216294,
+      1.428871,
+      1.641449
+     ],
+     "x_hover_unit": "",
+     "xaxis_title": "K-point path",
+     "y_hover_unit": " eV",
+     "yaxis_range": [
+      -10,
+      10
+     ],
+     "yaxis_title": "Energy - E_F (eV)"
+    },
+    "subtitle": "Line-mode band path from vasprun.xml",
+    "title": "Band Structure"
+   }
+  },
+  "band_non_scf_static_fermi_used": {
+   "summary": {
+    "available": true,
+    "band_gap_ev": null,
+    "band_gap_unavailable_reason": "Not reported for a non-self-consistent band path: band filling is not established along the path, so the gap and metallicity would depend on the Fermi reference.",
+    "band_structure_run_fermi_level_ev": 0.9,
+    "bands": 3,
+    "direct_gap": null,
+    "fermi_level_ev": 0.31,
+    "fermi_level_fallback_reason": null,
+    "fermi_level_source": "preceding_static",
+    "is_metal": null,
+    "kpoints": "/runs/example/KPOINTS",
+    "kpoints_count": 17,
+    "preceding_static_fermi_level_ev": 0.31,
+    "source": "vasprun.xml",
+    "spin_channels": 1
+   },
+   "visualization": {
+    "download_filename": "band_structure.png",
+    "element_id": "workflow-visualization-band-structure",
+    "id": "band_structure",
+    "kind": "line_plot",
+    "plot": {
+     "energy_reference": "fermi",
+     "fermi_level_ev": 0.31,
+     "reference_axis": "y",
+     "source": "vasprun.xml",
+     "ticktext": [
+      "\u0393",
+      "X|U",
+      "\u0393"
+     ],
+     "tickvals": [
+      0.0,
+      0.578562,
+      1.641449
+     ],
+     "traces": [
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Bands",
+       "name": "Bands",
+       "showlegend": false,
+       "y": [
+        -5.01,
+        -5.015764,
+        -5.032836,
+        -5.060559,
+        -5.097868,
+        -5.143329,
+        -5.195195,
+        -5.251473,
+        -5.31,
+        -5.368527,
+        -5.424805,
+        -5.476671,
+        -5.522132,
+        -5.559441,
+        -5.587164,
+        -5.604236,
+        -5.61
+       ]
+      },
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Bands",
+       "name": "Bands",
+       "showlegend": false,
+       "y": [
+        -0.31,
+        -0.3725,
+        -0.435,
+        -0.4975,
+        -0.56,
+        -0.6225,
+        -0.685,
+        -0.7475,
+        -0.81,
+        -0.8725,
+        -0.935,
+        -0.9975,
+        -1.06,
+        -1.1225,
+        -1.185,
+        -1.2475,
+        -1.31
+       ]
+      },
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Bands",
+       "name": "Bands",
+       "showlegend": false,
+       "y": [
+        1.29,
+        1.229453,
+        1.172813,
+        1.120078,
+        1.07125,
+        1.026328,
+        0.985313,
+        0.948203,
+        0.915,
+        0.885703,
+        0.860313,
+        0.838828,
+        0.82125,
+        0.807578,
+        0.797813,
+        0.791953,
+        0.79
+       ]
+      }
+     ],
+     "vertical_lines": [
+      0.0,
+      0.578562,
+      1.641449
+     ],
+     "x": [
+      0.0,
+      0.057856,
+      0.115712,
+      0.173569,
+      0.231425,
+      0.289281,
+      0.347137,
+      0.404994,
+      0.46285,
+      0.520706,
+      0.578562,
+      0.578562,
+      0.79114,
+      1.003717,
+      1.216294,
+      1.428871,
+      1.641449
+     ],
+     "x_hover_unit": "",
+     "xaxis_title": "K-point path",
+     "y_hover_unit": " eV",
+     "yaxis_range": [
+      -10,
+      10
+     ],
+     "yaxis_title": "Energy - E_F (eV)"
+    },
+    "subtitle": "Line-mode band path from vasprun.xml",
+    "title": "Band Structure"
+   }
+  },
+  "band_non_scf_static_outcar_missing": {
+   "summary": {
+    "available": true,
+    "band_gap_ev": null,
+    "band_gap_unavailable_reason": "Not reported for a non-self-consistent band path: band filling is not established along the path, so the gap and metallicity would depend on the Fermi reference.",
+    "band_structure_run_fermi_level_ev": 0.9,
+    "bands": 3,
+    "direct_gap": null,
+    "fermi_level_ev": 0.9,
+    "fermi_level_fallback_reason": "preceding static OUTCAR not available",
+    "fermi_level_source": "band_structure_run",
+    "is_metal": null,
+    "kpoints": "/runs/example/KPOINTS",
+    "kpoints_count": 17,
+    "preceding_static_fermi_level_ev": null,
+    "source": "vasprun.xml",
+    "spin_channels": 1
+   },
+   "visualization": {
+    "download_filename": "band_structure.png",
+    "element_id": "workflow-visualization-band-structure",
+    "id": "band_structure",
+    "kind": "line_plot",
+    "plot": {
+     "energy_reference": "fermi",
+     "fermi_level_ev": 0.9,
+     "reference_axis": "y",
+     "source": "vasprun.xml",
+     "ticktext": [
+      "\u0393",
+      "X|U",
+      "\u0393"
+     ],
+     "tickvals": [
+      0.0,
+      0.578562,
+      1.641449
+     ],
+     "traces": [
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Bands",
+       "name": "Bands",
+       "showlegend": false,
+       "y": [
+        -5.6,
+        -5.605764,
+        -5.622836,
+        -5.650559,
+        -5.687868,
+        -5.733329,
+        -5.785195,
+        -5.841473,
+        -5.9,
+        -5.958527,
+        -6.014805,
+        -6.066671,
+        -6.112132,
+        -6.149441,
+        -6.177164,
+        -6.194236,
+        -6.2
+       ]
+      },
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Bands",
+       "name": "Bands",
+       "showlegend": false,
+       "y": [
+        -0.9,
+        -0.9625,
+        -1.025,
+        -1.0875,
+        -1.15,
+        -1.2125,
+        -1.275,
+        -1.3375,
+        -1.4,
+        -1.4625,
+        -1.525,
+        -1.5875,
+        -1.65,
+        -1.7125,
+        -1.775,
+        -1.8375,
+        -1.9
+       ]
+      },
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Bands",
+       "name": "Bands",
+       "showlegend": false,
+       "y": [
+        0.7,
+        0.639453,
+        0.582813,
+        0.530078,
+        0.48125,
+        0.436328,
+        0.395313,
+        0.358203,
+        0.325,
+        0.295703,
+        0.270313,
+        0.248828,
+        0.23125,
+        0.217578,
+        0.207813,
+        0.201953,
+        0.2
+       ]
+      }
+     ],
+     "vertical_lines": [
+      0.0,
+      0.578562,
+      1.641449
+     ],
+     "x": [
+      0.0,
+      0.057856,
+      0.115712,
+      0.173569,
+      0.231425,
+      0.289281,
+      0.347137,
+      0.404994,
+      0.46285,
+      0.520706,
+      0.578562,
+      0.578562,
+      0.79114,
+      1.003717,
+      1.216294,
+      1.428871,
+      1.641449
+     ],
+     "x_hover_unit": "",
+     "xaxis_title": "K-point path",
+     "y_hover_unit": " eV",
+     "yaxis_range": [
+      -10,
+      10
+     ],
+     "yaxis_title": "Energy - E_F (eV)"
+    },
+    "subtitle": "Line-mode band path from vasprun.xml",
+    "title": "Band Structure"
+   }
+  },
+  "band_non_scf_static_outcar_unreadable": {
+   "summary": {
+    "available": true,
+    "band_gap_ev": null,
+    "band_gap_unavailable_reason": "Not reported for a non-self-consistent band path: band filling is not established along the path, so the gap and metallicity would depend on the Fermi reference.",
+    "band_structure_run_fermi_level_ev": 0.9,
+    "bands": 3,
+    "direct_gap": null,
+    "fermi_level_ev": 0.9,
+    "fermi_level_fallback_reason": "preceding static OUTCAR could not be read (ValueError)",
+    "fermi_level_source": "band_structure_run",
+    "is_metal": null,
+    "kpoints": "/runs/example/KPOINTS",
+    "kpoints_count": 17,
+    "preceding_static_fermi_level_ev": null,
+    "source": "vasprun.xml",
+    "spin_channels": 1
+   },
+   "visualization": {
+    "download_filename": "band_structure.png",
+    "element_id": "workflow-visualization-band-structure",
+    "id": "band_structure",
+    "kind": "line_plot",
+    "plot": {
+     "energy_reference": "fermi",
+     "fermi_level_ev": 0.9,
+     "reference_axis": "y",
+     "source": "vasprun.xml",
+     "ticktext": [
+      "\u0393",
+      "X|U",
+      "\u0393"
+     ],
+     "tickvals": [
+      0.0,
+      0.578562,
+      1.641449
+     ],
+     "traces": [
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Bands",
+       "name": "Bands",
+       "showlegend": false,
+       "y": [
+        -5.6,
+        -5.605764,
+        -5.622836,
+        -5.650559,
+        -5.687868,
+        -5.733329,
+        -5.785195,
+        -5.841473,
+        -5.9,
+        -5.958527,
+        -6.014805,
+        -6.066671,
+        -6.112132,
+        -6.149441,
+        -6.177164,
+        -6.194236,
+        -6.2
+       ]
+      },
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Bands",
+       "name": "Bands",
+       "showlegend": false,
+       "y": [
+        -0.9,
+        -0.9625,
+        -1.025,
+        -1.0875,
+        -1.15,
+        -1.2125,
+        -1.275,
+        -1.3375,
+        -1.4,
+        -1.4625,
+        -1.525,
+        -1.5875,
+        -1.65,
+        -1.7125,
+        -1.775,
+        -1.8375,
+        -1.9
+       ]
+      },
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Bands",
+       "name": "Bands",
+       "showlegend": false,
+       "y": [
+        0.7,
+        0.639453,
+        0.582813,
+        0.530078,
+        0.48125,
+        0.436328,
+        0.395313,
+        0.358203,
+        0.325,
+        0.295703,
+        0.270313,
+        0.248828,
+        0.23125,
+        0.217578,
+        0.207813,
+        0.201953,
+        0.2
+       ]
+      }
+     ],
+     "vertical_lines": [
+      0.0,
+      0.578562,
+      1.641449
+     ],
+     "x": [
+      0.0,
+      0.057856,
+      0.115712,
+      0.173569,
+      0.231425,
+      0.289281,
+      0.347137,
+      0.404994,
+      0.46285,
+      0.520706,
+      0.578562,
+      0.578562,
+      0.79114,
+      1.003717,
+      1.216294,
+      1.428871,
+      1.641449
+     ],
+     "x_hover_unit": "",
+     "xaxis_title": "K-point path",
+     "y_hover_unit": " eV",
+     "yaxis_range": [
+      -10,
+      10
+     ],
+     "yaxis_title": "Energy - E_F (eV)"
+    },
+    "subtitle": "Line-mode band path from vasprun.xml",
+    "title": "Band Structure"
+   }
+  },
+  "band_prebuilt_band_structure": {
+   "summary": {
+    "available": true,
+    "band_gap_ev": 0.0,
+    "bands": 3,
+    "direct_gap": false,
+    "fermi_level_ev": 0.0,
+    "is_metal": true,
+    "kpoints": "/runs/example/KPOINTS",
+    "kpoints_count": 17,
+    "source": "vasprun.xml",
+    "spin_channels": 2
+   },
+   "visualization": {
+    "download_filename": "band_structure.png",
+    "element_id": "workflow-visualization-band-structure",
+    "id": "band_structure",
+    "kind": "line_plot",
+    "plot": {
+     "energy_reference": "fermi",
+     "fermi_level_ev": 0.0,
+     "reference_axis": "y",
+     "source": "vasprun.xml",
+     "ticktext": [
+      "\u0393",
+      "X|U",
+      "\u0393"
+     ],
+     "tickvals": [
+      0.0,
+      0.578562,
+      1.641449
+     ],
+     "traces": [
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Spin up",
+       "name": "Spin up",
+       "showlegend": true,
+       "y": [
+        -4.7,
+        -4.705764,
+        -4.722836,
+        -4.750559,
+        -4.787868,
+        -4.833329,
+        -4.885195,
+        -4.941473,
+        -5.0,
+        -5.058527,
+        -5.114805,
+        -5.166671,
+        -5.212132,
+        -5.249441,
+        -5.277164,
+        -5.294236,
+        -5.3
+       ]
+      },
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Spin up",
+       "name": "Spin up",
+       "showlegend": false,
+       "y": [
+        -0.0,
+        -0.0625,
+        -0.125,
+        -0.1875,
+        -0.25,
+        -0.3125,
+        -0.375,
+        -0.4375,
+        -0.5,
+        -0.5625,
+        -0.625,
+        -0.6875,
+        -0.75,
+        -0.8125,
+        -0.875,
+        -0.9375,
+        -1.0
+       ]
+      },
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Spin up",
+       "name": "Spin up",
+       "showlegend": false,
+       "y": [
+        1.6,
+        1.539453,
+        1.482813,
+        1.430078,
+        1.38125,
+        1.336328,
+        1.295313,
+        1.258203,
+        1.225,
+        1.195703,
+        1.170313,
+        1.148828,
+        1.13125,
+        1.117578,
+        1.107813,
+        1.101953,
+        1.1
+       ]
+      },
+      {
+       "color": "#c94001",
+       "dash": "dash",
+       "legendgroup": "Spin down",
+       "name": "Spin down",
+       "showlegend": true,
+       "y": [
+        -4.6,
+        -4.605764,
+        -4.622836,
+        -4.650559,
+        -4.687868,
+        -4.733329,
+        -4.785195,
+        -4.841473,
+        -4.9,
+        -4.958527,
+        -5.014805,
+        -5.066671,
+        -5.112132,
+        -5.149441,
+        -5.177164,
+        -5.194236,
+        -5.2
+       ]
+      },
+      {
+       "color": "#c94001",
+       "dash": "dash",
+       "legendgroup": "Spin down",
+       "name": "Spin down",
+       "showlegend": false,
+       "y": [
+        0.05,
+        -0.025,
+        -0.1,
+        -0.175,
+        -0.25,
+        -0.325,
+        -0.4,
+        -0.475,
+        -0.55,
+        -0.625,
+        -0.7,
+        -0.775,
+        -0.85,
+        -0.925,
+        -1.0,
+        -1.075,
+        -1.15
+       ]
+      },
+      {
+       "color": "#c94001",
+       "dash": "dash",
+       "legendgroup": "Spin down",
+       "name": "Spin down",
+       "showlegend": false,
+       "y": [
+        1.4,
+        1.425,
+        1.45,
+        1.475,
+        1.5,
+        1.525,
+        1.55,
+        1.575,
+        1.6,
+        1.625,
+        1.65,
+        1.675,
+        1.7,
+        1.725,
+        1.75,
+        1.775,
+        1.8
+       ]
+      }
+     ],
+     "vertical_lines": [
+      0.0,
+      0.578562,
+      1.641449
+     ],
+     "x": [
+      0.0,
+      0.057856,
+      0.115712,
+      0.173569,
+      0.231425,
+      0.289281,
+      0.347137,
+      0.404994,
+      0.46285,
+      0.520706,
+      0.578562,
+      0.578562,
+      0.79114,
+      1.003717,
+      1.216294,
+      1.428871,
+      1.641449
+     ],
+     "x_hover_unit": "",
+     "xaxis_title": "K-point path",
+     "y_hover_unit": " eV",
+     "yaxis_range": [
+      -10,
+      10
+     ],
+     "yaxis_title": "Energy - E_F (eV)"
+    },
+    "subtitle": "Line-mode band path from vasprun.xml",
+    "title": "Band Structure"
+   }
+  },
+  "band_self_consistent_metal": {
+   "summary": {
+    "available": true,
+    "band_gap_ev": 0.0,
+    "bands": 2,
+    "direct_gap": false,
+    "fermi_level_ev": 0.0,
+    "is_metal": true,
+    "kpoints": "/runs/example/KPOINTS",
+    "kpoints_count": 17,
+    "source": "vasprun.xml",
+    "spin_channels": 1
+   },
+   "visualization": {
+    "download_filename": "band_structure.png",
+    "element_id": "workflow-visualization-band-structure",
+    "id": "band_structure",
+    "kind": "line_plot",
+    "plot": {
+     "energy_reference": "fermi",
+     "fermi_level_ev": 0.0,
+     "reference_axis": "y",
+     "source": "vasprun.xml",
+     "ticktext": [
+      "\u0393",
+      "X|U",
+      "\u0393"
+     ],
+     "tickvals": [
+      0.0,
+      0.578562,
+      1.641449
+     ],
+     "traces": [
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Bands",
+       "name": "Bands",
+       "showlegend": false,
+       "y": [
+        -4.7,
+        -4.705764,
+        -4.722836,
+        -4.750559,
+        -4.787868,
+        -4.833329,
+        -4.885195,
+        -4.941473,
+        -5.0,
+        -5.058527,
+        -5.114805,
+        -5.166671,
+        -5.212132,
+        -5.249441,
+        -5.277164,
+        -5.294236,
+        -5.3
+       ]
+      },
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Bands",
+       "name": "Bands",
+       "showlegend": false,
+       "y": [
+        -1.0,
+        -0.875,
+        -0.75,
+        -0.625,
+        -0.5,
+        -0.375,
+        -0.25,
+        -0.125,
+        0.0,
+        0.125,
+        0.25,
+        0.375,
+        0.5,
+        0.625,
+        0.75,
+        0.875,
+        1.0
+       ]
+      }
+     ],
+     "vertical_lines": [
+      0.0,
+      0.578562,
+      1.641449
+     ],
+     "x": [
+      0.0,
+      0.057856,
+      0.115712,
+      0.173569,
+      0.231425,
+      0.289281,
+      0.347137,
+      0.404994,
+      0.46285,
+      0.520706,
+      0.578562,
+      0.578562,
+      0.79114,
+      1.003717,
+      1.216294,
+      1.428871,
+      1.641449
+     ],
+     "x_hover_unit": "",
+     "xaxis_title": "K-point path",
+     "y_hover_unit": " eV",
+     "yaxis_range": [
+      -10,
+      10
+     ],
+     "yaxis_title": "Energy - E_F (eV)"
+    },
+    "subtitle": "Line-mode band path from vasprun.xml",
+    "title": "Band Structure"
+   }
+  },
+  "band_self_consistent_semiconductor": {
+   "summary": {
+    "available": true,
+    "band_gap_ev": 0.0625,
+    "bands": 3,
+    "direct_gap": false,
+    "fermi_level_ev": 0.0,
+    "is_metal": false,
+    "kpoints": "/runs/example/KPOINTS",
+    "kpoints_count": 17,
+    "source": "vasprun.xml",
+    "spin_channels": 1
+   },
+   "visualization": {
+    "download_filename": "band_structure.png",
+    "element_id": "workflow-visualization-band-structure",
+    "id": "band_structure",
+    "kind": "line_plot",
+    "plot": {
+     "energy_reference": "fermi",
+     "fermi_level_ev": 0.0,
+     "reference_axis": "y",
+     "source": "vasprun.xml",
+     "ticktext": [
+      "\u0393",
+      "X|U",
+      "\u0393"
+     ],
+     "tickvals": [
+      0.0,
+      0.578562,
+      1.641449
+     ],
+     "traces": [
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Bands",
+       "name": "Bands",
+       "showlegend": false,
+       "y": [
+        -4.7,
+        -4.705764,
+        -4.722836,
+        -4.750559,
+        -4.787868,
+        -4.833329,
+        -4.885195,
+        -4.941473,
+        -5.0,
+        -5.058527,
+        -5.114805,
+        -5.166671,
+        -5.212132,
+        -5.249441,
+        -5.277164,
+        -5.294236,
+        -5.3
+       ]
+      },
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Bands",
+       "name": "Bands",
+       "showlegend": false,
+       "y": [
+        -0.0,
+        -0.0625,
+        -0.125,
+        -0.1875,
+        -0.25,
+        -0.3125,
+        -0.375,
+        -0.4375,
+        -0.5,
+        -0.5625,
+        -0.625,
+        -0.6875,
+        -0.75,
+        -0.8125,
+        -0.875,
+        -0.9375,
+        -1.0
+       ]
+      },
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Bands",
+       "name": "Bands",
+       "showlegend": false,
+       "y": [
+        1.6,
+        1.539453,
+        1.482813,
+        1.430078,
+        1.38125,
+        1.336328,
+        1.295313,
+        1.258203,
+        1.225,
+        1.195703,
+        1.170313,
+        1.148828,
+        1.13125,
+        1.117578,
+        1.107813,
+        1.101953,
+        1.1
+       ]
+      }
+     ],
+     "vertical_lines": [
+      0.0,
+      0.578562,
+      1.641449
+     ],
+     "x": [
+      0.0,
+      0.057856,
+      0.115712,
+      0.173569,
+      0.231425,
+      0.289281,
+      0.347137,
+      0.404994,
+      0.46285,
+      0.520706,
+      0.578562,
+      0.578562,
+      0.79114,
+      1.003717,
+      1.216294,
+      1.428871,
+      1.641449
+     ],
+     "x_hover_unit": "",
+     "xaxis_title": "K-point path",
+     "y_hover_unit": " eV",
+     "yaxis_range": [
+      -10,
+      10
+     ],
+     "yaxis_title": "Energy - E_F (eV)"
+    },
+    "subtitle": "Line-mode band path from vasprun.xml",
+    "title": "Band Structure"
+   }
+  },
+  "band_spin_polarised_metal": {
+   "summary": {
+    "available": true,
+    "band_gap_ev": 0.0,
+    "bands": 2,
+    "direct_gap": false,
+    "fermi_level_ev": 0.0,
+    "is_metal": true,
+    "kpoints": "/runs/example/KPOINTS",
+    "kpoints_count": 17,
+    "source": "vasprun.xml",
+    "spin_channels": 2
+   },
+   "visualization": {
+    "download_filename": "band_structure.png",
+    "element_id": "workflow-visualization-band-structure",
+    "id": "band_structure",
+    "kind": "line_plot",
+    "plot": {
+     "energy_reference": "fermi",
+     "fermi_level_ev": 0.0,
+     "reference_axis": "y",
+     "source": "vasprun.xml",
+     "ticktext": [
+      "\u0393",
+      "X|U",
+      "\u0393"
+     ],
+     "tickvals": [
+      0.0,
+      0.578562,
+      1.641449
+     ],
+     "traces": [
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Spin up",
+       "name": "Spin up",
+       "showlegend": true,
+       "y": [
+        -4.7,
+        -4.705764,
+        -4.722836,
+        -4.750559,
+        -4.787868,
+        -4.833329,
+        -4.885195,
+        -4.941473,
+        -5.0,
+        -5.058527,
+        -5.114805,
+        -5.166671,
+        -5.212132,
+        -5.249441,
+        -5.277164,
+        -5.294236,
+        -5.3
+       ]
+      },
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Spin up",
+       "name": "Spin up",
+       "showlegend": false,
+       "y": [
+        -1.0,
+        -0.875,
+        -0.75,
+        -0.625,
+        -0.5,
+        -0.375,
+        -0.25,
+        -0.125,
+        0.0,
+        0.125,
+        0.25,
+        0.375,
+        0.5,
+        0.625,
+        0.75,
+        0.875,
+        1.0
+       ]
+      },
+      {
+       "color": "#c94001",
+       "dash": "dash",
+       "legendgroup": "Spin down",
+       "name": "Spin down",
+       "showlegend": true,
+       "y": [
+        -4.7,
+        -4.705764,
+        -4.722836,
+        -4.750559,
+        -4.787868,
+        -4.833329,
+        -4.885195,
+        -4.941473,
+        -5.0,
+        -5.058527,
+        -5.114805,
+        -5.166671,
+        -5.212132,
+        -5.249441,
+        -5.277164,
+        -5.294236,
+        -5.3
+       ]
+      },
+      {
+       "color": "#c94001",
+       "dash": "dash",
+       "legendgroup": "Spin down",
+       "name": "Spin down",
+       "showlegend": false,
+       "y": [
+        -0.8,
+        -0.675,
+        -0.55,
+        -0.425,
+        -0.3,
+        -0.175,
+        -0.05,
+        0.075,
+        0.2,
+        0.325,
+        0.45,
+        0.575,
+        0.7,
+        0.825,
+        0.95,
+        1.075,
+        1.2
+       ]
+      }
+     ],
+     "vertical_lines": [
+      0.0,
+      0.578562,
+      1.641449
+     ],
+     "x": [
+      0.0,
+      0.057856,
+      0.115712,
+      0.173569,
+      0.231425,
+      0.289281,
+      0.347137,
+      0.404994,
+      0.46285,
+      0.520706,
+      0.578562,
+      0.578562,
+      0.79114,
+      1.003717,
+      1.216294,
+      1.428871,
+      1.641449
+     ],
+     "x_hover_unit": "",
+     "xaxis_title": "K-point path",
+     "y_hover_unit": " eV",
+     "yaxis_range": [
+      -10,
+      10
+     ],
+     "yaxis_title": "Energy - E_F (eV)"
+    },
+    "subtitle": "Line-mode band path from vasprun.xml",
+    "title": "Band Structure"
+   }
+  },
+  "band_spin_polarised_semiconductor": {
+   "summary": {
+    "available": true,
+    "band_gap_ev": 0.05,
+    "bands": 3,
+    "direct_gap": true,
+    "fermi_level_ev": 0.05,
+    "is_metal": false,
+    "kpoints": "/runs/example/KPOINTS",
+    "kpoints_count": 17,
+    "source": "vasprun.xml",
+    "spin_channels": 2
+   },
+   "visualization": {
+    "download_filename": "band_structure.png",
+    "element_id": "workflow-visualization-band-structure",
+    "id": "band_structure",
+    "kind": "line_plot",
+    "plot": {
+     "energy_reference": "fermi",
+     "fermi_level_ev": 0.05,
+     "reference_axis": "y",
+     "source": "vasprun.xml",
+     "ticktext": [
+      "\u0393",
+      "X|U",
+      "\u0393"
+     ],
+     "tickvals": [
+      0.0,
+      0.578562,
+      1.641449
+     ],
+     "traces": [
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Spin up",
+       "name": "Spin up",
+       "showlegend": true,
+       "y": [
+        -4.75,
+        -4.755764,
+        -4.772836,
+        -4.800559,
+        -4.837868,
+        -4.883329,
+        -4.935195,
+        -4.991473,
+        -5.05,
+        -5.108527,
+        -5.164805,
+        -5.216671,
+        -5.262132,
+        -5.299441,
+        -5.327164,
+        -5.344236,
+        -5.35
+       ]
+      },
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Spin up",
+       "name": "Spin up",
+       "showlegend": false,
+       "y": [
+        -0.05,
+        -0.1125,
+        -0.175,
+        -0.2375,
+        -0.3,
+        -0.3625,
+        -0.425,
+        -0.4875,
+        -0.55,
+        -0.6125,
+        -0.675,
+        -0.7375,
+        -0.8,
+        -0.8625,
+        -0.925,
+        -0.9875,
+        -1.05
+       ]
+      },
+      {
+       "color": "#1a6aff",
+       "dash": "solid",
+       "legendgroup": "Spin up",
+       "name": "Spin up",
+       "showlegend": false,
+       "y": [
+        1.55,
+        1.489453,
+        1.432813,
+        1.380078,
+        1.33125,
+        1.286328,
+        1.245313,
+        1.208203,
+        1.175,
+        1.145703,
+        1.120313,
+        1.098828,
+        1.08125,
+        1.067578,
+        1.057813,
+        1.051953,
+        1.05
+       ]
+      },
+      {
+       "color": "#c94001",
+       "dash": "dash",
+       "legendgroup": "Spin down",
+       "name": "Spin down",
+       "showlegend": true,
+       "y": [
+        -4.65,
+        -4.655764,
+        -4.672836,
+        -4.700559,
+        -4.737868,
+        -4.783329,
+        -4.835195,
+        -4.891473,
+        -4.95,
+        -5.008527,
+        -5.064805,
+        -5.116671,
+        -5.162132,
+        -5.199441,
+        -5.227164,
+        -5.244236,
+        -5.25
+       ]
+      },
+      {
+       "color": "#c94001",
+       "dash": "dash",
+       "legendgroup": "Spin down",
+       "name": "Spin down",
+       "showlegend": false,
+       "y": [
+        0.0,
+        -0.075,
+        -0.15,
+        -0.225,
+        -0.3,
+        -0.375,
+        -0.45,
+        -0.525,
+        -0.6,
+        -0.675,
+        -0.75,
+        -0.825,
+        -0.9,
+        -0.975,
+        -1.05,
+        -1.125,
+        -1.2
+       ]
+      },
+      {
+       "color": "#c94001",
+       "dash": "dash",
+       "legendgroup": "Spin down",
+       "name": "Spin down",
+       "showlegend": false,
+       "y": [
+        1.35,
+        1.375,
+        1.4,
+        1.425,
+        1.45,
+        1.475,
+        1.5,
+        1.525,
+        1.55,
+        1.575,
+        1.6,
+        1.625,
+        1.65,
+        1.675,
+        1.7,
+        1.725,
+        1.75
+       ]
+      }
+     ],
+     "vertical_lines": [
+      0.0,
+      0.578562,
+      1.641449
+     ],
+     "x": [
+      0.0,
+      0.057856,
+      0.115712,
+      0.173569,
+      0.231425,
+      0.289281,
+      0.347137,
+      0.404994,
+      0.46285,
+      0.520706,
+      0.578562,
+      0.578562,
+      0.79114,
+      1.003717,
+      1.216294,
+      1.428871,
+      1.641449
+     ],
+     "x_hover_unit": "",
+     "xaxis_title": "K-point path",
+     "y_hover_unit": " eV",
+     "yaxis_range": [
+      -10,
+      10
+     ],
+     "yaxis_title": "Energy - E_F (eV)"
+    },
+    "subtitle": "Line-mode band path from vasprun.xml",
+    "title": "Band Structure"
+   }
+  },
+  "band_vasprun_without_band_structure": {
+   "summary": {
+    "available": false,
+    "band_gap_ev": null,
+    "bands": null,
+    "direct_gap": null,
+    "fermi_level_ev": null,
+    "is_metal": null,
+    "kpoints": "/runs/example/KPOINTS",
+    "kpoints_count": null,
+    "source": "vasprun.xml",
+    "spin_channels": null
+   },
+   "visualization": null
+  },
+  "dos_all_traces_empty": {
+   "summary": {
+    "available": true,
+    "doscar": "/runs/example/DOSCAR",
+    "energy_max_ev": 4.0,
+    "energy_min_ev": -6.0,
+    "energy_points": 11,
+    "fermi_level_ev": 0.0,
+    "source": "vasprun.xml",
+    "spin_channels": 2
+   },
+   "visualization": null
+  },
+  "dos_empty_energies": {
+   "summary": {
+    "available": true,
+    "doscar": "/runs/example/DOSCAR",
+    "energy_max_ev": null,
+    "energy_min_ev": null,
+    "energy_points": null,
+    "fermi_level_ev": 0.0,
+    "source": "vasprun.xml",
+    "spin_channels": 1
+   },
+   "visualization": null
+  },
+  "dos_fermi_from_vasprun_when_dos_has_none": {
+   "summary": {
+    "available": true,
+    "doscar": "/runs/example/DOSCAR",
+    "energy_max_ev": 4.0,
+    "energy_min_ev": -6.0,
+    "energy_points": 11,
+    "fermi_level_ev": 0.512,
+    "source": "vasprun.xml",
+    "spin_channels": 1
+   },
+   "visualization": {
+    "download_filename": "density_of_states.png",
+    "element_id": "workflow-visualization-dos",
+    "id": "dos",
+    "kind": "line_plot",
+    "plot": {
+     "energy_reference": "fermi",
+     "fermi_level_ev": 0.512,
+     "reference_axis": "x",
+     "source": "vasprun.xml",
+     "traces": [
+      {
+       "name": "Spin up",
+       "y": [
+        0.0,
+        0.1,
+        0.4,
+        1.2,
+        2.0,
+        0.0,
+        0.0,
+        0.8,
+        1.5,
+        0.9,
+        0.2
+       ]
+      }
+     ],
+     "x": [
+      -6.512,
+      -5.512,
+      -4.512,
+      -3.512,
+      -2.512,
+      -1.512,
+      -0.512,
+      0.488,
+      1.488,
+      2.488,
+      3.488
+     ],
+     "x_hover_unit": " eV",
+     "xaxis_title": "Energy - E_F (eV)",
+     "y_hover_unit": "",
+     "yaxis_title": "Density of States"
+    },
+    "subtitle": "Total DOS from vasprun.xml",
+    "title": "Density of States"
+   }
+  },
+  "dos_from_complete_dos_only": {
+   "summary": {
+    "available": true,
+    "doscar": "/runs/example/DOSCAR",
+    "energy_max_ev": 4.0,
+    "energy_min_ev": -6.0,
+    "energy_points": 11,
+    "fermi_level_ev": -1.25,
+    "source": "vasprun.xml",
+    "spin_channels": 2
+   },
+   "visualization": {
+    "download_filename": "density_of_states.png",
+    "element_id": "workflow-visualization-dos",
+    "id": "dos",
+    "kind": "line_plot",
+    "plot": {
+     "energy_reference": "fermi",
+     "fermi_level_ev": -1.25,
+     "reference_axis": "x",
+     "source": "vasprun.xml",
+     "traces": [
+      {
+       "name": "Spin up",
+       "y": [
+        0.0,
+        0.1,
+        0.4,
+        1.2,
+        2.0,
+        0.0,
+        0.0,
+        0.8,
+        1.5,
+        0.9,
+        0.2
+       ]
+      },
+      {
+       "name": "Spin down",
+       "y": [
+        -0.0,
+        -0.2,
+        -0.3,
+        -1.0,
+        -1.8,
+        -0.0,
+        -0.1,
+        -0.7,
+        -1.4,
+        -1.1,
+        -0.3
+       ]
+      }
+     ],
+     "x": [
+      -4.75,
+      -3.75,
+      -2.75,
+      -1.75,
+      -0.75,
+      0.25,
+      1.25,
+      2.25,
+      3.25,
+      4.25,
+      5.25
+     ],
+     "x_hover_unit": " eV",
+     "xaxis_title": "Energy - E_F (eV)",
+     "y_hover_unit": "",
+     "yaxis_title": "Density of States"
+    },
+    "subtitle": "Total DOS from vasprun.xml",
+    "title": "Density of States"
+   }
+  },
+  "dos_missing_doscar_file_entry": {
+   "summary": {
+    "available": true,
+    "doscar": null,
+    "energy_max_ev": 4.0,
+    "energy_min_ev": -6.0,
+    "energy_points": 11,
+    "fermi_level_ev": 0.37,
+    "source": "vasprun.xml",
+    "spin_channels": 1
+   },
+   "visualization": {
+    "download_filename": "density_of_states.png",
+    "element_id": "workflow-visualization-dos",
+    "id": "dos",
+    "kind": "line_plot",
+    "plot": {
+     "energy_reference": "fermi",
+     "fermi_level_ev": 0.37,
+     "reference_axis": "x",
+     "source": "vasprun.xml",
+     "traces": [
+      {
+       "name": "Spin up",
+       "y": [
+        0.0,
+        0.1,
+        0.4,
+        1.2,
+        2.0,
+        0.0,
+        0.0,
+        0.8,
+        1.5,
+        0.9,
+        0.2
+       ]
+      }
+     ],
+     "x": [
+      -6.37,
+      -5.37,
+      -4.37,
+      -3.37,
+      -2.37,
+      -1.37,
+      -0.37,
+      0.63,
+      1.63,
+      2.63,
+      3.63
+     ],
+     "x_hover_unit": " eV",
+     "xaxis_title": "Energy - E_F (eV)",
+     "y_hover_unit": "",
+     "yaxis_title": "Density of States"
+    },
+    "subtitle": "Total DOS from vasprun.xml",
+    "title": "Density of States"
+   }
+  },
+  "dos_missing_entirely": {
+   "summary": {
+    "available": false,
+    "doscar": "/runs/example/DOSCAR",
+    "energy_max_ev": null,
+    "energy_min_ev": null,
+    "energy_points": null,
+    "fermi_level_ev": 0.3,
+    "source": "vasprun.xml",
+    "spin_channels": null
+   },
+   "visualization": null
+  },
+  "dos_no_densities": {
+   "summary": {
+    "available": true,
+    "doscar": "/runs/example/DOSCAR",
+    "energy_max_ev": 4.0,
+    "energy_min_ev": -6.0,
+    "energy_points": 11,
+    "fermi_level_ev": 0.0,
+    "source": "vasprun.xml",
+    "spin_channels": null
+   },
+   "visualization": null
+  },
+  "dos_no_fermi_anywhere_absolute_energies": {
+   "summary": {
+    "available": true,
+    "doscar": "/runs/example/DOSCAR",
+    "energy_max_ev": 4.0,
+    "energy_min_ev": -6.0,
+    "energy_points": 11,
+    "fermi_level_ev": null,
+    "source": "vasprun.xml",
+    "spin_channels": 2
+   },
+   "visualization": {
+    "download_filename": "density_of_states.png",
+    "element_id": "workflow-visualization-dos",
+    "id": "dos",
+    "kind": "line_plot",
+    "plot": {
+     "energy_reference": "absolute",
+     "fermi_level_ev": null,
+     "reference_axis": null,
+     "source": "vasprun.xml",
+     "traces": [
+      {
+       "name": "Spin up",
+       "y": [
+        0.0,
+        0.1,
+        0.4,
+        1.2,
+        2.0,
+        0.0,
+        0.0,
+        0.8,
+        1.5,
+        0.9,
+        0.2
+       ]
+      },
+      {
+       "name": "Spin down",
+       "y": [
+        -0.0,
+        -0.2,
+        -0.3,
+        -1.0,
+        -1.8,
+        -0.0,
+        -0.1,
+        -0.7,
+        -1.4,
+        -1.1,
+        -0.3
+       ]
+      }
+     ],
+     "x": [
+      -6.0,
+      -5.0,
+      -4.0,
+      -3.0,
+      -2.0,
+      -1.0,
+      0.0,
+      1.0,
+      2.0,
+      3.0,
+      4.0
+     ],
+     "x_hover_unit": " eV",
+     "xaxis_title": "Energy (eV)",
+     "y_hover_unit": "",
+     "yaxis_title": "Density of States"
+    },
+    "subtitle": "Total DOS from vasprun.xml",
+    "title": "Density of States"
+   }
+  },
+  "dos_non_finite_values": {
+   "summary": {
+    "available": true,
+    "doscar": "/runs/example/DOSCAR",
+    "energy_max_ev": 1.0,
+    "energy_min_ev": -1.0,
+    "energy_points": 3,
+    "fermi_level_ev": 0.0,
+    "source": "vasprun.xml",
+    "spin_channels": 1
+   },
+   "visualization": {
+    "download_filename": "density_of_states.png",
+    "element_id": "workflow-visualization-dos",
+    "id": "dos",
+    "kind": "line_plot",
+    "plot": {
+     "energy_reference": "fermi",
+     "fermi_level_ev": 0.0,
+     "reference_axis": "x",
+     "source": "vasprun.xml",
+     "traces": [
+      {
+       "name": "Spin up",
+       "y": [
+        0.1,
+        "float:nan",
+        "float:inf"
+       ]
+      }
+     ],
+     "x": [
+      -1.0,
+      0.0,
+      1.0
+     ],
+     "x_hover_unit": " eV",
+     "xaxis_title": "Energy - E_F (eV)",
+     "y_hover_unit": "",
+     "yaxis_title": "Density of States"
+    },
+    "subtitle": "Total DOS from vasprun.xml",
+    "title": "Density of States"
+   }
+  },
+  "dos_non_spin_polarised": {
+   "summary": {
+    "available": true,
+    "doscar": "/runs/example/DOSCAR",
+    "energy_max_ev": 4.0,
+    "energy_min_ev": -6.0,
+    "energy_points": 11,
+    "fermi_level_ev": 0.37,
+    "source": "vasprun.xml",
+    "spin_channels": 1
+   },
+   "visualization": {
+    "download_filename": "density_of_states.png",
+    "element_id": "workflow-visualization-dos",
+    "id": "dos",
+    "kind": "line_plot",
+    "plot": {
+     "energy_reference": "fermi",
+     "fermi_level_ev": 0.37,
+     "reference_axis": "x",
+     "source": "vasprun.xml",
+     "traces": [
+      {
+       "name": "Spin up",
+       "y": [
+        0.0,
+        0.1,
+        0.4,
+        1.2,
+        2.0,
+        0.0,
+        0.0,
+        0.8,
+        1.5,
+        0.9,
+        0.2
+       ]
+      }
+     ],
+     "x": [
+      -6.37,
+      -5.37,
+      -4.37,
+      -3.37,
+      -2.37,
+      -1.37,
+      -0.37,
+      0.63,
+      1.63,
+      2.63,
+      3.63
+     ],
+     "x_hover_unit": " eV",
+     "xaxis_title": "Energy - E_F (eV)",
+     "y_hover_unit": "",
+     "yaxis_title": "Density of States"
+    },
+    "subtitle": "Total DOS from vasprun.xml",
+    "title": "Density of States"
+   }
+  },
+  "dos_spin_polarised": {
+   "summary": {
+    "available": true,
+    "doscar": "/runs/example/DOSCAR",
+    "energy_max_ev": 4.0,
+    "energy_min_ev": -6.0,
+    "energy_points": 11,
+    "fermi_level_ev": 0.37,
+    "source": "vasprun.xml",
+    "spin_channels": 2
+   },
+   "visualization": {
+    "download_filename": "density_of_states.png",
+    "element_id": "workflow-visualization-dos",
+    "id": "dos",
+    "kind": "line_plot",
+    "plot": {
+     "energy_reference": "fermi",
+     "fermi_level_ev": 0.37,
+     "reference_axis": "x",
+     "source": "vasprun.xml",
+     "traces": [
+      {
+       "name": "Spin up",
+       "y": [
+        0.0,
+        0.1,
+        0.4,
+        1.2,
+        2.0,
+        0.0,
+        0.0,
+        0.8,
+        1.5,
+        0.9,
+        0.2
+       ]
+      },
+      {
+       "name": "Spin down",
+       "y": [
+        -0.0,
+        -0.2,
+        -0.3,
+        -1.0,
+        -1.8,
+        -0.0,
+        -0.1,
+        -0.7,
+        -1.4,
+        -1.1,
+        -0.3
+       ]
+      }
+     ],
+     "x": [
+      -6.37,
+      -5.37,
+      -4.37,
+      -3.37,
+      -2.37,
+      -1.37,
+      -0.37,
+      0.63,
+      1.63,
+      2.63,
+      3.63
+     ],
+     "x_hover_unit": " eV",
+     "xaxis_title": "Energy - E_F (eV)",
+     "y_hover_unit": "",
+     "yaxis_title": "Density of States"
+    },
+    "subtitle": "Total DOS from vasprun.xml",
+    "title": "Density of States"
+   }
+  },
+  "dos_string_spin_keys_and_unreadable_values": {
+   "summary": {
+    "available": true,
+    "doscar": "/runs/example/DOSCAR",
+    "energy_max_ev": 1.0,
+    "energy_min_ev": -1.0,
+    "energy_points": 3,
+    "fermi_level_ev": 0.25,
+    "source": "vasprun.xml",
+    "spin_channels": 3
+   },
+   "visualization": {
+    "download_filename": "density_of_states.png",
+    "element_id": "workflow-visualization-dos",
+    "id": "dos",
+    "kind": "line_plot",
+    "plot": {
+     "energy_reference": "fermi",
+     "fermi_level_ev": 0.25,
+     "reference_axis": "x",
+     "source": "vasprun.xml",
+     "traces": [
+      {
+       "name": "Spin up",
+       "y": [
+        0.1,
+        0.3
+       ]
+      },
+      {
+       "name": "Spin down",
+       "y": [
+        -0.2,
+        -0.4
+       ]
+      }
+     ],
+     "x": [
+      -1.25,
+      -0.25,
+      0.75
+     ],
+     "x_hover_unit": " eV",
+     "xaxis_title": "Energy - E_F (eV)",
+     "y_hover_unit": "",
+     "yaxis_title": "Density of States"
+    },
+    "subtitle": "Total DOS from vasprun.xml",
+    "title": "Density of States"
+   }
+  }
+ }
+}

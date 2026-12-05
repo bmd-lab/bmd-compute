@@ -1021,7 +1021,9 @@ def test_the_runtime_package_is_the_reviewed_one():
     seed (``fixRndSeed``) and per-search node exclusion for the blind Si8 benchmark (S1, S2; spec, input writer,
     search plan, resources; ``afbaa18f…`` alone): together still 80 files, ``09f75d91…``. Then the duplicate composition
     helpers removed from ``backend/structure_search/prediction_plan.py`` (behaviour unchanged; PR #93): still 80 files,
-    ``6f6872b7…``. Attempts staged with an earlier
+    ``6f6872b7…``. Then the DOS and band-structure payloads built with remote_result_parser's code
+    (``backend/workflow_results.py`` only; scientific outputs unchanged, golden-tested; PR #92): still 80 files,
+    ``69f92468…``. Attempts staged with an earlier
     package are refused with ``runtime_package_changed`` and need a new attempt ID.
     """
 
@@ -1030,7 +1032,7 @@ def test_the_runtime_package_is_the_reviewed_one():
     manifest = build_runtime_package_manifest()
     assert len(manifest) == 80
     assert runtime_package_manifest_digest(manifest) == (
-        "6f6872b76afdd06ee97c6b3e52e15a17bc43bd93983098adcfa3ca45f881a458")
+        "69f9246811ffd0d300433f8c076e7cdc012c75d9749cd30e02462097ecab3581")
 
 
 def test_scancel_command_takes_only_a_numeric_job_id():
