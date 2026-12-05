@@ -1024,8 +1024,10 @@ def test_the_runtime_package_is_the_reviewed_one():
     ``6f6872b7…``. Then the DOS and band-structure payloads built with remote_result_parser's code
     (``backend/workflow_results.py`` only; scientific outputs unchanged, golden-tested; PR #92): still 80 files,
     ``69f92468…``. Then one SSH connection per machine-API attempt lookup (``backend/monitoring.py`` optional connected
-    runner; reads, SLURM queries and their order unchanged): still 80 files, ``5962cdd2…``. Attempts staged with an
-    earlier
+    runner; reads, SLURM queries and their order unchanged): still 80 files, ``5962cdd2…``. Then termination and
+    convergence as reported by VASP in OUTCAR (diagnostics only, not validation) in place of the discarded full Outcar
+    parse (``backend/remote_result_parser.py``; results summary and acceptance unchanged): still 80 files,
+    ``6cc05587…``. Attempts staged with an earlier
     package are refused with ``runtime_package_changed`` and need a new attempt ID.
     """
 
@@ -1034,7 +1036,7 @@ def test_the_runtime_package_is_the_reviewed_one():
     manifest = build_runtime_package_manifest()
     assert len(manifest) == 80
     assert runtime_package_manifest_digest(manifest) == (
-        "5962cdd24321e3d48ea0bb5c87a6ed186e5befeba9b472ab3fa4987b9f309228")
+        "6cc0558796ef838fc97f1cec35c7a6489a53c66f9f5a6ff4f16976a4c39eab0d")
 
 
 def test_scancel_command_takes_only_a_numeric_job_id():
