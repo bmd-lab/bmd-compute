@@ -585,7 +585,7 @@ def test_verify_refuses_modified_inputs(prepared, name):
 def test_verify_refuses_edited_plan_or_manifest(prepared):
     plan_path = prepared / PLAN_FILE
     original = plan_path.read_text()
-    plan_path.write_text(original.replace('"num_generations": 50', '"num_generations": 49', 1))
+    plan_path.write_text(original.replace('"num_generations": 100', '"num_generations": 99', 1))
     _refused(prepared, PLAN_DIGEST_MISMATCH_CODE)
     plan_path.write_text(original)
 

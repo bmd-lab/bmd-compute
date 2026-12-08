@@ -61,7 +61,7 @@ COMBINATION_LEGACY_RECORD_ONLY = "legacy_record_only"
 # this producer read; see docs/calculation_architecture.md.
 STRUCTURE_SEARCH_DEFAULTS_POLICY = {
     "policy_id": "bmd_compute.structure_search_defaults",
-    "policy_version": 1,
+    "policy_version": 2,
     "status": "provisional",
 }
 STRUCTURE_SEARCH_ADMISSION_SCOPE = {

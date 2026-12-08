@@ -342,7 +342,9 @@ class StructureSearchSpec:
 # with every spec built from them, and are not yet approved scientific policy.
 
 SEARCH_DEFAULTS_POLICY_ID = "bmd_compute.structure_search_defaults"
-SEARCH_DEFAULTS_POLICY_VERSION = 1
+# Version 2 (8 Dec 2026): numGenerations defaults to USPEX's documented 100
+# (version 1 proposed 50). No other default changed.
+SEARCH_DEFAULTS_POLICY_VERSION = 2
 SEARCH_DEFAULTS_STATUS = "provisional"
 
 # Ambient pressure only (the v1 scope; admission refuses anything else).
@@ -350,10 +352,11 @@ DEFAULT_EXTERNAL_PRESSURE_GPA = 0.0
 # Cells of 1 .. floor(DEFAULT_MAX_CELL_ATOMS / atoms per formula unit) formula
 # units (at least one formula unit).
 DEFAULT_MAX_CELL_ATOMS = 20
-# The manual's default is 100 generations (section 4.2); 50 bounds the cost of
-# a first search. stopCrit defaults to the maximum atoms per cell, the
-# manual's fixed-composition rule ("the total number of atoms").
-DEFAULT_NUM_GENERATIONS = 50
+# The manual's default, 100 generations (section 4.2): BMD Compute keeps the
+# documented USPEX default unless the researcher sets another value (the
+# Advanced "Generations" override). stopCrit defaults to the maximum atoms per
+# cell, the manual's fixed-composition rule ("the total number of atoms").
+DEFAULT_NUM_GENERATIONS = 100
 # One KresolStart value per step of the five-step screening ladder
 # (incar_policy.NUM_STEPS; units 2 pi / A). Steps 4 and 5 meet BMD's k-point
 # density bound (incar_policy.BMD_STANDARD_MAX_KRESOL = 0.04); steps 1-3 are

@@ -192,3 +192,36 @@ def test_day_prefixed_walltime_is_not_a_search_walltime():
     # BMD's walltime parser accepts only H:MM:SS, so D-HH:MM:SS is refused, not converted.
     with pytest.raises(CalculationValidationError):
         _spec(walltime="2-00:00:00")
+
+
+# --- numGenerations: USPEX's documented default unless the researcher sets one (defaults policy v2) -----------
+
+
+def test_unspecified_generations_take_the_uspex_default_and_explicit_ones_are_kept():
+    assert spec_module.DEFAULT_NUM_GENERATIONS == 100
+    record = spec_module.search_defaults_record()
+    assert (record["num_generations"], record["policy_version"]) == (100, 2)
+    proposed = spec_module.default_search_spec({"Si": 1}, min_atoms=8, max_atoms=8)
+    blank = spec_module.default_search_spec({"Si": 1}, min_atoms=8, max_atoms=8, num_generations=" ")
+    explicit = spec_module.default_search_spec({"Si": 1}, min_atoms=8, max_atoms=8, num_generations=30)
+    as_text = spec_module.default_search_spec({"Si": 1}, min_atoms=8, max_atoms=8, num_generations="30")
+    assert (proposed.num_generations, blank.num_generations) == (100, 100)
+    assert (explicit.num_generations, as_text.num_generations) == (30, 30)
+    # Population sizes and stopCrit are unchanged: 2 x 8 rounded to 10, and the atoms per cell.
+    for spec in (proposed, explicit):
+        assert (spec.resolved_population_size, spec.resolved_initial_population_size, spec.stop_criterion) == (20, 20, 8)
+
+
+@pytest.mark.parametrize(("generations", "expected"), [(None, 100), (30, 30)])
+def test_the_planned_input_txt_writes_the_generations(generations, expected):
+    from backend.structure_search.planning import StructureSearchPlanRequest, plan_structure_search
+    from backend.structure_search.search_plan import render_prepared_files
+
+    result = plan_structure_search(StructureSearchPlanRequest(formula="Si", min_atoms=8, max_atoms=8,
+                                                              num_generations=generations))
+    assert result.response()["search"]["num_generations"] == expected
+    assert result.preview()["defaults"]["num_generations"] == 100
+    text = render_prepared_files(result.plan, bridge_path="/bmd/placeholder/bmd_bridge.sh", generator={})["INPUT.txt"]
+    lines = text.decode().splitlines()
+    assert f"{expected} : numGenerations" in lines and lines.count(f"{expected} : numGenerations") == 1
+    assert {"20 : populationSize", "20 : initialPopSize", "8 : stopCrit"} <= set(lines)

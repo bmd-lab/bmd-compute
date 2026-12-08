@@ -116,7 +116,10 @@ ACCEPTANCE_WALLTIME_RANGE_S = (10 * 60, 15 * 60)
 # the planner's Advanced settings. Its plan digest is pinned: the kit refuses any other plan for this profile.
 EXECUTION_SEARCH = {"min_atoms": 2, "max_atoms": 2, "num_generations": 2, "walltime": "04:00:00"}
 EXECUTION_WALLTIME = "04:00:00"
-EXECUTION_PLAN_DIGEST = "sha256:1989c888f58012590920ebbf4b5ca31c2d5aa0dd53449cc6bcbe3951b9b4898e"
+# Search-defaults policy v2 (numGenerations default 100, 8 Dec 2026) changed the plan record's defaults section
+# and so the digests; this search sets its generations explicitly, so its INPUT.txt, INCARs and resource
+# request are byte-identical to the accepted plans (1989c888... exclusive, 0b3b09de... shared).
+EXECUTION_PLAN_DIGEST = "sha256:833779a03233b0f84c87ce989f23cee363d5443c63f91bed2b512dc949c27518"
 EXECUTION_DIRECTIVES = (
     "#SBATCH -p leeburton-pool", "#SBATCH --account=power-leeburton-users_v2", "#SBATCH --qos=owner100d",
     "#SBATCH --time=04:00:00", "#SBATCH --nodes=1", "#SBATCH --ntasks=192", "#SBATCH --exclusive",
@@ -146,7 +149,7 @@ EXECUTION_PROFILES = {
     "execution_shared": {
         "flag": "--execution-shared",
         "note": "scientific execution acceptance: the same Si search on 48 cores of a shared node (3 x 16 ranks)",
-        "plan_digest": "sha256:0b3b09de2b115cc8a72ea43b2e22ac5db2545e0d5012ff7057a0b6cbc8469e79",
+        "plan_digest": "sha256:e80a947ca3311a5aeaf7ffeba0b8c5d9d915677cbbed3b5ce49b456e16fd5e47",
         "resources_sha256": "sha256:d4eaedfd95cdb2c797dbf637c7abb1264c82a0185ad6652051a413c3b6bea56f",
         "directives": (
             "#SBATCH -p leeburton-pool", "#SBATCH --account=power-leeburton-users_v2", "#SBATCH --qos=owner100d",
