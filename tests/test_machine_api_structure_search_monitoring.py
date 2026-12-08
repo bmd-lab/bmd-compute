@@ -1027,7 +1027,8 @@ def test_the_runtime_package_is_the_reviewed_one():
     runner; reads, SLURM queries and their order unchanged): still 80 files, ``5962cdd2…``. Then termination and
     convergence as reported by VASP in OUTCAR (diagnostics only, not validation) in place of the discarded full Outcar
     parse (``backend/remote_result_parser.py``; results summary and acceptance unchanged): still 80 files,
-    ``6cc05587…``. Attempts staged with an earlier
+    ``6cc05587…``. Then USPEX's documented default of 100 generations for a search that does not set them (search-defaults
+    policy v2; ``backend/structure_search/spec.py`` and the policy version the capability record restates in ``backend/calculations/capabilities.py``): still 80 files, ``27f7a7b5…``. Attempts staged with an earlier
     package are refused with ``runtime_package_changed`` and need a new attempt ID.
     """
 
@@ -1036,7 +1037,7 @@ def test_the_runtime_package_is_the_reviewed_one():
     manifest = build_runtime_package_manifest()
     assert len(manifest) == 80
     assert runtime_package_manifest_digest(manifest) == (
-        "6cc0558796ef838fc97f1cec35c7a6489a53c66f9f5a6ff4f16976a4c39eab0d")
+        "27f7a7b5fde8d803f6e0a6243b903c9fb27069262a550dc954cef3e19bb0880a")
 
 
 def test_scancel_command_takes_only_a_numeric_job_id():

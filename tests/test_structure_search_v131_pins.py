@@ -3,7 +3,12 @@
 The values were computed with the released v1.3.1 code (commit 91cc857), the repository's ENMAX metadata and the
 default configuration, with the placeholder bridge path below and no generator provenance. A request that does not
 use ``random_seed`` or ``excluded_nodes`` must keep exactly these plan digests, resource acknowledgements and
-``INPUT.txt`` files. (The two execution-acceptance digests are also pinned in tests/test_uspex_execution_kit.py.)
+``INPUT.txt`` files.
+
+Search-defaults policy v2 (8 Dec 2026: numGenerations default 50 -> 100, USPEX's documented default) changed every
+plan digest, because each plan records the defaults policy. The resource acknowledgements are unchanged, and so are
+the ``INPUT.txt`` files of requests that set their generations (SiO2, shared Si8, the explicit Si8 spec); only the
+two requests that take the default generations (Si, Mg2SiO4) now write ``100 : numGenerations``. (The two execution-acceptance digests are also pinned in tests/test_uspex_execution_kit.py.)
 """
 
 from __future__ import annotations
@@ -27,21 +32,21 @@ SI_LADDER_SHA256 = {
 
 PINS = [
     ("exclusive", "Si", {},
-     "sha256:014ef52c3c737e146eb096779de04817357df36decd4a3e70e394e4f74f0ebbc",
+     "sha256:e7959064811218999aed3a1d89b7dd14ecefd23e32e9a356069120e9e7029765",
      "sha256:3a4d25afc55bc485543b3561567795e13add6a5e81f9319ff08d239a28b6ecaf",
-     "eb209b8172ad851d24458ef456b7a9ec68da17cb6f0febe7453411151bacfdc9"),
+     "ff5bdcce2993fcdd3e8dc5b0fff9d86b2499be1dd7a842b1c65fa4138d8e3c8d"),
     ("exclusive", "SiO2", {"max_atoms": 12, "num_generations": 30},
-     "sha256:728e2708fbef44b37f914fb44c16f708f98aa589d2097b5b513cde9d1565256f",
+     "sha256:b1f8ca018324fd3b18eaafa7582455fe0529bd14aeec74cdea9a011de9a3f1d2",
      "sha256:3a4d25afc55bc485543b3561567795e13add6a5e81f9319ff08d239a28b6ecaf",
      "b03e356affc3d2fa76be9449684daa95684af4f00dcc9c7174863caec9839587"),
     ("shared", "Si", {"min_atoms": 8, "max_atoms": 8, "num_generations": 30, "walltime": "168:00:00"},
-     "sha256:039fcdc7d44be420c4bc7bb3c415a4e4d643db70b006b96ae6a95ff1a907f094",
+     "sha256:434c49ee67c6f807a37458ad6f27e22f8a8d5fa9cc8caf5411a77594f3c4c9b6",
      "sha256:b2f9585aab7a4588b207f4c0c92e310dea890c55f2c9b993375b09cdc0cf2f28",
      "a763d28ca1da1c0ce47bd00c4070acc5f4367b4d006c7881c9af4ea2e3576b7c"),
     ("shared", "Mg2SiO4", {},
-     "sha256:d39132264c32eefeb7d7ee02914cdf9b812d1918726c8f8a4f2d487e5add41c4",
+     "sha256:f9f858301a7cdbe514df22b390bb44009c0e4c26223d56ad9db6238ef559d288",
      "sha256:b2f9585aab7a4588b207f4c0c92e310dea890c55f2c9b993375b09cdc0cf2f28",
-     "ba2b1d03e5ff049eded83109c34b32aa80fd0195f12e733344609d884104db60"),
+     "c94bcdfc8aecf4fb25a38540f63a8d1cb5dc07cc47f5f00f56db6cc8579ec5d1"),
 ]
 
 
@@ -100,7 +105,7 @@ def test_v131_plans_are_unchanged_when_the_new_fields_are_omitted_or_blank():
             expected.append([digest, acknowledgement, input_sha256])
     for extra in ({}, {"excluded_nodes": None}, {"excluded_nodes": ""}):
         plans.append({"kind": "spec", "profile": "exclusive", "spec": SI8_SPEC, "extra": extra})
-        expected.append(["sha256:02700235296a368b3c5dac6f9bcf53883cd70b34a1081234fdc62b98bbb87dda",
+        expected.append(["sha256:458714ede04602a8eb47de34d89897ecf96de117b7888d10bd54d972cce7eb4a",
                          "sha256:c40c7fc1c020845b26997a7a85a2a5fa1d012e48b0ca394ea2d47ef34cc63086",
                          "7282f24b597f69af2df2525c9e8e85f00a8237cbec222f4bd6c780d3c9cc264a"])
     found = _clean_process(plans)

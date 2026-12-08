@@ -9,7 +9,7 @@ its estimates are in [`DESIGN.md`](DESIGN.md). The operational pathway
 | --- | --- |
 | Search | Si; `min_atoms` 2, `max_atoms` 2, `num_generations` 2 (the planner's Advanced settings); population 10 and `stopCrit` 2 by policy |
 | Profiles | `--execution-shared` (**approved, 12 Nov 2026**): 3 parallel relaxations × 16 ranks = 48 CPUs on a shared node, `--mem=32G`, no `--exclusive`; `--execution`: 4 × 48 = 192 CPUs on one exclusive node (job 23590056's profile) |
-| Plan digest (pinned in the kit) | shared: `sha256:0b3b09de2b115cc8a72ea43b2e22ac5db2545e0d5012ff7057a0b6cbc8469e79`; exclusive: `sha256:1989c888f58012590920ebbf4b5ca31c2d5aa0dd53449cc6bcbe3951b9b4898e` |
+| Plan digest (pinned in the kit) | shared: `sha256:e80a947ca3311a5aeaf7ffeba0b8c5d9d915677cbbed3b5ce49b456e16fd5e47`; exclusive: `sha256:833779a03233b0f84c87ce989f23cee363d5443c63f91bed2b512dc949c27518` (search-defaults policy v2, 8 Dec 2026; the accepted runs used `0b3b09de…` and `1989c888…`, whose INPUT.txt, INCARs and resource request are byte-identical) |
 | Resources (shared) | `-p leeburton-pool --account=power-leeburton-users_v2 --qos=owner100d --time=04:00:00 --nodes=1 --ntasks=48 --mem=32G --exclude=compute-0-[332-333]`; request hash `sha256:d4eaedfd…` |
 | Launch (shared) | `srun_steps`: 3 parallel relaxations × 16 ranks, per-step memory = 90 % of 32 GB / 3 = 9830M; no rank reserved for the USPEX master and launcher (batch step); no core numbers set. Concurrent placement and memory on a shared POWER node are still to be validated by this run (`parallel`, `pinning`, `memory`, step `MaxRSS`) |
 | Science | the five-step ladder, KresolStart, Si POTCAR and validity rules, unchanged |
@@ -264,11 +264,11 @@ env -u BMD_API_STATE_DIR -u BMD_API_TOKENS_FILE "$BMD_PY" $K setup "$VROOT" --ex
 # E2. Read-only POWER preflight.                      Expect: PREFLIGHT PASSED
 "$BMD_PY" $K preflight "$VROOT"
 
-# E3. Plan, prepare, stage, read back, re-verify.     Expect: plan_digest sha256:1989c888…, stage HTTP 200,
+# E3. Plan, prepare, stage, read back, re-verify.     Expect: plan_digest sha256:833779a0… (exclusive) or e80a947c… (shared), stage HTTP 200,
 #     fresh re-verification on POWER: passed. Refuses any plan but the pinned digest.
 "$BMD_PY" $K run "$VROOT" 2>&1 | tee "$VROOT/run.log"
 python3 -c "import json,glob,sys; s=json.load(open(sorted(glob.glob(sys.argv[1]+'/evidence/*-summary.json'))[-1])); print(s['plan_digest'], s['runtime_package_manifest_sha256'])" "$VROOT"
-#     Expect: sha256:1989c888f58012590920ebbf4b5ca31c2d5aa0dd53449cc6bcbe3951b9b4898e  <the reviewed runtime digest>
+#     Expect: the profile's pinned plan digest  <the reviewed runtime digest>
 
 # E4. Acknowledge the resource request and promote.   Expect the #SBATCH lines of the table above
 #     (--time=04:00:00 --nodes=1 --ntasks=48 --mem=32G --exclude=compute-0-[332-333], no --exclusive) and
