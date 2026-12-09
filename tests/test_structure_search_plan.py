@@ -308,7 +308,7 @@ def test_numerical_policy_changes_change_the_digest(monkeypatch, tmp_path):
 
 def test_out_of_scope_requests_are_refused_by_admission():
     with pytest.raises(CalculationValidationError):
-        build_search_plan_from_formula("Fe2O3")  # spin-polarisation screen
+        build_search_plan_from_formula("LiNaKRbCs")  # more elements than supported
     with pytest.raises(CalculationValidationError):
         build_search_plan(StructureSearchSpec(
             elements=("Si",), counts=(1,), min_atoms=1, max_atoms=8, num_generations=10,

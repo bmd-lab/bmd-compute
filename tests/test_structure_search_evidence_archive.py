@@ -227,7 +227,7 @@ def test_every_step_is_archived_with_its_original_verdict_and_structures(rig):
         assert hashlib.sha256(final.read_bytes()).hexdigest() == chain[-1]["output_structure"]["sha256"]
         assert final.read_bytes() == (rig.search / name / "CONTCAR").read_bytes()
     archived = {p.name for p in (rig.search / "bmd_evidence").rglob("*") if p.is_file()}
-    assert archived <= {"record.json", "POSCAR", "CONTCAR", "index.jsonl"}
+    assert archived <= {"record.json", "POSCAR", "CONTCAR", "INCAR", "index.jsonl"}
 
 
 def test_candidates_survive_calcfolds_removed_as_early_as_uspex_could(rig):
@@ -262,7 +262,7 @@ def test_a_rejected_candidate_keeps_its_reasons_evidence_and_withheld_structure(
     assert withheld["sha256"] == rejected["output_structure"]["sha256"]
     assert rejected["final_relaxed_structure"] is False
     folder = rig.search / "bmd_evidence" / "steps" / rejected["id"]
-    assert sorted(p.name for p in folder.iterdir()) == ["CONTCAR", "POSCAR", "record.json"]  # no OUTCAR/vasprun
+    assert sorted(p.name for p in folder.iterdir()) == ["CONTCAR", "INCAR", "POSCAR", "record.json"]  # no OUTCAR/vasprun
 
 
 def test_a_failed_archive_is_reported_and_never_changes_what_uspex_is_told(rig):

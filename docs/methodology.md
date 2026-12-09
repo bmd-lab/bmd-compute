@@ -443,16 +443,22 @@ the plan records. The values here are implemented in
 golden files in `tests/fixtures/structure_search/`.
 
 Scope (`backend/structure_search/admission.py`, policy
-`bmd_compute.structure_search_admission` v3): fixed-composition,
-ambient-pressure (`ExternalPressure = 0`), non-magnetic PBE searches.
-Compositions are refused by BMD's own composition screens of section 2: the
-spin-polarisation screen and the DFT+U rule. A composition in the
-heavy-element SOC screen is searched with section 2's SOC rule unchanged
-(INCAR policy v2): no SOC on the relaxation steps 1-4, BMD's SOC Static
-Energy settings on the ranking single point (step 5), run with `vasp_ncl`
-and BMD's zero start moments (`MAGMOM`, appended per candidate by the launch
-bridge). Version 2 refused these compositions.
-DFT-D3 depends on bonded connectivity and cannot be screened before a search.
+`bmd_compute.structure_search_admission` v4): fixed-composition,
+ambient-pressure (`ExternalPressure = 0`) PBE searches. No composition is
+refused for BMD's automatic treatments. The treatments section 2 decides from
+the composition alone (spin polarisation, DFT+U, SOC) are taken from BMD's
+resolver and generators and applied as BMD applies them (INCAR policy v3):
+the relaxation steps 1-4 carry what they set in Geometry Optimisation
+(for example `ISPIN = 2`, the `LDAU*` tags, `LMAXMIX`), the ranking single
+point (step 5) what they set in the Static Energy (for SOC: `LSORBIT`,
+`LNONCOLLINEAR`, `ISYM = 0`, `SAXIS`, `GGA_COMPAT`, run with `vasp_ncl`).
+BMD's start moments, one per element, are written as `MAGMOM` for each
+candidate's atoms by the launch bridge.
+DFT-D3 depends on bonded connectivity and is not part of a search's fitness. Final energies of
+search finalists are not search-specific: each finalist is planned as an ordinary BMD Compute
+Relaxed Energy calculation of its structure (`backend/structure_search/finalists.py`,
+`main.plan_calculation_request`), so it receives every treatment, DFT-D3 included, exactly as
+a known structure submitted directly does.
 
 Role of the ladder: **search-grade screening and ranking only.** It is not
 the BMD Standard Geometry Relaxation of section 3 and its energies are never

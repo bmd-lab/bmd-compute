@@ -9,11 +9,12 @@ its estimates are in [`DESIGN.md`](DESIGN.md). The operational pathway
 | --- | --- |
 | Search | Si; `min_atoms` 2, `max_atoms` 2, `num_generations` 2 (the planner's Advanced settings); population 10 and `stopCrit` 2 by policy |
 | Profiles | `--execution-shared` (**approved, 12 Nov 2026**): 3 parallel relaxations × 16 ranks = 48 CPUs on a shared node, `--mem=32G`, no `--exclusive`; `--execution`: 4 × 48 = 192 CPUs on one exclusive node (job 23590056's profile) |
-| Plan digest (pinned in the kit) | shared: `sha256:386f5a43950ebb69aaf4dac8970a4adef16552f2d6d636f419d42987ec2a5847`; exclusive: `sha256:625bd0bdd288fa860785a5b8936cc9ec5963c06acac20156addaa2ad404dd05c` (search-defaults policy v2, 8 Dec 2026, then structure-search admission v3 and INCAR policy v2; the accepted runs used `0b3b09de…` and `1989c888…`, whose INPUT.txt, INCARs and resource request are byte-identical) |
+| Plan digest (pinned in the kit) | shared: `sha256:6d977d284ff85e2bbdf93d7a4bf5ded2f2ba1d5fdbdbfefa04586b53144be7b6`; exclusive: `sha256:079a4a8b0d965fcef249113983d56256bf7c32f26c5befc4dbe450f53ca11c1e` (search-defaults policy v2, 8 Dec 2026, then structure-search admission v4 and INCAR policy v3; the accepted runs used `0b3b09de…` and `1989c888…`, whose INPUT.txt, INCARs and resource request are byte-identical) |
 | Resources (shared) | `-p leeburton-pool --account=power-leeburton-users_v2 --qos=owner100d --time=04:00:00 --nodes=1 --ntasks=48 --mem=32G --exclude=compute-0-[332-333]`; request hash `sha256:d4eaedfd…` |
 | Launch (shared) | `srun_steps`: 3 parallel relaxations × 16 ranks, per-step memory = 90 % of 32 GB / 3 = 9830M; no rank reserved for the USPEX master and launcher (batch step); no core numbers set. Concurrent placement and memory on a shared POWER node are still to be validated by this run (`parallel`, `pinning`, `memory`, step `MaxRSS`) |
 | Science | the five-step ladder, KresolStart, Si POTCAR and validity rules, unchanged |
 | Walltime | 4 h is the maximum allocation, not a prediction (estimate 0.5–2 h) |
+| Au (SOC) profile | `--execution-au-shared` (**not yet run**): the same 2-atom, two-generation search and shared allocation for Au. BMD applies SOC to Au's static energy, so steps 1–4 run `vasp_std` without SOC and step 5 runs `vasp_ncl` with BMD's SOC static settings and `MAGMOM` = 3 × NIONS zeros written for each candidate by the launcher. Plan digest `sha256:0d4bdf913f8926a9ceff8a0bcbf9ff68596f0c28db295166b645717602108d59`, request hash `sha256:d4eaedfd…` (the shared Si profile's). Checks as for Si plus `treatments` (below); the diamond finding does not apply |
 
 ## Files
 
@@ -41,7 +42,7 @@ the surviving CalcFolds' `bmd_step_validity.jsonl` and `bmd_launch.jsonl`, the
 step-5 `CONTCAR` of surviving CalcFolds (a relaxed cell, 1 MiB cap), and the archived
 `validity.json` of rejected steps; the launcher's evidence archive
 (`search/bmd_evidence/`: `index.jsonl` and each record's `record.json`,
-`POSCAR` and `CONTCAR`, 1 MiB cap each; the names of unfinished writes); the remote attempt state; `sacct` for the
+`POSCAR`, `INCAR` (as VASP ran it, with any per-candidate `MAGMOM`) and `CONTCAR`, 1 MiB cap each; the names of unfinished writes); the remote attempt state; `sacct` for the
 job and every job step (UTC); the clocks. For every VASP step log only a
 summary: size, SHA-256, final F and E0 and ionic-step count (VASP's own
 `F=`/`E0=` lines), Intel MPI pinning rows, error lines, and CPU-placement
@@ -78,6 +79,7 @@ Each check is `verified`, `failed` or `missing` (evidence absent):
 | `retention` | every listed candidate's five steps are verified in the archive and its final relaxed structure kept, including candidates whose CalcFolds USPEX removed; each bound to its generation through USPEX's listing |
 | `generations` | generations 1 and 2 listed, one results folder, master exited 0, not stopped |
 | `search_status` | this attempt, job and plan; finished |
+| `treatments` | (roots set up since the INCAR archive) every archived step ran the executable the frozen plan prescribes (`vasp_ncl` for a non-collinear step of BMD's treatments, otherwise `vasp_std`) and exactly the plan's `INCAR_N`, plus, where the plan's treatments give start moments, the `MAGMOM` line the analyser computes independently from the step's input POSCAR; records without an archived INCAR are `missing` |
 | `isolation` | the job process imported no jobflow and no other recorded workflow package; a recorded `atomate2` import is attributed to the documented POTCAR-table import (`backend/structure_search/potcar.py`), not proven: the record is one boolean per package. Any other recorded package fails; a record without `jobflow` is `missing` |
 | `identities` | `job_started`, job script, acknowledgement and INCAR ladder are the frozen ones |
 
