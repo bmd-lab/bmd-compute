@@ -365,8 +365,8 @@ DEFAULT_KRESOL_START = (0.12, 0.10, 0.08, 0.04, 0.04)
 # Explicit walltime of the search allocation (7 days). There is no automatic
 # estimate for a search.
 DEFAULT_SEARCH_WALLTIME = "168:00:00"
-# Finalists later given BMD's adaptive geometry relaxation and a plain-PBE
-# static (lab decision, 6 Nov 2026). Selection and refinement are not
+# Finalists later given the ordinary BMD Compute Relaxed Energy calculation
+# (lab decisions, 6 Nov and 9 Dec 2026). Selection and refinement are not
 # implemented yet; the number is recorded so the preview and the later
 # implementation share it.
 PLANNED_FINALIST_COUNT = 5

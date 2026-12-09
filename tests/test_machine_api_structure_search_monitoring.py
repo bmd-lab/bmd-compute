@@ -1035,14 +1035,14 @@ def test_the_runtime_package_is_the_reviewed_one():
     ``backend/calculations/method_considerations.py``, ``default_treatments.py`` and the
     ``backend/structure_search/admission.py`` docstring, and the composition-only resolver for searches): still 80 files, ``fec0b83d…``. Then automatic spin-orbit coupling stages
     starting from the pymatgen/Materials Project default moments (``backend/workflows.py`` docstring,
-    ``default_treatments.py`` and ``method_considerations.py``): still 80 files, ``da9c1a60…``. Then compositions in BMD's SOC screen searched with BMD's SOC treatment (structure-search admission v3, INCAR policy v2; ``incar_policy``, ``admission``, ``search_plan``, ``job`` and the launch bridge's ``vasp_ncl`` step with zero ``MAGMOM``; Si inputs unchanged): still 80 files, ``ccf35a4e…``. Attempts staged with an earlier
+    ``default_treatments.py`` and ``method_considerations.py``): still 80 files, ``da9c1a60…``. Then compositions in BMD's SOC screen searched with BMD's SOC treatment (structure-search admission v3, INCAR policy v2; ``incar_policy``, ``admission``, ``search_plan``, ``job`` and the launch bridge's ``vasp_ncl`` step with zero ``MAGMOM``; Si inputs unchanged): still 80 files, ``ccf35a4e…``. Then compositions in BMD's SOC screen searched with BMD's SOC treatment (structure-search admission v3, INCAR policy v2; ``incar_policy``, ``admission``, ``search_plan``, ``job`` and the launch bridge's ``vasp_ncl`` step with zero ``MAGMOM``; Si inputs unchanged): still 80 files, ``ccf35a4e…``. Then BMD's spin-polarisation and DFT+U treatments carried by searches as well (INCAR policy v3, admission v4), the INCAR each step ran archived with its evidence, and finalists planned as ordinary Relaxed Energy calculations (new ``backend/structure_search/finalists.py``): 81 files, ``fdc928c9…``. Attempts staged with an earlier
     package are refused with ``runtime_package_changed`` and need a new attempt ID.
     """
 
     from backend.runtime_package import build_runtime_package_manifest, runtime_package_manifest_digest
 
     manifest = build_runtime_package_manifest()
-    assert len(manifest) == 80
+    assert len(manifest) == 81
     assert runtime_package_manifest_digest(manifest) == (
         "da9c1a60857d773850b192efd1d39e7a0c4fd92dd40a23fda15f29e272b88358")
 

@@ -9,6 +9,8 @@ CalcFolds, under ``<search>/bmd_evidence/``::
         steps/<request id>/   one committed record per step (never rewritten)
             record.json       the step's identity, launch, verdict and file hashes
             POSCAR            the input structure, as it was when the step started
+            INCAR             the INCAR VASP ran, as it was when the step started (with
+                              any per-candidate MAGMOM the launcher appended)
             CONTCAR           the output structure, as VASP left it (if any)
         index.jsonl           one line per committed record: id and record SHA-256
         conflicts/<id>-<sha16>/  a different record for an id already committed
@@ -42,7 +44,7 @@ directory, so the launcher does not know an individual's generation. Records
 carry ``generation: null`` and say so; the independent analyser binds a
 record to a generation through USPEX's own listing, never by guessing here.
 
-Small and text-only: record.json, POSCAR and CONTCAR, each structure at most
+Small and text-only: record.json, POSCAR, INCAR and CONTCAR, each at most
 :data:`MAX_STRUCTURE_BYTES` (a larger one is hashed, not copied). Never
 POTCAR, WAVECAR, CHGCAR, OUTCAR or vasprun.xml.
 
@@ -70,7 +72,11 @@ INDEX_FILE = "index.jsonl"
 RECORD_FILE = "record.json"
 INPUT_STRUCTURE = "POSCAR"
 OUTPUT_STRUCTURE = "CONTCAR"
-ARCHIVED_FILES = (RECORD_FILE, INPUT_STRUCTURE, OUTPUT_STRUCTURE)
+INPUT_INCAR = "INCAR"
+ARCHIVED_FILES = (RECORD_FILE, INPUT_STRUCTURE, OUTPUT_STRUCTURE, INPUT_INCAR)
+# Archived file -> the record key holding its facts. ``input_incar`` was added within schema version 1:
+# records written before it have no INCAR, and readers must accept both.
+FILE_KEYS = {INPUT_STRUCTURE: "input_structure", OUTPUT_STRUCTURE: "output_structure", INPUT_INCAR: "input_incar"}
 SCHEMA = "bmd_compute.structure_search_step_evidence"
 SCHEMA_VERSION = 1
 MAX_STRUCTURE_BYTES = 1024 * 1024
@@ -141,13 +147,15 @@ def build_record(*, request_id: str, step: int, calcfold: Path, created: int | N
                  validity_record_line: str | None, step_log: Mapping[str, Any] | None,
                  input_structure: Mapping[str, Any], output_structure: Mapping[str, Any],
                  popen: float | None = None, popen_monotonic: float | None = None,
-                 returned: Mapping[str, Any] | None = None) -> dict[str, Any]:
+                 returned: Mapping[str, Any] | None = None, input_incar: Mapping[str, Any] | None = None,
+                 incar_appended: str | None = None) -> dict[str, Any]:
     """The record of one step. Pure: everything it holds is passed in.
 
     ``launch.popen`` and ``launch.popen_monotonic`` are the wall-clock and monotonic times just before the
     step's process was started, and ``launch.returned`` the launcher's ``srun_returned`` observation (None if
-    the process never exited). These keys are additive within schema version 1: records written before them
-    have none of them, and readers must accept both.
+    the process never exited). ``input_incar`` (the INCAR's facts) and ``launch.incar_appended`` (the
+    per-candidate MAGMOM line the launcher appended, if any) were added the same way. These keys are additive
+    within schema version 1: records written before them have none of them, and readers must accept both.
     """
 
     classification = None if validity is None else validity.get("classification")
@@ -168,13 +176,15 @@ def build_record(*, request_id: str, step: int, calcfold: Path, created: int | N
                    "returncode": returncode, "status": status, "reason": reason,
                    "popen": None if popen is None else round(popen, 6),
                    "popen_monotonic": None if popen_monotonic is None else round(popen_monotonic, 6),
-                   "returned": None if returned is None else dict(returned)},
+                   "returned": None if returned is None else dict(returned),
+                   **({"incar_appended": incar_appended} if incar_appended else {})},
         "step_log": dict(step_log) if step_log is not None else None,
         "validity": None if validity is None else json.loads(json.dumps(validity, default=str)),
         "validity_record_line_sha256": (None if validity_record_line is None
                                         else sha256_bytes((validity_record_line + "\n").encode("utf-8"))),
         "input_structure": dict(input_structure),
         "output_structure": dict(output_structure),
+        **({"input_incar": dict(input_incar)} if input_incar is not None else {}),
         "final_relaxed_structure": bool(step == 5 and classification == "valid"
                                         and output_structure.get("archived")),
     }
@@ -240,11 +250,11 @@ def commit(root: Path, record: Mapping[str, Any], files: Mapping[str, bytes]) ->
     request_id = str(record["id"])
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", request_id):
         raise EvidenceError(f"invalid request id {request_id!r}")
-    unknown = set(files) - {INPUT_STRUCTURE, OUTPUT_STRUCTURE}
+    unknown = set(files) - set(FILE_KEYS)
     if unknown:
         raise EvidenceError(f"files outside the archive's allowlist: {sorted(unknown)}")
     for name, data in files.items():
-        expected = (record.get("input_structure") if name == INPUT_STRUCTURE else record.get("output_structure")) or {}
+        expected = record.get(FILE_KEYS[name]) or {}
         if expected.get("sha256") != sha256_bytes(data) or not expected.get("archived"):
             raise EvidenceError(f"{name} does not match its hash in the record")
     data = record_bytes(record)
@@ -320,7 +330,7 @@ def verify_record_directory(path: Path) -> dict[str, Any]:
         record = json.loads(data)
     except (OSError, ValueError) as exc:
         return {"ok": False, "problems": [f"record.json unreadable: {type(exc).__name__}"], "record_sha256": None}
-    for name, key in ((INPUT_STRUCTURE, "input_structure"), (OUTPUT_STRUCTURE, "output_structure")):
+    for name, key in FILE_KEYS.items():
         facts = record.get(key) or {}
         present = (Path(path) / name).is_file()
         if facts.get("archived") and not present:
@@ -371,7 +381,8 @@ def recover(root: Path) -> dict[str, Any]:
 
 
 __all__ = [
-    "ARCHIVE_DIR", "ARCHIVED_FILES", "CONFLICTS_DIR", "EvidenceError", "GENERATION_NOTE", "INDEX_FILE",
+    "ARCHIVE_DIR", "ARCHIVED_FILES", "CONFLICTS_DIR", "EvidenceError", "FILE_KEYS", "GENERATION_NOTE", "INDEX_FILE",
+    "INPUT_INCAR",
     "INPUT_STRUCTURE", "INTERRUPTED_DIR", "MAX_STRUCTURE_BYTES", "OUTPUT_STRUCTURE", "RECORD_FILE", "SCHEMA",
     "SCHEMA_VERSION", "STAGING_DIR", "STEPS_DIR", "archive_root", "build_record", "calcfold_name_fields",
     "commit", "read_index", "read_structure", "record_bytes", "recover", "sha256_bytes", "sha256_file",

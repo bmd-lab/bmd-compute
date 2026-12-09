@@ -4,12 +4,14 @@ Run on the BMD Compute VM, from a separate checkout of the reviewed commit
 (never the live deployment directory), with the interpreter of the service
 environment. Each step is a subcommand taking the same new ROOT:
 
-    setup ROOT [--acceptance-walltime 00:15:00 | --execution | --execution-shared]
+    setup ROOT [--acceptance-walltime 00:15:00 | --execution | --execution-shared | --execution-au-shared]
                      create a new, private validation root (it must not exist); --acceptance-walltime: the
                      operational acceptance (10-15 minutes); --execution: the scientific execution acceptance
                      (Si, 2 atoms, 2 generations, 04:00:00, pinned plan digest) on one exclusive 192-core node
                      (4 x 48 ranks); --execution-shared: the same search on 48 cores of a shared node
-                     (3 x 16 ranks, --mem=32G), all via the planner
+                     (3 x 16 ranks, --mem=32G); --execution-au-shared: the same 2-atom, two-generation
+                     search for Au (BMD's SOC treatment: non-collinear ranking step) on that shared allocation;
+                     all via the planner
     preflight ROOT   read-only POWER checks (power_preflight.sh over SSH)
     run ROOT         plan -> prepare -> stage -> read back -> fresh re-verification
     promote ROOT     acknowledge the resource request -> promote to SEARCH_PREPARED (no sbatch)
@@ -119,9 +121,10 @@ EXECUTION_WALLTIME = "04:00:00"
 # Search-defaults policy v2 (numGenerations default 100, 8 Dec 2026) changed the plan record's defaults section
 # and so the digests; this search sets its generations explicitly, so its INPUT.txt, INCARs and resource
 # request are byte-identical to the accepted plans (1989c888... exclusive, 0b3b09de... shared).
-# Structure-search admission v3 and INCAR policy v2 (SOC compositions searched with BMD's SOC treatment)
-# changed the recorded policy versions and so the digests again; Si's inputs are unchanged.
-EXECUTION_PLAN_DIGEST = "sha256:625bd0bdd288fa860785a5b8936cc9ec5963c06acac20156addaa2ad404dd05c"
+# Structure-search admission v4 and INCAR policy v3 (compositions searched with BMD's automatic treatments:
+# spin, DFT+U, SOC) and the finalist record changed the recorded policies and so the digests again; Si's
+# inputs and resource request are unchanged.
+EXECUTION_PLAN_DIGEST = "sha256:079a4a8b0d965fcef249113983d56256bf7c32f26c5befc4dbe450f53ca11c1e"
 EXECUTION_DIRECTIVES = (
     "#SBATCH -p leeburton-pool", "#SBATCH --account=power-leeburton-users_v2", "#SBATCH --qos=owner100d",
     "#SBATCH --time=04:00:00", "#SBATCH --nodes=1", "#SBATCH --ntasks=192", "#SBATCH --exclusive",
@@ -148,10 +151,29 @@ EXECUTION_PROFILES = {
         "launch": EXECUTION_LAUNCH,
         "configuration": {},
     },
+    "execution_au_shared": {
+        "flag": "--execution-au-shared",
+        "formula": "Au",
+        "note": "SOC execution acceptance: a 2-atom, two-generation Au search (relaxation steps 1-4 without SOC, "
+                "ranking step 5 non-collinear with BMD's SOC static settings and zero MAGMOM per candidate) on 48 "
+                "cores of a shared node (3 x 16 ranks)",
+        "plan_digest": "sha256:0d4bdf913f8926a9ceff8a0bcbf9ff68596f0c28db295166b645717602108d59",
+        "resources_sha256": "sha256:d4eaedfd95cdb2c797dbf637c7abb1264c82a0185ad6652051a413c3b6bea56f",
+        "directives": (
+            "#SBATCH -p leeburton-pool", "#SBATCH --account=power-leeburton-users_v2", "#SBATCH --qos=owner100d",
+            "#SBATCH --time=04:00:00", "#SBATCH --nodes=1", "#SBATCH --ntasks=48", "#SBATCH --mem=32G",
+            "#SBATCH --exclude=compute-0-[332-333]",
+        ),
+        "request": {"nodes": 1, "ntasks": 48, "exclusive": False, "mem": "32G"},
+        "launch": {"mode": "srun_steps", "parallel_relaxations": 3, "ranks_per_relaxation": 16},
+        "configuration": {"STRUCTURE_SEARCH_LAUNCH_MODE": "srun_steps", "STRUCTURE_SEARCH_PARALLEL_RELAXATIONS": 3,
+                          "STRUCTURE_SEARCH_RANKS_PER_RELAXATION": 16, "STRUCTURE_SEARCH_EXCLUSIVE_NODE": False,
+                          "STRUCTURE_SEARCH_JOB_MEMORY": "32G"},
+    },
     "execution_shared": {
         "flag": "--execution-shared",
         "note": "scientific execution acceptance: the same Si search on 48 cores of a shared node (3 x 16 ranks)",
-        "plan_digest": "sha256:386f5a43950ebb69aaf4dac8970a4adef16552f2d6d636f419d42987ec2a5847",
+        "plan_digest": "sha256:6d977d284ff85e2bbdf93d7a4bf5ded2f2ba1d5fdbdbfefa04586b53144be7b6",
         "resources_sha256": "sha256:d4eaedfd95cdb2c797dbf637c7abb1264c82a0185ad6652051a413c3b6bea56f",
         "directives": (
             "#SBATCH -p leeburton-pool", "#SBATCH --account=power-leeburton-users_v2", "#SBATCH --qos=owner100d",
@@ -312,11 +334,18 @@ def acceptance_walltime(root: Path) -> str | None:
     return profile["walltime"] if profile else None
 
 
+def root_formula(root: Path) -> str:
+    """The searched formula: the profile's (Au for execution_au_shared), otherwise Si."""
+
+    definition = execution_profile(acceptance_profile(root))
+    return (definition or {}).get("formula", FORMULA)
+
+
 def search_body(root: Path) -> dict:
-    """The planning request: Si with the search defaults, or with the profile's Advanced settings."""
+    """The planning request: the root's formula with the search defaults, or with the profile's Advanced settings."""
 
     profile = acceptance_profile(root)
-    return {"formula": FORMULA, **({"search": dict(profile["search"])} if profile else {})}
+    return {"formula": root_formula(root), **({"search": dict(profile["search"])} if profile else {})}
 
 
 def check_allocation(resources: dict, walltime: str, where: str) -> None:
@@ -522,7 +551,7 @@ def run(root: Path, *, allow_dirty: bool = False, runner_factory=None, proc: Pat
     attempt_file = evidence / "attempt.json"
     if not attempt_file.exists():
         recorder.save("environment", {"commit": commit, "dirty": bool(dirty), "python": sys.version,
-                                      "formula": FORMULA, "principal": PRINCIPAL, "state_dir": str(state)})
+                                      "formula": root_formula(root), "principal": PRINCIPAL, "state_dir": str(state)})
 
     status, _ = recorder.exchange(client, "identity", "GET", "/api/v1/identity", token)
     _require(status == 200, f"identity returned {status}.")
@@ -569,7 +598,7 @@ def run(root: Path, *, allow_dirty: bool = False, runner_factory=None, proc: Pat
     _require(staging["contains_potcar_contents"] is False, "POTCAR contents flag.")
     if acceptance_walltime(root):
         check_allocation(staged["resources"], acceptance_walltime(root), "the staged plan")
-    _require([row["element"] for row in staging["potcars"]] == [FORMULA], "unexpected POTCAR set.")
+    _require([row["element"] for row in staging["potcars"]] == [root_formula(root)], "unexpected POTCAR set.")
     _require(all(row["verified"] for row in staging["potcars"]), "POTCAR identity not verified.")
     _check_no_potcar_contents(staged)
 
@@ -854,12 +883,13 @@ def verify_short_allocation(api: dict, recorder, *, attempt_id: str, digest: str
         _require(low <= walltime_seconds(walltime) <= high, f"walltime {walltime} is outside 10-15 minutes.")
     check_allocation(current["resources"], walltime, "the attempt's resource request")
     client, token = api["client"], api["token"]
+    formula = (execution_profile(profile) or {}).get("formula", FORMULA)
     status, replanned = recorder.exchange(client, "replan_acceptance", "POST", "/api/v1/structure-search-plans",
-                                          token, {"formula": FORMULA, "search": dict(profile["search"])})
+                                          token, {"formula": formula, "search": dict(profile["search"])})
     _require(status == 200 and replanned["plan_digest"] == digest,
              "the plan digest is not the planner's digest for this profile's settings; nothing was sent.")
     status, default = recorder.exchange(client, "replan_default", "POST", "/api/v1/structure-search-plans", token,
-                                        {"formula": FORMULA})
+                                        {"formula": formula})
     _require(status == 200 and default["plan_digest"] != digest,
              "the plan digest does not depend on the walltime; nothing was sent.")
     record = json.loads((api["state"] / "structure_search" / "attempts" / f"{attempt_id}.json").read_text())
@@ -1116,6 +1146,10 @@ def execution_expected(root: Path, attempt: str, job_id: str) -> dict:
         "job_script_sha256": record["promotion"]["job_script"]["sha256"],
         "acknowledgement_sha256": record["promotion"]["acknowledgement"]["acknowledgement_sha256"],
         "incar_sha256": {name: row["sha256"] for name, row in sorted(incars.items())},
+        # BMD's automatic treatments the frozen plan carries (None for Si): the analyser checks the executables
+        # and the per-candidate MAGMOM in the INCAR each step actually ran.
+        "incar_texts": {name: row["text"] for name, row in sorted(incars.items())},
+        "treatments": plan_record["screening_and_ranking"].get("bmd_treatments"),
         "job_json": job,
     }
 
@@ -1261,6 +1295,8 @@ def main(argv=None) -> int:
                                            "one exclusive 192-core node)")
     sub.choices["setup"].add_argument("--execution-shared", action="store_true",
                                       help="the same acceptance on 48 cores of a shared node (3 x 16 ranks, 32G)")
+    sub.choices["setup"].add_argument("--execution-au-shared", action="store_true",
+                                      help="the SOC acceptance: the same search for Au on that shared allocation")
     sub.choices["submit"].add_argument("--confirm-walltime", metavar="HH:MM:SS",
                                        help="required for the execution profile: exactly its walltime")
     args = parser.parse_args(argv)
@@ -1280,9 +1316,10 @@ def main(argv=None) -> int:
     if args.command == "execution-evidence":
         return execution_evidence(args.root)
     if args.command == "setup":
-        _require(not (args.execution and args.execution_shared), "choose --execution or --execution-shared.")
-        setup(args.root, acceptance_walltime=args.acceptance_walltime,
-              execution="execution_shared" if args.execution_shared else args.execution)
+        chosen = [name for name, flag in (("execution", args.execution), ("execution_shared", args.execution_shared),
+                                          ("execution_au_shared", args.execution_au_shared)) if flag]
+        _require(len(chosen) <= 1, "choose one of --execution, --execution-shared and --execution-au-shared.")
+        setup(args.root, acceptance_walltime=args.acceptance_walltime, execution=chosen[0] if chosen else False)
         return 0
     if args.command == "run":
         run(args.root, allow_dirty=args.allow_dirty)

@@ -326,6 +326,10 @@ def build_run(run: Path, *, identity_run_dir: str, attempt: str, job: str, plan_
                     out_facts = {"file": "CONTCAR", "source": "CONTCAR", "present": True, "bytes": len(output),
                                  "sha256": ea.sha256_bytes(output), "archived": True,
                                  "withheld": classification != "valid"}
+                    # The INCAR VASP ran: the plan's shared INCAR for the step (Si: no per-candidate additions).
+                    incar = incars[f"INCAR_{step}"].encode()
+                    incar_facts = {"file": "INCAR", "source": "INCAR", "present": True, "bytes": len(incar),
+                                   "sha256": ea.sha256_bytes(incar), "archived": True}
                     archived_verdict = (dict(verdict, reasons=["something else"])
                                         if (individual, step) in scenario.archive_tamper else verdict)
                     record = ea.build_record(
@@ -333,10 +337,10 @@ def build_run(run: Path, *, identity_run_dir: str, attempt: str, job: str, plan_
                         argv=argv, started=t, finished=t + seconds, returncode=returncode, status=status,
                         reason="; ".join(reasons), validity=archived_verdict, validity_record_line=line,
                         step_log=log_facts, input_structure=in_facts, output_structure=out_facts, popen=popen,
-                        popen_monotonic=popen_mono,
+                        popen_monotonic=popen_mono, input_incar=incar_facts,
                         returned=(dict(returned, observed_at=returned["observed_at"] + 1)
                                   if returned and scenario.srun_returned == "archive_differs" else returned))
-                    files = {"POSCAR": given, "CONTCAR": output}
+                    files = {"POSCAR": given, "CONTCAR": output, "INCAR": incar}
                     evidence_sha = ea.commit(search / ea.ARCHIVE_DIR, record, files)["record_sha256"]
                     journal.append({"event": "evidence", "id": request_id, "step": step, "outcome": "committed",
                                     "record_sha256": evidence_sha})

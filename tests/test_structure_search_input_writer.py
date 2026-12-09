@@ -145,6 +145,7 @@ def test_inadmissible_spec_is_never_written(tmp_path):
     spec = StructureSearchSpec(
         elements=("Fe", "O"), counts=(2, 3), min_atoms=5, max_atoms=10, num_generations=5,
         stop_criterion=3, kresol_start=(0.12, 0.10, 0.08, 0.04, 0.04), walltime="1:00:00",
+        external_pressure_gpa=5.0,  # ambient pressure only
     )
     with pytest.raises(StructureSearchAdmissionError):
         write_input_file(tmp_path, spec, SETTINGS)
