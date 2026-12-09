@@ -156,8 +156,7 @@ def test_bad_formula_is_explained_and_redisplayed(client):
     ("formula", "code"),
     [
         ("Fe2O3", "structure_search_spin_screen_element"),
-        ("Bi2Se3", "structure_search_soc_screen_element"),
-        ("WO3", "structure_search_soc_screen_element"),
+        ("WO2", "structure_search_dft_u_composition"),
         ("LiNaKRbCs", "structure_search_too_many_elements"),
     ],
 )

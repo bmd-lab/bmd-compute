@@ -185,7 +185,7 @@ def test_entered_formula_is_kept_and_equivalent_formulas_share_the_digest(client
 @pytest.mark.parametrize(
     ("formula", "advanced"),
     [("Si", {}), ("SiO2", {"max_atoms": 12, "num_generations": 30}), ("GaAs", {"walltime": "48:00:00"}),
-     ("O2Si", {"min_atoms": 3, "max_atoms": 9})],
+     ("O2Si", {"min_atoms": 3, "max_atoms": 9}), ("Au", {}), ("AuAl2", {"max_atoms": 12})],
 )
 def test_browser_and_machine_planning_give_the_same_plan(client, tokens, formula, advanced):
     api = post_search(client, tokens["planner"], {"formula": formula, "search": advanced})
@@ -204,7 +204,7 @@ def test_browser_and_machine_planning_give_the_same_plan(client, tokens, formula
 
 @pytest.mark.parametrize(
     "formula",
-    ["Xx2", "Si(O", "si", "Fe2O3", "CoO", "Bi2Se3", "LiNaKRbCs"],
+    ["Xx2", "Si(O", "si", "Fe2O3", "CoO", "WO2", "LiNaKRbCs"],
 )
 def test_invalid_and_unsupported_formulas_are_refused_consistently(client, tokens, formula):
     api = post_search(client, tokens["planner"], {"formula": formula})

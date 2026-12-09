@@ -1035,7 +1035,7 @@ def test_the_runtime_package_is_the_reviewed_one():
     ``backend/calculations/method_considerations.py``, ``default_treatments.py`` and the
     ``backend/structure_search/admission.py`` docstring, and the composition-only resolver for searches): still 80 files, ``fec0b83d…``. Then automatic spin-orbit coupling stages
     starting from the pymatgen/Materials Project default moments (``backend/workflows.py`` docstring,
-    ``default_treatments.py`` and ``method_considerations.py``): still 80 files, ``da9c1a60…``. Attempts staged with an earlier
+    ``default_treatments.py`` and ``method_considerations.py``): still 80 files, ``da9c1a60…``. Then compositions in BMD's SOC screen searched with BMD's SOC treatment (structure-search admission v3, INCAR policy v2; ``incar_policy``, ``admission``, ``search_plan``, ``job`` and the launch bridge's ``vasp_ncl`` step with zero ``MAGMOM``; Si inputs unchanged): still 80 files, ``ccf35a4e…``. Attempts staged with an earlier
     package are refused with ``runtime_package_changed`` and need a new attempt ID.
     """
 

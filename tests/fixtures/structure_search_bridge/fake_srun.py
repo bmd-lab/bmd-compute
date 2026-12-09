@@ -1,4 +1,4 @@
-"""Fake ``srun ... vasp_std`` and ``mpirun ... vasp_std`` for the launch-bridge tests.
+"""Fake ``srun ... vasp_std|vasp_ncl`` and ``mpirun ... vasp_std|vasp_ncl`` for the launch-bridge tests.
 
 Installed as ``srun`` and as ``mpirun`` on the PATH of the VASP step
 environment; it checks the command line for whichever name it was called by. It checks the
@@ -55,6 +55,7 @@ def main():
         "I_MPI_PIN_PROCESSOR_LIST": os.environ.get("I_MPI_PIN_PROCESSOR_LIST"),
         "I_MPI_HYDRA_BOOTSTRAP": os.environ.get("I_MPI_HYDRA_BOOTSTRAP"),
         "XDG_CACHE_HOME": os.environ.get("XDG_CACHE_HOME"),
+        "incar": (cwd / "INCAR").read_text(),
     }
 
     def save():
@@ -71,7 +72,7 @@ def main():
     signal.signal(signal.SIGTERM, on_term)
     save()
 
-    assert argv[-1] == "vasp_std", argv
+    assert argv[-1] in ("vasp_std", "vasp_ncl"), argv
     if tool == "srun":
         assert argv[:2] == ["--exact", "--mpi=pmi2"], argv
     else:

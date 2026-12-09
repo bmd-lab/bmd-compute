@@ -66,15 +66,18 @@ STRUCTURE_SEARCH_DEFAULTS_POLICY = {
 }
 STRUCTURE_SEARCH_ADMISSION_SCOPE = {
     "policy_id": "bmd_compute.structure_search_admission",
-    "policy_version": 2,
+    "policy_version": 3,
     "calculation_type": 300,
     "theory": "pbe",
     "spin_polarized": False,
     "external_pressure_gpa": 0.0,
     "composition_screens": [
         "bmd_compute spin-polarisation screen (method_considerations.SPIN_TRIGGER_ELEMENT_CLASSES)",
-        "bmd_compute heavy-element SOC screen (method_considerations.SOC_TRIGGER_ELEMENT_CLASSES)",
         "bmd_compute.dft_u policy (dft_u_policy.evaluate_dft_u)",
+    ],
+    "applied_treatments": [
+        "bmd_compute heavy-element SOC screen (method_considerations.SOC_TRIGGER_ELEMENT_CLASSES): "
+        "BMD's SOC treatment on the ranking step (incar_policy.soc_record)",
     ],
     "not_screened": ["DFT-D3 dispersion (depends on a structure's bonded connectivity)"],
     "limits": {

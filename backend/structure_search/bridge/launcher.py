@@ -116,6 +116,15 @@ DEFAULT_SOCKETS = 2
 DEFAULT_CORES_PER_SOCKET = 96
 DEFAULT_MEMORY_MARGIN_FRACTION = 0.10
 
+# Steps that carry BMD's SOC treatment (incar_policy.soc_record) run the
+# non-collinear build, as BMD's own SOC stages do (backend.workflows
+# VASP_STANDARD_EXECUTABLE / VASP_NCL_EXECUTABLE), and get BMD's zero start
+# moments, which depend on the candidate's atom count, appended to their INCAR.
+STD_EXECUTABLE = "vasp_std"
+NONCOLLINEAR_EXECUTABLE = "vasp_ncl"
+NONCOLLINEAR_INCAR_REFUSED = 126
+"""Exit status reported for a non-collinear step whose INCAR could not be completed (VASP not started)."""
+
 MPI_ENVIRONMENT_OVERRIDES = {"I_MPI_DEBUG": "4"}
 FORBIDDEN_STEP_ENVIRONMENT = ("I_MPI_PIN_DOMAIN",)
 EXIT_COMMAND_NOT_STARTED = 127
@@ -423,6 +432,13 @@ class LauncherSettings:
         by ``ranks_per_step`` use the first cores of their slot; more ranks
         than ``ranks`` are rejected.
 
+    ``noncollinear_steps`` are the steps that carry BMD's SOC treatment
+    (the plan's ``spin_orbit_coupling.noncollinear_steps``; empty for every
+    other search). They run ``vasp_ncl`` in place of the template's
+    ``vasp_std``, and before VASP starts the launcher appends
+    ``MAGMOM = <3 x NIONS>*0`` (BMD's zero start moments, NIONS from the
+    candidate's POSCAR) to the candidate's INCAR (:func:`complete_noncollinear_incar`).
+
     ``step_validity`` (default on) applies the post-step validity check of
     ``backend.structure_search.step_validity``. Turn it off only for
     transport-only pilots; a search whose fitness values must be trusted
@@ -451,6 +467,7 @@ class LauncherSettings:
     heartbeat_interval_seconds: float = 10.0
     kill_grace_seconds: float = 10.0
     step_validity: bool = True
+    noncollinear_steps: frozenset[int] = frozenset()
     step_mem: str | None = field(init=False)
     slot_first_cores: tuple[int, ...] | None = field(init=False)
 
@@ -471,6 +488,9 @@ class LauncherSettings:
         for step, ranks in self.ranks_per_step.items():
             if not isinstance(step, int) or step < 1 or not isinstance(ranks, int) or ranks < 1:
                 raise ValueError("ranks_per_step maps step numbers (from 1) to rank counts (from 1)")
+        object.__setattr__(self, "noncollinear_steps", frozenset(self.noncollinear_steps))
+        if any(not isinstance(step, int) or isinstance(step, bool) or step < 1 for step in self.noncollinear_steps):
+            raise ValueError("noncollinear_steps are step numbers (from 1)")
         if self.mem is not None and not _MEMORY_PATTERN.match(self.mem):
             raise ValueError(f"mem must look like '200G' or '4000M' (not zero), got {self.mem!r}")
         for seconds in ("poll_seconds", "heartbeat_interval_seconds", "kill_grace_seconds"):
@@ -501,7 +521,12 @@ class LauncherSettings:
             )
         object.__setattr__(self, "step_mem", step_mem)
         object.__setattr__(self, "slot_first_cores", slot_first_cores)
-        build_step_argv(self.command_template, ranks=self.ranks, mem=self.step_mem, step=1)
+        argv = build_step_argv(self.command_template, ranks=self.ranks, mem=self.step_mem, step=1)
+        if self.noncollinear_steps and argv.count(STD_EXECUTABLE) != 1:
+            raise ValueError(
+                f"noncollinear_steps need exactly one '{STD_EXECUTABLE}' argument in the command "
+                f"template to replace with '{NONCOLLINEAR_EXECUTABLE}'"
+            )
 
     def _default_step_memory_mb(self) -> int:
         node_memory_mb = self.node_memory_mb
@@ -520,12 +545,15 @@ class LauncherSettings:
         return self.ranks_per_step.get(step, self.ranks)
 
     def argv_for_step(self, step: int) -> list[str]:
-        return build_step_argv(
+        argv = build_step_argv(
             self.command_template,
             ranks=self.ranks_for_step(step),
             mem=self.step_mem,
             step=step,
         )
+        if step in self.noncollinear_steps:
+            argv = [NONCOLLINEAR_EXECUTABLE if token == STD_EXECUTABLE else token for token in argv]
+        return argv
 
     def environment_for_slot(self, step: int, slot: int) -> dict[str, str]:
         """Variables set for this step on top of the step environment."""
@@ -537,6 +565,66 @@ class LauncherSettings:
             "I_MPI_PIN_PROCESSOR_LIST": cpu_range(self.slot_first_cores[slot], self.ranks_for_step(step)),
             "I_MPI_HYDRA_BOOTSTRAP": "fork",
         }
+
+
+class NoncollinearIncarError(ValueError):
+    """A non-collinear step's INCAR cannot be completed for its candidate."""
+
+
+def poscar_atom_count(text: str) -> int:
+    """Number of atoms in a POSCAR (VASP 5 with a species line, or VASP 4 without)."""
+
+    lines = text.splitlines()
+    for index in (5, 6):
+        tokens = lines[index].split() if len(lines) > index else []
+        if tokens and all(token.isdigit() for token in tokens):
+            count = sum(int(token) for token in tokens)
+            if count > 0:
+                return count
+            break
+    raise NoncollinearIncarError("POSCAR has no readable atom counts")
+
+
+def _incar_keys(text: str) -> set[str]:
+    keys = set()
+    for line in text.splitlines():
+        for statement in line.split("#", 1)[0].split("!", 1)[0].split(";"):
+            key, separator, _value = statement.partition("=")
+            if separator:
+                keys.add(key.strip().upper())
+    return keys
+
+
+def complete_noncollinear_incar(calcfold: Path) -> str:
+    """Append BMD's zero start moments to a non-collinear step's INCAR; return the line added.
+
+    BMD's SOC static writes ``MAGMOM`` of zero, three components per atom;
+    the count depends on the candidate, so it cannot be in the shared
+    ``Specific/INCAR_N``. Refuses (``NoncollinearIncarError``) an INCAR that
+    is not an SOC INCAR or already sets MAGMOM, and a POSCAR without atom
+    counts, so a step never runs with other start moments.
+    """
+
+    incar_path, poscar_path = Path(calcfold) / "INCAR", Path(calcfold) / "POSCAR"
+    try:
+        incar = incar_path.read_text(encoding="utf-8")
+        atoms = poscar_atom_count(poscar_path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise NoncollinearIncarError(f"cannot read the step's inputs: {exc}") from None
+    keys = _incar_keys(incar)
+    if "LSORBIT" not in keys or "LNONCOLLINEAR" not in keys:
+        raise NoncollinearIncarError("INCAR of a non-collinear step does not set LSORBIT and LNONCOLLINEAR")
+    if "MAGMOM" in keys:
+        raise NoncollinearIncarError("INCAR of a non-collinear step already sets MAGMOM")
+    line = f"MAGMOM = {3 * atoms}*0\n"
+    try:
+        with open(incar_path, "a", encoding="utf-8") as handle:
+            if incar and not incar.endswith("\n"):
+                handle.write("\n")
+            handle.write(line)
+    except OSError as exc:
+        raise NoncollinearIncarError(f"cannot write INCAR: {exc}") from None
+    return line.strip()
 
 
 @dataclass
@@ -602,6 +690,8 @@ class Launcher:
             command_template=self.settings.command_template,
             ranks=self.settings.ranks,
             ranks_per_step={str(k): v for k, v in sorted(self.settings.ranks_per_step.items())},
+            **({"noncollinear_steps": sorted(self.settings.noncollinear_steps)}
+               if self.settings.noncollinear_steps else {}),
             launch_mode=self.settings.launch_mode,
             mem=self.settings.step_mem,
             step_validity=self.settings.step_validity,
@@ -1007,6 +1097,24 @@ class Launcher:
         environment = {**self._step_environment, **slot_environment}
         log_path = self.spool / protocol.LOGS_DIR / f"{request.request_id}.log"
         started = time.time()
+        incar_appended = None
+        if request.step in self.settings.noncollinear_steps:
+            try:
+                incar_appended = complete_noncollinear_incar(calcfold)
+            except NoncollinearIncarError as exc:
+                self._write_done(
+                    request.request_id,
+                    NONCOLLINEAR_INCAR_REFUSED,
+                    request=request,
+                    argv=argv,
+                    started=started,
+                    reason=f"non-collinear step not started: {exc}",
+                )
+                (self.spool / protocol.CLAIMED_DIR / f"{request.request_id}{protocol.REQUEST_SUFFIX}").unlink(
+                    missing_ok=True
+                )
+                self.journal("noncollinear_incar_refused", id=request.request_id, error=str(exc))
+                return False
         launch_record = {
             "time": round(started, 3),
             "id": request.request_id,
@@ -1018,6 +1126,7 @@ class Launcher:
             "environment_set": {**MPI_ENVIRONMENT_OVERRIDES, **slot_environment},
             "environment_removed": self._removed_environment,
             "output_log": str(log_path),
+            **({"incar_appended": incar_appended} if incar_appended else {}),
         }
         try:
             _append_line(calcfold / LAUNCH_RECORD_FILE, json.dumps(launch_record, sort_keys=True))
@@ -1292,6 +1401,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--cores-per-socket", type=int, default=DEFAULT_CORES_PER_SOCKET)
     parser.add_argument("--ranks-per-step", nargs="*", default=[], metavar="STEP=RANKS")
     parser.add_argument("--command-template", help="default: depends on --launch-mode")
+    parser.add_argument("--noncollinear-step", type=int, action="append", default=[], metavar="STEP",
+                        help="a step carrying BMD's SOC treatment (vasp_ncl, zero MAGMOM); repeatable")
     parser.add_argument("--poll-seconds", type=float, default=1.0)
     parser.add_argument("--heartbeat-interval-seconds", type=float, default=10.0)
     parser.add_argument("--kill-grace-seconds", type=float, default=10.0)
@@ -1320,6 +1431,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         heartbeat_interval_seconds=args.heartbeat_interval_seconds,
         kill_grace_seconds=args.kill_grace_seconds,
         step_validity=not args.no_step_validity,
+        noncollinear_steps=frozenset(args.noncollinear_step),
     )
     event = threading.Event()
     install_stop_signal_handlers(event)
@@ -1352,7 +1464,12 @@ __all__ = [
     "Launcher",
     "LauncherSettings",
     "MPI_ENVIRONMENT_OVERRIDES",
+    "NONCOLLINEAR_EXECUTABLE",
+    "NONCOLLINEAR_INCAR_REFUSED",
+    "NoncollinearIncarError",
     "build_step_argv",
+    "complete_noncollinear_incar",
+    "poscar_atom_count",
     "build_step_environment",
     "install_stop_signal_handlers",
     "main",
