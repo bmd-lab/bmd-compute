@@ -36,10 +36,13 @@ Direct
 """
 
 
-def relax(folder: Path, bridge: str, steps: int, remove: bool = False) -> dict:
+def relax(folder: Path, bridge: str, steps: int, remove: bool = False, specific: Path | None = None) -> dict:
     result = {"exit_codes": [], "energies": [], "final_poscar": None}
     for step in range(1, steps + 1):
-        (folder / "INCAR").write_text(f"STEP = {step}\n")
+        # As USPEX copies Specific/INCAR_<step> unchanged (with the fake's STEP line).
+        shared = specific / f"INCAR_{step}" if specific else None
+        extra = shared.read_text() if shared and shared.exists() else ""
+        (folder / "INCAR").write_text(f"STEP = {step}\n{extra}")
         for name in ("OSZICAR", "CONTCAR"):
             (folder / name).unlink(missing_ok=True)
         completed = subprocess.run(["sh", bridge, str(step)], cwd=folder)
@@ -63,6 +66,7 @@ def main():
     parser.add_argument("--steps", type=int, required=True)
     parser.add_argument("--parallel", type=int, required=True)
     parser.add_argument("--remove-calcfolds", action="store_true")
+    parser.add_argument("--specific", type=Path, help="directory of INCAR_<step> files to copy")
     args = parser.parse_args()
 
     folders = []
@@ -76,7 +80,8 @@ def main():
         results = dict(
             zip(
                 (folder.name for folder in folders),
-                pool.map(lambda folder: relax(folder, args.bridge, args.steps, args.remove_calcfolds), folders),
+                pool.map(lambda folder: relax(folder, args.bridge, args.steps, args.remove_calcfolds, args.specific),
+                         folders),
             )
         )
 

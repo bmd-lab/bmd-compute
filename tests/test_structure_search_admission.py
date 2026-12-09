@@ -69,7 +69,7 @@ def test_elements_bmd_treats_as_spin_polarised_are_rejected(elements, counts):
 
 def test_compositions_bmd_applies_dft_u_to_are_rejected():
     # W is not in the spin screen; WO2 (W4+, d2) triggers BMD's DFT+U rule.
-    # (WO3, d0, is suppressed by that rule but now rejected by the SOC screen.)
+    # (WO3, d0, is suppressed by that rule and admitted with BMD's SOC treatment.)
     error = _code(_spec(("W", "O"), (1, 2)))
     assert error.code == admission.DFT_U_COMPOSITION_CODE
     assert error.diagnostic["elements"] == ["W"]
@@ -133,6 +133,8 @@ def test_zero_pressure_admitted():
 @pytest.mark.parametrize(
     ("elements", "counts", "flagged"),
     [
+        (("Au",), (4,), ["Au"]),              # the validation case
+        (("Au", "Al"), (1, 2), ["Au"]),       # with a non-SOC element
         (("W", "O"), (1, 3), ["W"]),          # 5d transition metal
         (("Zr", "O"), (1, 2), ["Zr"]),        # 4d transition metal
         (("Bi", "Se"), (2, 3), ["Bi"]),       # heavy p-block
@@ -140,16 +142,25 @@ def test_zero_pressure_admitted():
         (("Pb", "Te"), (1, 1), ["Pb"]),
     ],
 )
-def test_elements_bmd_treats_with_soc_are_rejected(elements, counts, flagged):
-    error = _code(_spec(elements, counts))
-    assert error.code == admission.SOC_SCREEN_ELEMENT_CODE
-    assert error.diagnostic["elements"] == flagged
+def test_elements_bmd_treats_with_soc_are_admitted_with_its_soc_treatment(elements, counts, flagged):
+    # Version 3: admitted; the INCAR ladder carries BMD's SOC treatment (incar_policy.soc_record).
+    spec = _spec(elements, counts)
+    assert require_admissible_search(spec) is spec
+    assert admission._soc_screen_elements(spec.elements) == flagged
+
+
+@pytest.mark.parametrize(("elements", "counts", "code"), [
+    (("Ir", "O"), (1, 2), "structure_search_spin_screen_element"),   # in both screens: spin wins
+    (("W", "O"), (1, 2), "structure_search_dft_u_composition"),      # BMD applies DFT+U
+])
+def test_soc_elements_still_refused_for_spin_or_dft_u(elements, counts, code):
+    assert _code(_spec(elements, counts)).code == code
 
 
 def test_soc_screen_is_bmds_own_policy():
     from backend.calculations.method_considerations import SOC_TRIGGER_ELEMENT_CLASSES
 
-    # Every element BMD treats with SOC is refused, and nothing else is.
+    # The SOC treatment follows BMD's screen exactly, with no list of its own.
     for element in ("Sn", "Sb", "I", "Cs", "Ba", "Sr", "Te", "Se", "Ga", "In"):
         assert element not in SOC_TRIGGER_ELEMENT_CLASSES
         assert admission._soc_screen_elements([element]) == []
@@ -191,8 +202,9 @@ def test_kpoints_must_match_the_ladder(kresol, code):
 
 def test_scope_record():
     record = admission.admission_scope_record()
-    assert record["policy_version"] == admission.ADMISSION_POLICY_VERSION == 2
+    assert record["policy_version"] == admission.ADMISSION_POLICY_VERSION == 3
     assert record["external_pressure_gpa"] == 0.0
     assert record["spin_polarized"] is False
-    assert any("SOC" in screen for screen in record["composition_screens"])
+    assert not any("SOC" in screen for screen in record["composition_screens"])
+    assert any("SOC" in treatment for treatment in record["applied_treatments"])
     assert record["limits"]["status"] == "provisional"

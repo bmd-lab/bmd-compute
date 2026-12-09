@@ -119,7 +119,9 @@ EXECUTION_WALLTIME = "04:00:00"
 # Search-defaults policy v2 (numGenerations default 100, 8 Dec 2026) changed the plan record's defaults section
 # and so the digests; this search sets its generations explicitly, so its INPUT.txt, INCARs and resource
 # request are byte-identical to the accepted plans (1989c888... exclusive, 0b3b09de... shared).
-EXECUTION_PLAN_DIGEST = "sha256:833779a03233b0f84c87ce989f23cee363d5443c63f91bed2b512dc949c27518"
+# Structure-search admission v3 and INCAR policy v2 (SOC compositions searched with BMD's SOC treatment)
+# changed the recorded policy versions and so the digests again; Si's inputs are unchanged.
+EXECUTION_PLAN_DIGEST = "sha256:625bd0bdd288fa860785a5b8936cc9ec5963c06acac20156addaa2ad404dd05c"
 EXECUTION_DIRECTIVES = (
     "#SBATCH -p leeburton-pool", "#SBATCH --account=power-leeburton-users_v2", "#SBATCH --qos=owner100d",
     "#SBATCH --time=04:00:00", "#SBATCH --nodes=1", "#SBATCH --ntasks=192", "#SBATCH --exclusive",
@@ -149,7 +151,7 @@ EXECUTION_PROFILES = {
     "execution_shared": {
         "flag": "--execution-shared",
         "note": "scientific execution acceptance: the same Si search on 48 cores of a shared node (3 x 16 ranks)",
-        "plan_digest": "sha256:e80a947ca3311a5aeaf7ffeba0b8c5d9d915677cbbed3b5ce49b456e16fd5e47",
+        "plan_digest": "sha256:386f5a43950ebb69aaf4dac8970a4adef16552f2d6d636f419d42987ec2a5847",
         "resources_sha256": "sha256:d4eaedfd95cdb2c797dbf637c7abb1264c82a0185ad6652051a413c3b6bea56f",
         "directives": (
             "#SBATCH -p leeburton-pool", "#SBATCH --account=power-leeburton-users_v2", "#SBATCH --qos=owner100d",

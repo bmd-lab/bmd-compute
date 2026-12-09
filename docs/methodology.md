@@ -443,10 +443,15 @@ the plan records. The values here are implemented in
 golden files in `tests/fixtures/structure_search/`.
 
 Scope (`backend/structure_search/admission.py`, policy
-`bmd_compute.structure_search_admission` v2): fixed-composition,
-ambient-pressure (`ExternalPressure = 0`), non-magnetic, plain-PBE searches.
+`bmd_compute.structure_search_admission` v3): fixed-composition,
+ambient-pressure (`ExternalPressure = 0`), non-magnetic PBE searches.
 Compositions are refused by BMD's own composition screens of section 2: the
-spin-polarisation screen, the DFT+U rule and the heavy-element SOC screen.
+spin-polarisation screen and the DFT+U rule. A composition in the
+heavy-element SOC screen is searched with section 2's SOC rule unchanged
+(INCAR policy v2): no SOC on the relaxation steps 1-4, BMD's SOC Static
+Energy settings on the ranking single point (step 5), run with `vasp_ncl`
+and BMD's zero start moments (`MAGMOM`, appended per candidate by the launch
+bridge). Version 2 refused these compositions.
 DFT-D3 depends on bonded connectivity and cannot be screened before a search.
 
 Role of the ladder: **search-grade screening and ranking only.** It is not

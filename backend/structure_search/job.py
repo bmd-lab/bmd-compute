@@ -592,6 +592,8 @@ def job_main(request: Mapping[str, Any], *, loaded_modules: str = "", environ: M
         planned_mb = _slurm_memory_mb(str(request.get("mem", "")))
         if node_memory is not None and planned_mb and node_memory.mb != planned_mb:
             raise ValueError(f"SLURM allocated {node_memory.mb} MB of memory; the plan requests {planned_mb} MB")
+        # Steps carrying BMD's SOC treatment (vasp_ncl, zero MAGMOM), from the frozen plan.
+        soc = plan.record["screening_and_ranking"].get("spin_orbit_coupling") or {}
         launcher_settings = LauncherSettings(
             spool_dir=spool,
             search_dir=search_dir,
@@ -603,6 +605,7 @@ def job_main(request: Mapping[str, Any], *, loaded_modules: str = "", environ: M
             cores_per_socket=settings.cores_per_socket,
             node_memory_mb=node_memory.mb if node_memory else None,
             step_validity=True,
+            noncollinear_steps=frozenset(soc.get("noncollinear_steps") or ()),
         )
     except NodeMemoryUnavailable as exc:
         status.finish(outcome="launch_setup_failed", code="node_memory_unavailable",
@@ -624,6 +627,8 @@ def job_main(request: Mapping[str, Any], *, loaded_modules: str = "", environ: M
             "node_memory": None if node_memory is None else {
                 "mb": node_memory.mb, "source": node_memory.source, "detail": node_memory.detail},
             "step_validity": True,
+            **({"noncollinear_steps": sorted(launcher_settings.noncollinear_steps)}
+               if launcher_settings.noncollinear_steps else {}),
             "master_argv": list(master.argv),
         },
     )

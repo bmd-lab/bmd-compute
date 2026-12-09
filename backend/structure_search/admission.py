@@ -3,7 +3,7 @@
 ``spec.StructureSearchSpec`` checks that a search request is well formed.
 This module decides the narrower question of whether bmd-compute *supports*
 it. The scope is the lab decision of 6 Nov 2026: fixed-composition,
-ambient-pressure, non-magnetic, plain-PBE searches. Version 2 accepts only:
+ambient-pressure, non-magnetic PBE searches. Version 3 accepts only:
 
 - ``calculationType = 300`` (fixed-composition 3D bulk crystal search);
 - PBE;
@@ -29,9 +29,11 @@ cannot switch treatments on per structure:
   (``dft_u_policy.evaluate_dft_u``) decides "apply" is rejected for the same
   reason;
 - an element in BMD's heavy-element spin-orbit screen
-  (``SOC_TRIGGER_ELEMENT_CLASSES``) is rejected: BMD evaluates the static
-  energy of such a material with SOC, which a plain-PBE search and its
-  plain-PBE finalist ranking cannot reproduce.
+  (``SOC_TRIGGER_ELEMENT_CLASSES``) is accepted (since version 3): the
+  search applies BMD's own SOC treatment as BMD does, with SOC on the
+  ranking single point (from BMD's Static Energy) and not on the
+  relaxations (``incar_policy``, ``soc_record``). Version 2 rejected these
+  elements (``SOC_SCREEN_ELEMENT_CODE``, kept for old diagnostics).
 
 These are BMD's own composition screens, the ones its automatic treatments
 use; admission adds no element list of its own.
@@ -60,7 +62,9 @@ from backend.structure_search.spec import (
 ADMISSION_POLICY_ID = "bmd_compute.structure_search_admission"
 # Version 2 (6 Nov 2026): adds the ambient-pressure, spin-orbit, size and
 # ladder checks. Version 1 was never used to run a search.
-ADMISSION_POLICY_VERSION = 2
+# Version 3: compositions in BMD's SOC screen are accepted and carry BMD's
+# SOC treatment (incar_policy version 2) instead of being rejected.
+ADMISSION_POLICY_VERSION = 3
 
 # Provisional v1 support limits (bmd-compute proposals, not lab decisions).
 MAX_ELEMENTS = 4
@@ -198,15 +202,8 @@ def require_admissible_search(spec: StructureSearchSpec) -> StructureSearchSpec:
             elements=triggering,
             gate=dft_u.get("gate"),
         )
-    soc_elements = _soc_screen_elements(spec.elements)
-    if soc_elements:
-        raise StructureSearchAdmissionError(
-            "Structure searches are plain PBE, but BMD evaluates the energy of materials "
-            f"containing {', '.join(soc_elements)} with spin-orbit coupling. "
-            "Searches containing these elements are not supported yet.",
-            code=SOC_SCREEN_ELEMENT_CODE,
-            elements=soc_elements,
-        )
+    # Elements in BMD's SOC screen are admitted: the INCAR ladder applies
+    # BMD's SOC treatment to them (incar_policy.soc_record).
 
     return spec
 
@@ -230,9 +227,9 @@ def _spin_screen_elements(elements) -> list[str]:
 
 
 def _soc_screen_elements(elements) -> list[str]:
-    from backend.calculations.method_considerations import SOC_TRIGGER_ELEMENT_CLASSES
+    from backend.structure_search.incar_policy import soc_screen_elements
 
-    return [symbol for symbol in elements if symbol in SOC_TRIGGER_ELEMENT_CLASSES]
+    return soc_screen_elements(elements)
 
 
 def admission_scope_record() -> dict:
@@ -247,8 +244,11 @@ def admission_scope_record() -> dict:
         "external_pressure_gpa": 0.0,
         "composition_screens": [
             "bmd_compute spin-polarisation screen (method_considerations.SPIN_TRIGGER_ELEMENT_CLASSES)",
-            "bmd_compute heavy-element SOC screen (method_considerations.SOC_TRIGGER_ELEMENT_CLASSES)",
             "bmd_compute.dft_u policy (dft_u_policy.evaluate_dft_u)",
+        ],
+        "applied_treatments": [
+            "bmd_compute heavy-element SOC screen (method_considerations.SOC_TRIGGER_ELEMENT_CLASSES): "
+            "BMD's SOC treatment on the ranking step (incar_policy.soc_record)",
         ],
         "not_screened": ["DFT-D3 dispersion (depends on a structure's bonded connectivity)"],
         "limits": {

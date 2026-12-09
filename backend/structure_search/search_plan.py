@@ -564,7 +564,10 @@ def _build(spec, *, request, provenance_request, runtime_settings, generator, ex
             "defaults": defaults,
             "defaults_applied": from_defaults,
             "method": "USPEX 25.0 evolutionary search, fixed composition (calculationType 300)",
-            "theory": "plain PBE, non-magnetic",
+            "theory": (
+                "PBE, non-magnetic; ranking step with BMD's spin-orbit coupling treatment"
+                if ladder_record.get("spin_orbit_coupling") else "plain PBE, non-magnetic"
+            ),
             "cell_sizes": cell_sizes,
             "formula_units": [n // formula_atoms for n in cell_sizes],
             "energy_grade": incar_policy.SEARCH_ENERGY_GRADE,
@@ -656,6 +659,14 @@ def _build(spec, *, request, provenance_request, runtime_settings, generator, ex
             "selection": "lowest search-grade energy per atom, structurally distinct",
             "method": "BMD adaptive geometry relaxation, then a plain-PBE static energy",
             "protocols": ["bmd_compute.geometry_relaxation/1", "bmd_compute.geometry_convergence/1"],
+            **({
+                "method": "BMD adaptive geometry relaxation, then a static energy with BMD's SOC treatment",
+                "needs_lab_decision": (
+                    "The lab decision of 6 Nov 2026 names plain-PBE finalist static energies; BMD's "
+                    "methodology gives this composition's static energy with SOC. To be confirmed "
+                    "before the finalist stage is implemented."
+                ),
+            } if ladder_record.get("spin_orbit_coupling") else {}),
         },
         "not_implemented": [
             "SLURM submission", "search monitoring", "finalist selection", "adaptive finalist relaxation",
@@ -793,10 +804,10 @@ def _require_bridge_path(bridge_path: str) -> str:
     return path
 
 
-def _incar_lines_match(text: str, settings: Mapping[str, Any]) -> bool:
+def _incar_lines_match(text: str, settings: Mapping[str, Any], *, spin_orbit: bool = False) -> bool:
     from backend.structure_search.incar_policy import render_incar
 
-    return sorted(text.splitlines()) == sorted(render_incar(dict(settings)).splitlines())
+    return sorted(text.splitlines()) == sorted(render_incar(dict(settings), spin_orbit=spin_orbit).splitlines())
 
 
 def _require_consistent_record(record: Mapping[str, Any]) -> None:
@@ -806,9 +817,12 @@ def _require_consistent_record(record: Mapping[str, Any]) -> None:
     files = record["incar_files"]
     if sorted(files) != [f"INCAR_{row['step']}" for row in steps]:
         raise SearchPlanError("The plan's INCAR files do not match its ladder.", code=INVALID_PLAN_CODE)
+    soc_steps = set((record["screening_and_ranking"].get("spin_orbit_coupling") or {}).get("noncollinear_steps") or ())
     for row in steps:
         entry = files[f"INCAR_{row['step']}"]
-        if entry["sha256"] != _sha256_text(entry["text"]) or not _incar_lines_match(entry["text"], row["incar"]):
+        if entry["sha256"] != _sha256_text(entry["text"]) or not _incar_lines_match(
+            entry["text"], row["incar"], spin_orbit=row["step"] in soc_steps
+        ):
             raise SearchPlanError(
                 f"The plan's INCAR_{row['step']} text does not match its step {row['step']} settings.",
                 code=INVALID_PLAN_CODE,
