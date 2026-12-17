@@ -611,7 +611,7 @@ def test_the_methods_package_stays_outside_the_runtime_package():
     manifest = build_runtime_package_manifest()
     assert not any("methods" in path for path in manifest)
     assert runtime_package_manifest_digest(manifest) == (
-        "fdc928c90c04ebaa87f302eadb0fa0a90a4beee46ba0f79822c4741f09a010e6")
+        "5da49297fa64fdb3043603f399ec6d8816e9132cf61f312af454b2751237974c")
     for path in (ROOT / "backend").rglob("*.py"):
         assert "publication_methods" not in path.read_text(encoding="utf-8"), path
 

@@ -277,6 +277,7 @@ follows previous-stage band-gap evidence.
 | Electronic algorithm | `ALGO = Normal` |
 | Smearing | tetrahedron with Bloechl corrections, `ISMEAR = -5` (`SIGMA = 0.05`) |
 | DOS sampling | `NEDOS = 4001`, `LORBIT = 11` |
+| K-points | Gamma-centred, spacing 0.020 Å⁻¹, ceil rule (section 4) |
 
 ### PBE Density of States and Band Structure (Custom only)
 
@@ -310,16 +311,33 @@ structure, starting moments and `NBANDS` context described in section 7.
 
 ## 4. K-points
 
-All meshes are Gamma-centred automatic meshes defined by a density per
-reciprocal-lattice volume (pymatgen `automatic_density_by_vol`):
+All meshes are Gamma-centred.
+
+The PBE Static Energy uses BMD's static k-point standard (`bmd_compute.static_kpoints` v1):
+
+- The mesh is `N_i = ceil(|b_i| / 0.020 Å⁻¹)`, where `|b_i|` is the length of reciprocal-lattice vector *i* without the factor 2π.
+- This is the rule USPEX applies to `KresolStart`, and the one VASP applies to `KSPACING = 0.1257` with `KGAMMA = .TRUE.`.
+- It is computed for the structure the stage runs on, for example the relaxed structure of a preceding Geometry Optimisation.
+
+The other meshes are defined by a density per reciprocal-lattice volume (pymatgen `automatic_density_by_vol`):
 
 | Stage | Sampling |
 | --- | --- |
-| Geometry Optimisation, Static Energy (PBE and HSE06) | reciprocal density 64 (adopted) |
+| PBE Static Energy (final and preparatory) | spacing 0.020 Å⁻¹, ceil rule (decided 16 Dec 2026) |
+| Geometry Optimisation (PBE and HSE06), HSE06 Static Energy | reciprocal density 64 (adopted) |
 | PBE Density of States | reciprocal density 100 (adopted) |
 | PBE Band Structure | high-symmetry path, line density 40 |
 | HSE06 Density of States | reciprocal density 100 |
 | HSE06 Band Structure | uniform reciprocal density 64 plus a zero-weight high-symmetry path at line density 40 |
+
+**Why the static mesh is denser** (lab decision, Lee Burton, 16 Dec 2026)
+
+- BMD standards are meant to be definitive, so the same crystal must give the same energy per atom whatever cell it is described in.
+- At reciprocal density 64, 1-atom and 2-atom cells of the same crystal differed by 4.2 meV/atom for Cu. For Au the difference was 5.5 meV/atom at spacing 0.04 Å⁻¹, which was enough to mis-rank an Au structure search.
+- At spacing 0.020 Å⁻¹, Au, Cu, Si and MgO all agree to within 0.52 meV/atom, and identical Au cells agree to within 0.125 meV/atom (POWER, Dec 2026).
+- The rule is uniform for all materials, with no band-gap-dependent choice.
+- It costs about 5× per static for small metallic cells, and less for insulators with larger cells.
+- The rule was validated on PBE statics; HSE06 statics keep reciprocal density 64.
 
 For historical HSE06 + SOC records (no longer accepted for new calculations),
 HSE06 Band Structure lists every point of its uniform mesh with equal weight
