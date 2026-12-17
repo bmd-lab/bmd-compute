@@ -1028,7 +1028,7 @@ def test_the_runtime_package_is_the_reviewed_one():
     convergence as reported by VASP in OUTCAR (diagnostics only, not validation) in place of the discarded full Outcar
     parse (``backend/remote_result_parser.py``; results summary and acceptance unchanged): still 80 files,
     ``6cc05587…``. Then USPEX's documented default of 100 generations for a search that does not set them (search-defaults
-    policy v2; ``backend/structure_search/spec.py`` and the policy version the capability record restates in ``backend/calculations/capabilities.py``): still 80 files, ``27f7a7b5…``. Then compositions in BMD's SOC screen searched with BMD's SOC treatment (structure-search admission v3, INCAR policy v2; ``incar_policy``, ``admission``, ``search_plan``, ``job`` and the launch bridge's ``vasp_ncl`` step with zero ``MAGMOM``; Si inputs unchanged): still 80 files, ``ccf35a4e…``. Then BMD's spin-polarisation and DFT+U treatments carried by searches as well (INCAR policy v3, admission v4), the INCAR each step ran archived with its evidence, and finalists planned as ordinary Relaxed Energy calculations (new ``backend/structure_search/finalists.py``): 81 files, ``fdc928c9…``. Then BMD's static k-point standard for every semilocal Static Energy (new ``backend/calculations/static_kpoints.py``; spacing 0.020 1/A, ceil rule): 82 files, ``5da49297…``. Then the ranking step as the BMD Static standard (INCAR policy v4: tetrahedron, KresolStart 0.020, no SOC; search-defaults policy v3): 82 files, ``7aefe7e6…``. Attempts staged with an earlier
+    policy v2; ``backend/structure_search/spec.py`` and the policy version the capability record restates in ``backend/calculations/capabilities.py``): still 80 files, ``27f7a7b5…``. Then compositions in BMD's SOC screen searched with BMD's SOC treatment (structure-search admission v3, INCAR policy v2; ``incar_policy``, ``admission``, ``search_plan``, ``job`` and the launch bridge's ``vasp_ncl`` step with zero ``MAGMOM``; Si inputs unchanged): still 80 files, ``ccf35a4e…``. Then BMD's spin-polarisation and DFT+U treatments carried by searches as well (INCAR policy v3, admission v4), the INCAR each step ran archived with its evidence, and finalists planned as ordinary Relaxed Energy calculations (new ``backend/structure_search/finalists.py``): 81 files, ``fdc928c9…``. Then BMD's static k-point standard for every semilocal Static Energy (new ``backend/calculations/static_kpoints.py``; spacing 0.020 1/A, ceil rule): 82 files, ``5da49297…``. Then the ranking step as the BMD Static standard (INCAR policy v4: tetrahedron, KresolStart 0.020, no SOC; search-defaults policy v3): 82 files, ``7aefe7e6…``. Then finalist selection (every distinct structure within 5 meV/atom of the lowest) and finalists given the ordinary Static Energy (``finalists``; search-defaults policy v4): 82 files, ``b83d0697…``. Attempts staged with an earlier
     package are refused with ``runtime_package_changed`` and need a new attempt ID.
     """
 
@@ -1037,7 +1037,7 @@ def test_the_runtime_package_is_the_reviewed_one():
     manifest = build_runtime_package_manifest()
     assert len(manifest) == 82
     assert runtime_package_manifest_digest(manifest) == (
-        "7aefe7e658d42727f2eaf00262a0a4c06a0a43077c30522be3c134d151011540")
+        "b83d069788284c211d7f793a62540eee7ada452ac9b6fdb84a1fe2ba2d9a1ff4")
 
 
 def test_scancel_command_takes_only_a_numeric_job_id():

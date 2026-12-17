@@ -296,7 +296,8 @@ def test_preview_plan_is_built_from_the_spec_defaults(formula):
     assert [row["encut_ev"] for row in plan["search"]["ladder"]] == [
         cutoffs["early"], cutoffs["early"], cutoffs["relaxation"], cutoffs["relaxation"], cutoffs["ranking"],
     ]
-    assert plan["refinement"]["candidates"] == search_defaults_record()["planned_finalist_count"]
+    assert (plan["refinement"]["selection"]["energy_margin_mev_per_atom"]
+            == search_defaults_record()["finalist_energy_margin_mev_per_atom"])
 
 
 def test_preview_module_defines_no_scientific_defaults_of_its_own():

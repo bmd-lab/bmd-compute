@@ -41,8 +41,9 @@ It never reads, copies or writes a POTCAR file: ``Specific/POTCAR_<El>`` are
 copied from the POWER POTCAR library at execution, and their expected
 identities (TITEL, ENMAX, dataset SHA-256) are in the plan. Preparation does
 not contact POWER, start USPEX or VASP, or submit anything; submission,
-monitoring, finalist selection and the adaptive finalist relaxation are not
-implemented yet.
+monitoring and automatic finalist selection and submission are not
+implemented yet (``finalists.select_finalists_from_search`` selects them
+from a finished search).
 
 Equivalent requests, one plan. A formula is reduced to its smallest whole
 formula unit (as the preview always did) and its elements are put in a
@@ -669,12 +670,11 @@ def _build(spec, *, request, provenance_request, runtime_settings, generator, ex
         },
         "refinement": {
             "status": "planned, not yet available",
-            "candidates": spec_module.PLANNED_FINALIST_COUNT,
-            "selection": "lowest search-grade energy per atom, structurally distinct",
+            "selection": finalists.selection_record(),
             **finalists.final_evaluation_record(),
         },
         "not_implemented": [
-            "SLURM submission", "search monitoring", "finalist selection", "automatic finalist submission",
+            "SLURM submission", "search monitoring", "automatic finalist selection", "automatic finalist submission",
         ],
     }
     provenance = {
