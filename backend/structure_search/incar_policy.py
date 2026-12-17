@@ -40,7 +40,7 @@ step  source                             ISIF  IBRION  POTIM  NSW  ENCUT        
 2     USPEX manual INCAR_2               4     1       0.30   55   early               1e-3   1e-2    MP, SIGMA 0.08     Normal
 3     USPEX manual INCAR_3               3     2       0.02   65   relaxation          1e-3   1e-2    MP, SIGMA 0.07     Normal
 4     screening, BMD pass-1 INCAR        3     2       -      99   relaxation          1e-6   -0.01   Gauss, SIGMA 0.2   Accurate
-5     search ranking single point        2     -1      -      0    max(620, relax.)    1e-6   -       Gauss, SIGMA 0.05  Accurate
+5     BMD Static Energy (ranking)        2     -1      -      0    max(620, relax.)    1e-6   -       tetrahedron (-5)   Accurate
 ====  =================================  ====  ======  =====  ===  ==================  =====  ======  =================  ========
 
 - Steps 1-3 set only what the manual's example INCARs set, plus the
@@ -51,26 +51,32 @@ step  source                             ISIF  IBRION  POTIM  NSW  ENCUT        
   retyped here. It is not the BMD geometry relaxation: there is no pass 2, no
   adaptive cutoff probe or refinement, no Custodian, and the k-point mesh is
   USPEX's (``KresolStart``), not pymatgen's.
-- Step 5 gives the search-grade energy USPEX ranks candidates by. USPEX ranks on VASP's
+- Step 5 gives the energy USPEX ranks candidates by (INCAR policy v4, lab
+  decision of 16 Dec 2026): BMD's Static Energy as BMD's generator writes it
+  after a relaxation, at BMD's static k-point standard. USPEX ranks on VASP's
   free energy F, not E0 (Si8 pilot: individual 27 has F = -39.702683 eV and
-  E0 = -39.702789 eV, and ``Individuals_extended`` shows -39.7027). With
-  step 4's SIGMA 0.2, the smearing-entropy term in F would favour metallic
-  candidates, so a single point with Gaussian SIGMA 0.05 follows. Its other
-  settings are those BMD's generator writes for a Static Energy after a
-  relaxation (including ADDGRID), except:
+  E0 = -39.702789 eV, and ``Individuals_extended`` shows -39.7027). With the
+  tetrahedron method (``ISMEAR = -5``) there is no smearing-entropy term, so
+  F = E0. Differences from the ordinary BMD Static Energy:
 
+  - the mesh is applied by USPEX: ``KresolStart`` 0.020 for step 5
+    (``MAX_KRESOL_BY_STEP``) is exactly BMD's static rule
+    N_i = ceil(|b_i| / 0.020 1/A) (``backend/calculations/static_kpoints.py``);
   - ENCUT is ``max(620 eV, relaxation cutoff)``, the rule
     ``docs/methodology.md`` section 3 gives for a static after a relaxation
     without the adaptive geometry record. A search has no adaptive
     refinement, so the managed workflow's ``max(620, E0 + 150)`` does not
     apply;
-  - Gaussian ``SIGMA = 0.05`` replaces the tetrahedron method
-    (``ISMEAR = -5``), which candidates with coarse meshes can have too few
-    k-points for;
   - ``ISIF = 2`` and ``IBRION = -1`` are written explicitly;
+  - SOC is not applied (finalists receive it, below);
   - output-only flags (``OUTPUT_ONLY_STATIC_KEYS``) are dropped: a search
     runs thousands of calculations, and section 9 of the methodology
     excludes output-writing flags from the declared methodology.
+
+  Versions 1-3 replaced the tetrahedron method by Gaussian ``SIGMA = 0.05``
+  on the relaxation mesh (KresolStart 0.04). In the Au pilot that single
+  point mis-ranked fcc by about 12 meV/atom; at spacing 0.020 with the
+  tetrahedron method, 1-atom and 2-atom fcc cells agree to 0.52 meV/atom.
 
 Cutoffs, from the search's POTCARs (:func:`search_cutoff_record`):
 
@@ -103,9 +109,12 @@ treatments set in the BMD stage it corresponds to:
 - steps 1-4 (relaxations) receive what they set in BMD Geometry
   Optimisation (for example ``ISPIN = 2``, the ``LDAU*`` tags and
   ``LMAXMIX``; never SOC, which BMD does not apply to relaxations);
-- step 5 (ranking single point, from BMD's Static Energy) receives what they
-  set in the Static Energy (for SOC: ``LSORBIT``, ``LNONCOLLINEAR``,
-  ``ISYM = 0``, ``SAXIS``, ``GGA_COMPAT``, no ``ISPIN``).
+- step 5 (ranking, from BMD's Static Energy) receives what they set in the
+  Static Energy, except SOC (lab decision of 16 Dec 2026): a SOC static at
+  the static k-point standard costs about 15-25 min and at least 64 GB per
+  small cell, and for Au SOC moved the ranking by only 0.15 meV/atom. Every
+  finalist gets its SOC static from the ordinary BMD calculation of its
+  structure (``backend.structure_search.finalists``).
 
 The composition is fixed, so every candidate of a search is ranked with the
 same Hamiltonian. Two parts of BMD's inputs depend on the candidate and are
@@ -140,6 +149,7 @@ from backend.calculations.geometry_relaxation import (
 )
 from backend.calculations.registry import CalculationValidationError
 from backend.calculations.resources import DEFAULT_NCORE
+from backend.calculations.static_kpoints import STATIC_KPOINT_SPACING
 from backend.calculations.vasp_stage_definitions import ENCUT_STATIC_FINAL_DEFAULT
 from backend.structure_search.potcar import POTCAR_FUNCTIONAL, bmd_potcar_symbols
 from backend.structure_search.step_validity import STEP_VALIDITY, policy_record as step_validity_policy_record
@@ -151,7 +161,11 @@ INCAR_POLICY_ID = "bmd_compute.structure_search_incar"
 # treatment BMD applies (spin polarisation, DFT+U, SOC) reaches the steps
 # as it reaches the corresponding BMD stages (see the module docstring).
 # Compositions BMD applies no treatment to get exactly the version-1 INCARs.
-INCAR_POLICY_VERSION = 3
+# Version 4 (lab decision, 16 Dec 2026): step 5 is BMD's Static Energy as
+# generated, with tetrahedron smearing (no Gaussian SIGMA 0.05 override) and
+# BMD's static k-point standard (KresolStart 0.020), and without SOC, which
+# finalists receive from their ordinary BMD calculation.
+INCAR_POLICY_VERSION = 4
 
 LAB_DECISIONS = (
     {
@@ -212,6 +226,28 @@ LAB_DECISIONS = (
             "origin must not change the methodology of its final energy: finalists get the ordinary "
             "BMD Compute calculation (this supersedes 'plain-PBE static energies' above). Search "
             "fitness uses consistent energies within a search, from BMD's treatments of the composition."
+        ),
+    },
+    {
+        "topic": "Ranking step and the BMD Static standard",
+        "date": "2026-12-16",
+        "decided_by": "Lee Burton",
+        "recorded_in": "Au structure-search investigation: definitive standards plan (draft 2, design simplified)",
+        "rule": (
+            "Use USPEX's own approach: its relaxation steps at BMD's geometry settings, then a final "
+            "static step at the BMD Static standard (spacing 0.020 1/A ceil rule, tetrahedron, BMD's "
+            "static cutoff). Ranking comes from that step; the Gaussian SIGMA 0.05 single point is removed."
+        ),
+    },
+    {
+        "topic": "SOC in the search",
+        "date": "2026-12-16",
+        "decided_by": "Lee Burton",
+        "recorded_in": "Au structure-search investigation: decision D1 and step-5 SOC choice",
+        "rule": (
+            "The ranking step carries BMD's treatments of the composition except SOC. Every finalist "
+            "gets an SOC static where BMD's automatic treatments require it. For Au, SOC moved the "
+            "ranking by 0.15 meV/atom, well inside the finalist margin."
         ),
     },
 )
@@ -276,8 +312,9 @@ MANUAL_STEPS: tuple[Mapping[str, Any], ...] = (
      "IBRION": 2, "POTIM": 0.02, "ISIF": 3, "ISMEAR": 1, "SIGMA": 0.07},
 )
 
-# Step 5 overrides of BMD's static-after-relaxation INCAR.
-RANKING_SMEARING: Mapping[str, Any] = {"ISMEAR": 0, "SIGMA": 0.05}
+# Step 5 overrides of BMD's static-after-relaxation INCAR. (INCAR policy
+# versions 1-3 also replaced its tetrahedron smearing by Gaussian SIGMA 0.05;
+# that override was the cause of the Au pilot's ranking error and is gone.)
 RANKING_IONIC: Mapping[str, Any] = {"ISIF": 2, "IBRION": -1, "NSW": 0}
 # Output-writing flags of BMD's Static Energy that the ranking single point
 # drops (docs/methodology.md section 9: not part of the declared methodology).
@@ -317,9 +354,15 @@ NONCOLLINEAR_EXECUTABLE = "vasp_ncl"
 BMD_RECIPROCAL_DENSITY = 64
 BMD_EQUIVALENT_KRESOL = BMD_RECIPROCAL_DENSITY ** (-1.0 / 3.0) / (2.0 * math.pi)
 BMD_STANDARD_MAX_KRESOL = 0.04
+# Step 5 is BMD's Static Energy, so its mesh is BMD's static k-point standard
+# (backend/calculations/static_kpoints.py): N_i = ceil(|b_i| / 0.020 1/A),
+# which is exactly USPEX's KresolStart rule at 0.020 (lab decision, 16 Dec 2026).
+BMD_STATIC_MAX_KRESOL = STATIC_KPOINT_SPACING
 
-# Steps (1-based) whose KresolStart must meet BMD_STANDARD_MAX_KRESOL.
+# Steps (1-based) whose KresolStart must meet BMD's k-point policy, and the
+# coarsest value each step may use.
 BMD_STANDARD_STEPS = (4, 5)
+MAX_KRESOL_BY_STEP: Mapping[int, float] = {4: BMD_STANDARD_MAX_KRESOL, 5: BMD_STATIC_MAX_KRESOL}
 
 ENCUT_BELOW_ENMAX_CODE = "encut_below_potcar_enmax"
 POTCAR_ENMAX_MISMATCH_CODE = "potcar_enmax_differs_from_cutoff_record"
@@ -332,7 +375,8 @@ STEP_SOURCES = (
     "USPEX manual INCAR_3 (section 3.1)",
     f"BMD Geometry Optimisation pass-1 INCAR settings ({PROTOCOL_ID}/{PROTOCOL_VERSION}), "
     "used for screening only",
-    "BMD Static Energy INCAR settings with Gaussian SIGMA 0.05, used for search ranking only",
+    "BMD Static Energy INCAR settings and static k-point standard (tetrahedron, "
+    "KresolStart 0.020), without SOC, used for search ranking",
 )
 # What each step is for. Every step is search-grade; none is a BMD final result.
 STEP_ROLES = (
@@ -527,6 +571,8 @@ class BmdStageInputs:
     plain_static: Mapping[str, Any]
     pass_1_moments: tuple | None
     static_moments: tuple | None
+    ranking_static: Mapping[str, Any] = None  # type: ignore[assignment]
+    ranking_static_moments: tuple | None = None
 
 
 def _placeholder_structure(elements: tuple[str, ...], counts: tuple[int, ...]):
@@ -592,7 +638,9 @@ def _bmd_stage_incars(
         freeze_plane_wave_cutoffs,
         protocol_relaxation_stages,
     )
-    from backend.calculations.models import StageSpec, StageType, Theory, WorkflowSpec
+    from dataclasses import replace
+
+    from backend.calculations.models import Modifier, StageSpec, StageType, Theory, WorkflowSpec
     from backend.calculations.potcar_record import input_set_potcar_symbols
     from backend.generated_inputs import generated_input_stage_previews
 
@@ -632,17 +680,32 @@ def _bmd_stage_incars(
     def incar(preview):
         return {key: _plain(value) for key, value in dict(preview["input_set"].incar).items()}
 
-    pass_1, static = incar(treated[0]), incar(treated[2])
+    # The ranking step's Static Energy: every treatment BMD applies except SOC,
+    # which finalists receive from their ordinary BMD calculation (lab
+    # decision of 16 Dec 2026).
+    resolved = resolution.resolved_workflow
+    if any(Modifier.SOC in stage.modifiers for stage in resolved.stages):
+        without_soc = replace(resolved, stages=tuple(
+            replace(stage, modifiers=frozenset(m for m in stage.modifiers if m is not Modifier.SOC))
+            for stage in resolved.stages
+        ))
+        ranking_preview = previews(without_soc)[2]
+    else:
+        ranking_preview = treated[2]
+
+    pass_1, static, ranking_static = incar(treated[0]), incar(treated[2]), incar(ranking_preview)
     pass_1_moments = _moments_by_element(pass_1, structure, elements)
     static_moments = _moments_by_element(static, structure, elements)
+    ranking_static_moments = _moments_by_element(ranking_static, structure, elements)
     stripped = [
         {key: value for key, value in settings.items() if key != "MAGMOM"}
-        for settings in (pass_1, static, incar(plain[0]), incar(plain[2]))
+        for settings in (pass_1, static, incar(plain[0]), incar(plain[2]), ranking_static)
     ]
     return BmdStageInputs(
         elements=elements, applied=applied,
         pass_1=stripped[0], static=stripped[1], plain_pass_1=stripped[2], plain_static=stripped[3],
         pass_1_moments=pass_1_moments, static_moments=static_moments,
+        ranking_static=stripped[4], ranking_static_moments=ranking_static_moments,
     )
 
 
@@ -726,7 +789,7 @@ def incar_ladder(
     cutoffs = ladder_cutoffs(cutoff_record)
     inputs = bmd_stage_inputs(cutoff_record, counts=counts)
     relaxation_treatment = _treatment_settings(inputs.pass_1, inputs.plain_pass_1)
-    static_treatment = _treatment_settings(inputs.static, inputs.plain_static)
+    ranking_treatment = _treatment_settings(inputs.ranking_static, inputs.plain_static)
 
     manual = []
     for step in MANUAL_STEPS:
@@ -739,13 +802,17 @@ def incar_ladder(
             )
         settings.update(_sorted(relaxation_treatment))
         manual.append(settings)
-    ranking = {key: value for key, value in inputs.static.items() if key not in OUTPUT_ONLY_STATIC_KEYS}
+    # Step 5 is BMD's Static Energy as generated (tetrahedron smearing
+    # included), without SOC; its mesh is BMD's static k-point standard,
+    # applied by USPEX through KresolStart (require_spec_matches_ladder).
+    ranking = {
+        key: value for key, value in inputs.ranking_static.items() if key not in OUTPUT_ONLY_STATIC_KEYS
+    }
     ranking.update(RANKING_IONIC)
-    ranking.update(RANKING_SMEARING)
     ranking["ENCUT"] = cutoffs["ranking"]
     rows = (*manual, _sorted(inputs.pass_1), _sorted(ranking))
-    treatments = (*[relaxation_treatment] * 4, static_treatment)
-    moments = (*[inputs.pass_1_moments] * 4, inputs.static_moments)
+    treatments = (*[relaxation_treatment] * 4, ranking_treatment)
+    moments = (*[inputs.pass_1_moments] * 4, inputs.ranking_static_moments)
 
     steps = []
     for index, (source, settings) in enumerate(zip(STEP_SOURCES, rows), start=1):
@@ -774,8 +841,10 @@ def require_spec_matches_ladder(spec) -> None:
     """Check a search's KresolStart values against the ladder and BMD k-point policy.
 
     The spec must have one KresolStart value per ladder step, and the
-    BMD-standard steps (4 and 5) must be at least as dense as BMD's k-point
-    policy. Steps 1-3 use the user's values.
+    BMD-standard steps must be at least as dense as BMD's k-point policy for
+    the stage they correspond to (``MAX_KRESOL_BY_STEP``): step 4 BMD's
+    relaxation mesh (0.04), step 5 BMD's static k-point standard (0.020).
+    Steps 1-3 use the user's values.
     """
 
     kresol = tuple(spec.kresol_start)
@@ -789,15 +858,15 @@ def require_spec_matches_ladder(spec) -> None:
         )
     too_coarse = [
         step for step in BMD_STANDARD_STEPS
-        if kresol[step - 1] > BMD_STANDARD_MAX_KRESOL + 1e-12
+        if kresol[step - 1] > MAX_KRESOL_BY_STEP[step] + 1e-12
     ]
     if too_coarse:
+        limits = ", ".join(f"step {step}: {MAX_KRESOL_BY_STEP[step]}" for step in BMD_STANDARD_STEPS)
         raise IncarPolicyError(
             f"KresolStart for step(s) {', '.join(map(str, too_coarse))} is coarser than "
-            f"BMD's k-point policy allows ({BMD_STANDARD_MAX_KRESOL} x 2 pi / A).",
+            f"BMD's k-point policy allows ({limits}; x 2 pi / A).",
             code="kresol_coarser_than_bmd_policy",
-            suggestion=f"Use KresolStart of at most {BMD_STANDARD_MAX_KRESOL} for steps "
-                       f"{', '.join(map(str, BMD_STANDARD_STEPS))}.",
+            suggestion=f"Use KresolStart of at most {limits}.",
             steps=too_coarse,
         )
 
@@ -936,7 +1005,7 @@ def treatments_record(
         "applied": [dict(t) for t in inputs.applied],
         "elements": list(inputs.elements),
         "formula_unit_counts": None if counts is None else [int(n) for n in counts],
-        "rule": "steps 1-4 carry BMD's Geometry Optimisation treatments; step 5 BMD's Static Energy treatments",
+        "rule": "steps 1-4 carry BMD's Geometry Optimisation treatments; step 5 BMD's Static Energy treatments except SOC (finalists receive SOC)",
         "steps": [
             {
                 "step": step.number,
@@ -1011,6 +1080,7 @@ def incar_policy_record(
         ],
         "bmd_standard_steps": list(BMD_STANDARD_STEPS),
         "bmd_standard_max_kresol": BMD_STANDARD_MAX_KRESOL,
+        "max_kresol_by_step": {str(step): value for step, value in MAX_KRESOL_BY_STEP.items()},
         "values_needing_lab_decision": dict(VALUES_NEEDING_LAB_DECISION),
         **({"bmd_treatments": treatments} if treatments else {}),
     }
@@ -1031,6 +1101,8 @@ __all__ = [
     "BMD_EQUIVALENT_KRESOL",
     "BMD_STAGE_MISMATCH_CODE",
     "BMD_STANDARD_MAX_KRESOL",
+    "BMD_STATIC_MAX_KRESOL",
+    "MAX_KRESOL_BY_STEP",
     "BMD_STANDARD_STEPS",
     "DEFAULT_RANKS_PER_RELAXATION",
     "EARLY_STEP_ENCUT_MULTIPLIER",
@@ -1049,7 +1121,6 @@ __all__ = [
     "OUTPUT_ONLY_STATIC_KEYS",
     "POTCAR_ENMAX_MISMATCH_CODE",
     "RANKING_IONIC",
-    "RANKING_SMEARING",
     "EQUIVALENT_TO_BMD_ADAPTIVE_RELAXATION",
     "SEARCH_ENERGY_GRADE",
     "COMPOSITION_TREATMENTS",

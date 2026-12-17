@@ -465,11 +465,11 @@ Scope (`backend/structure_search/admission.py`, policy
 ambient-pressure (`ExternalPressure = 0`) PBE searches. No composition is
 refused for BMD's automatic treatments. The treatments section 2 decides from
 the composition alone (spin polarisation, DFT+U, SOC) are taken from BMD's
-resolver and generators and applied as BMD applies them (INCAR policy v3):
+resolver and generators and applied as BMD applies them (INCAR policy v4):
 the relaxation steps 1-4 carry what they set in Geometry Optimisation
-(for example `ISPIN = 2`, the `LDAU*` tags, `LMAXMIX`), the ranking single
-point (step 5) what they set in the Static Energy (for SOC: `LSORBIT`,
-`LNONCOLLINEAR`, `ISYM = 0`, `SAXIS`, `GGA_COMPAT`, run with `vasp_ncl`).
+(for example `ISPIN = 2`, the `LDAU*` tags, `LMAXMIX`), the ranking step
+(step 5) what they set in the Static Energy except SOC. SOC reaches
+finalists only (lab decision, 16 Dec 2026).
 BMD's start moments, one per element, are written as `MAGMOM` for each
 candidate's atoms by the launch bridge.
 DFT-D3 depends on bonded connectivity and is not part of a search's fitness. Final energies of
@@ -541,7 +541,7 @@ depend only on the search's POTCARs, are set once per search.
 | 2 | USPEX manual INCAR_2 | 4 | 1 / 0.30 | 55 | early | 1e-3 | 0.01 | MP, `SIGMA = 0.08` | Normal |
 | 3 | USPEX manual INCAR_3 | 3 | 2 / 0.02 | 65 | relaxation | 1e-3 | 0.01 | MP, `SIGMA = 0.07` | Normal |
 | 4 | screening relaxation with BMD Geometry Optimisation pass-1 INCAR settings | 3 | 2 | 99 | relaxation | 1e-6 | -0.01 | Gaussian, `SIGMA = 0.2` | Accurate |
-| 5 | search ranking single point | 2 | -1 | 0 | ranking | 1e-6 | — | Gaussian, `SIGMA = 0.05` | Accurate |
+| 5 | BMD Static standard (ranking) | 2 | -1 | 0 | ranking | 1e-6 | — | tetrahedron (`ISMEAR = -5`), `KresolStart` 0.020 | Accurate |
 
 - **Steps 1–3** set only the tags of the manual's example INCARs, plus the
   search-wide tags below. They set no `ALGO`, `LREAL`, `LASPH`, `NELM` or
@@ -553,19 +553,24 @@ depend only on the search's POTCARs, are set once per search.
   in the table. It is not the BMD protocol: no pass 2, no adaptive probe or
   refinement, no Custodian, and USPEX's k-point mesh. The provenance record
   (`step_4_incar_source`) says so.
-- **Step 5** gives the search-grade energy USPEX ranks candidates by. USPEX ranks on VASP's
+- **Step 5** gives the energy USPEX ranks candidates by: the BMD Static
+  standard (INCAR policy v4, Lee Burton, 16 Dec 2026). USPEX ranks on VASP's
   free energy F, not E0: in the Si8 pilot, individual 27 has
   F = −39.702683 eV and E0 = −39.702789 eV, and `Individuals_extended` shows
-  −39.7027. With step 4's `SIGMA = 0.2`, the smearing-entropy term in F would
-  favour metallic candidates. Step 5 is BMD's Static Energy after a
-  relaxation as its generator writes it (`ALGO = Normal`, `ADDGRID = True`,
-  `LASPH`, `NELM = 200`), with these changes:
-  - Gaussian `SIGMA = 0.05` instead of the tetrahedron method, which
-    candidates with coarse meshes can have too few k-points for;
+  −39.7027. The tetrahedron method has no smearing-entropy term, so F = E0.
+  Step 5 is BMD's Static Energy after a relaxation as its generator writes it
+  (`ALGO = Normal`, `ADDGRID = True`, `LASPH`, `NELM = 200`, `ISMEAR = -5`)
+  on BMD's static k-point standard (section 4), which USPEX applies as
+  `KresolStart` 0.020, with these changes:
+  - SOC is not applied (finalists receive it);
   - `ISIF = 2` and `IBRION = −1` written explicitly;
   - the output-only flags (`NEDOS`, `LORBIT`, `LVTOT`, `LAECHG`, `LELF`)
     dropped. Section 9 excludes these from the methodology, and a search runs
     thousands of single points.
+
+  INCAR policy v1–v3 used Gaussian `SIGMA = 0.05` on the relaxation mesh
+  (`KresolStart` 0.04) here. In the Au pilot (Dec 2026) that single point
+  mis-ranked fcc Au by about 12 meV/atom.
 
 Cutoffs (`ladder_cutoffs`):
 

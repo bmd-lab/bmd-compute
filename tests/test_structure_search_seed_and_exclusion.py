@@ -90,7 +90,7 @@ def _si8_spec(**changes):
     # The input-writer golden search (tests/test_structure_search_input_writer.py).
     spec = StructureSearchSpec(
         elements=("Si",), counts=(8,), min_atoms=8, max_atoms=8,
-        num_generations=20, stop_criterion=8, kresol_start=(0.1, 0.08, 0.06, 0.04, 0.04),
+        num_generations=20, stop_criterion=8, kresol_start=(0.1, 0.08, 0.06, 0.04, 0.020),
         walltime="48:00:00", population_size=12, initial_population_size=24,
     )
     return replace(spec, **changes) if changes else spec

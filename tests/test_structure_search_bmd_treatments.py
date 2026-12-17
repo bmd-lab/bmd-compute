@@ -4,9 +4,9 @@ BMD's resolver (default_treatments.resolve_default_treatments) decides spin
 polarisation, DFT+U and SOC for a composition (docs/methodology.md section 2).
 A search uses the same decision, taken from the resolver and BMD's
 generators: relaxation steps 1-4 carry what BMD sets in Geometry
-Optimisation, the ranking step 5 what it sets in the Static Energy. The
-candidate-dependent parts (vasp_ncl, MAGMOM per atom) come from the launch
-bridge. Compositions BMD treats with nothing keep exactly their inputs.
+Optimisation, the ranking step 5 what it sets in the Static Energy except
+SOC, which finalists receive (INCAR policy v4, lab decision 16 Dec 2026).
+The candidate-dependent part (MAGMOM per atom) comes from the launch bridge.
 """
 
 from __future__ import annotations
@@ -54,8 +54,15 @@ def _ladder(elements, counts=None):
     return incar_policy.incar_ladder(incar_policy.search_cutoff_record(elements), counts=counts)
 
 
-def _ordinary_stage_incars(structure):
-    """INCARs of an ordinary BMD Relaxed Energy calculation of ``structure`` (pass 1, static), MAGMOM kept."""
+def _ordinary_stage_incars(structure, *, without_soc=False):
+    """INCARs of an ordinary BMD Relaxed Energy calculation of ``structure`` (pass 1, static), MAGMOM kept.
+
+    ``without_soc``: the same calculation with every treatment BMD applies except SOC
+    (what the ranking step carries); the applied treatments are still those BMD decides.
+    """
+    from dataclasses import replace
+
+    from backend.calculations.models import Modifier
 
     from backend.calculations.default_treatments import resolve_default_treatments
     from backend.calculations.geometry_relaxation import freeze_plane_wave_cutoffs
@@ -63,7 +70,13 @@ def _ordinary_stage_incars(structure):
     from backend.generated_inputs import generated_input_stage_previews
 
     resolved = resolve_default_treatments(structure, desired_output_workflow_spec("relaxed_energy"))
-    workflow = freeze_plane_wave_cutoffs(structure, resolved.resolved_workflow, potcar_functional="PBE_64")
+    workflow = resolved.resolved_workflow
+    if without_soc:
+        workflow = replace(workflow, stages=tuple(
+            replace(stage, modifiers=frozenset(m for m in stage.modifiers if m is not Modifier.SOC))
+            for stage in workflow.stages
+        ))
+    workflow = freeze_plane_wave_cutoffs(structure, workflow, potcar_functional="PBE_64")
     previews = generated_input_stage_previews(structure, workflow, potcar_functional="PBE_64")
     incar = lambda i: {k: incar_policy._plain(v) for k, v in dict(previews[i]["input_set"].incar).items()}  # noqa: E731
     return incar(0), incar(2), [t.consideration_id for t in resolved.applied_treatments]
@@ -75,7 +88,6 @@ def _expected_ladder_steps(pass_1, static, elements):
     step_4 = {k: v for k, v in pass_1.items() if k != "MAGMOM"}
     step_5 = {k: v for k, v in static.items() if k not in incar_policy.OUTPUT_ONLY_STATIC_KEYS and k != "MAGMOM"}
     step_5.update(incar_policy.RANKING_IONIC)
-    step_5.update(incar_policy.RANKING_SMEARING)
     step_5["ENCUT"] = incar_policy.ladder_cutoffs(incar_policy.search_cutoff_record(elements))["ranking"]
     out = []
     for number, settings in ((4, step_4), (5, step_5)):
@@ -127,13 +139,16 @@ def _prototype(name):
     ("WO2", ("W", "O"), (1, 2), ["dftu.mp_oxide_fluoride", "soc.heavy_elements"]),
 ])
 def test_ranking_and_last_relaxation_step_equal_an_ordinary_bmd_calculation(name, elements, counts, treatments):
-    """Steps 4 and 5 are exactly what BMD writes for an ordinary calculation of a multi-atom cell,
-    and the bridge's MAGMOM equals the ordinary MAGMOM for those atoms."""
+    """Step 4 is exactly what BMD writes for an ordinary calculation of a multi-atom cell, step 5
+    the same calculation's Static Energy without SOC, and the bridge's MAGMOM equals the ordinary
+    MAGMOM for those atoms."""
 
     structure = _prototype(name)
     species = [site.specie.symbol for site in structure]
-    pass_1, static, applied = _ordinary_stage_incars(structure)
+    pass_1, _, applied = _ordinary_stage_incars(structure)
+    _, static, _ = _ordinary_stage_incars(structure, without_soc=True)
     assert sorted(applied) == sorted(treatments)
+    assert not static.get("LSORBIT")
     ladder = _ladder(elements, counts)
     step_4, step_5 = _expected_ladder_steps(pass_1, static, elements)
     assert dict(ladder[3].settings) == step_4
@@ -153,16 +168,14 @@ def test_ranking_and_last_relaxation_step_equal_an_ordinary_bmd_calculation(name
 
 
 @pytest.mark.parametrize("elements", [("Au",), ("Au", "Al"), ("Au", "Si")])
-def test_soc_only_on_the_ranking_step_as_in_bmd(elements):
+def test_soc_is_left_to_the_finalists(elements):
+    # INCAR policy v4: no step of a search carries SOC; every finalist gets BMD's SOC static.
     ladder = _ladder(elements)
-    assert [step.noncollinear for step in ladder] == [False] * 4 + [True]
-    for step in ladder[:4]:
+    assert [step.noncollinear for step in ladder] == [False] * 5
+    for step in ladder:
         assert not set(SOC_TAGS) & set(step.settings) and step.settings["ISPIN"] == 1
-        assert step.start_moments is None
-    ranking = ladder[4].settings
-    assert {key: ranking[key] for key in SOC_TAGS} == SOC_TAGS
-    assert "ISPIN" not in ranking and "MAGMOM" not in ranking
-    assert all(list(v) == [0.0, 0.0, 0.0] for v in ladder[4].start_moments.values())
+        assert step.start_moments is None and "MAGMOM" not in step.settings
+    assert ladder[4].settings["ISMEAR"] == -5
 
 
 def test_spin_and_dft_u_reach_every_relaxation_step():
@@ -196,9 +209,11 @@ def test_compositions_without_treatments_have_no_record_and_unchanged_steps():
 def test_treatments_record_states_executables_and_moments():
     record = incar_policy.treatments_record(incar_policy.search_cutoff_record(["Ir", "O"]), counts=[1, 2])
     assert [t["consideration_id"] for t in record["applied"]] == ["spin.composition_screen", "soc.heavy_elements"]
-    assert [row["executable"] for row in record["steps"]] == ["vasp_std"] * 4 + [NONCOLLINEAR_EXECUTABLE]
+    assert [row["executable"] for row in record["steps"]] == ["vasp_std"] * 5  # SOC: finalists only
+    assert NONCOLLINEAR_EXECUTABLE not in [row["executable"] for row in record["steps"]]
     assert record["steps"][0]["start_moments"] == {"Ir": 0.6, "O": 0.6}
-    assert record["steps"][4]["start_moments"] == {"Ir": [0.0, 0.0, 0.6], "O": [0.0, 0.0, 0.6]}
+    assert record["steps"][4]["start_moments"] == {"Ir": 0.6, "O": 0.6}
+    assert "except SOC" in record["rule"]
     assert record["verified_on_power"] is False
 
 
@@ -373,41 +388,32 @@ def _specific(tmp_path, plan) -> Path:
     return specific
 
 
-def test_fake_au_search_runs_step_5_non_collinear_with_bmds_moments(tmp_path):
-    """The five steps, validity checks and ranking energies through the real bridge, with fake VASP.
-
-    The fake USPEX's candidate is one Si atom (POSCAR species "Si"), so the Au plan's
-    moments are given for Si here: what is checked is the bridge's mechanics.
-    """
+def test_fake_au_search_runs_every_step_collinear(tmp_path):
+    """INCAR policy v4: an Au search carries no SOC, so every step runs vasp_std with nothing
+    appended, through the real bridge with fake VASP; SOC is left to the finalists."""
 
     plan = build_search_plan_from_formula("Au", generator=GENERATOR)
     launch = treatment_launch_settings(plan.record["screening_and_ranking"]["bmd_treatments"])
-    assert launch["noncollinear_steps"] == frozenset({5})
-    launch["start_moments"] = {step: [["Si", moment] for _, moment in pairs]
-                               for step, pairs in launch["start_moments"].items()}
+    assert launch["noncollinear_steps"] == frozenset()
+    assert not launch["start_moments"]
     rig = _rig(tmp_path / "rig")
     results = _fake_search(rig, _specific(tmp_path, plan), **launch)
     for name, result in results.items():
         assert result["exit_codes"] == [0] * 5 and len(result["energies"]) == 5
         launches = [json.loads(line) for line in (rig.search / name / "bmd_launch.jsonl").read_text().splitlines()]
-        assert [record["argv"][-1] for record in launches] == ["vasp_std"] * 4 + ["vasp_ncl"]
-        assert [record.get("incar_appended") for record in launches] == [None] * 4 + ["MAGMOM = 3*0"]
-    # Provenance: every step's archived record holds the INCAR VASP ran and the line appended to it.
+        assert [record["argv"][-1] for record in launches] == ["vasp_std"] * 5
+        assert [record.get("incar_appended") for record in launches] == [None] * 5
+    # Provenance: every step's archived record holds the INCAR VASP ran.
     records = [json.loads(path.read_text()) for path in (rig.search / "bmd_evidence" / "steps").glob("*/record.json")]
     assert len(records) == 10
     for record in records:
         archived = (rig.search / "bmd_evidence" / "steps" / record["id"] / "INCAR").read_text()
         assert record["input_incar"]["archived"] is True
-        if record["step"] == 5:
-            assert record["launch"]["incar_appended"] == "MAGMOM = 3*0" and archived.endswith("MAGMOM = 3*0\n")
-        else:
-            assert "incar_appended" not in record["launch"] and "MAGMOM" not in archived
+        assert "incar_appended" not in record["launch"] and "MAGMOM" not in archived
     for run in rig.srun_records():
+        assert run["argv"][-1] == "vasp_std" and "LSORBIT" not in run["incar"] and "MAGMOM" not in run["incar"]
         if run["key"].endswith(":5"):
-            assert run["argv"][-1] == "vasp_ncl"
-            assert "LSORBIT = .TRUE." in run["incar"] and run["incar"].endswith("MAGMOM = 3*0\n")
-        else:
-            assert run["argv"][-1] == "vasp_std" and "LSORBIT" not in run["incar"] and "MAGMOM" not in run["incar"]
+            assert "ISMEAR = -5" in run["incar"]
 
 
 def test_fake_spin_search_writes_moments_on_every_step(tmp_path):

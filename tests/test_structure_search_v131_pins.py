@@ -14,6 +14,11 @@ Structure-search admission v4 and INCAR policy v3 (compositions are searched wit
 spin polarisation, DFT+U, SOC) and the finalist record (ordinary Relaxed Energy calculations) changed every plan
 digest again, because each plan records them. These requests contain no
 SOC element: their resource acknowledgements, ``INPUT.txt`` files and INCARs are unchanged.
+
+INCAR policy v4 and search-defaults policy v3 (16 Dec 2026: step 5 is the BMD Static standard, tetrahedron
+smearing and KresolStart 0.020, without SOC) changed every plan digest, every ``INPUT.txt`` (step 5's KresolStart)
+and the Si ladder's ``INCAR_5`` (``ISMEAR = -5`` instead of 0). Steps 1-4 and the resource acknowledgements are
+unchanged.
 """
 
 from __future__ import annotations
@@ -24,7 +29,7 @@ SHARED = {"STRUCTURE_SEARCH_PARALLEL_RELAXATIONS": 3, "STRUCTURE_SEARCH_RANKS_PE
           "STRUCTURE_SEARCH_EXCLUSIVE_NODE": False, "STRUCTURE_SEARCH_JOB_MEMORY": "32G",
           "STRUCTURE_SEARCH_LAUNCH_MODE": "srun_steps"}
 SI8_SPEC = dict(elements=["Si"], counts=[8], min_atoms=8, max_atoms=8, num_generations=20, stop_criterion=8,
-                kresol_start=[0.1, 0.08, 0.06, 0.04, 0.04], walltime="48:00:00", population_size=12,
+                kresol_start=[0.1, 0.08, 0.06, 0.04, 0.020], walltime="48:00:00", population_size=12,
                 initial_population_size=24)
 # The frozen five-step ladder for Si (Diagnostic A, Experiment E and the Si8 benchmark design).
 SI_LADDER_SHA256 = {
@@ -32,7 +37,7 @@ SI_LADDER_SHA256 = {
     "INCAR_2": "3fdfff7bde3712b3185ae2a21c10b36c5eddfce284e0662eaafc101150238b09",
     "INCAR_3": "48fe4194602f06dc5813d67efb60611315a541d56e532bf9336495648283c166",
     "INCAR_4": "e0c6e6f3fa870ed266dae9f31b813a3734f4a3376f1ceb0ab86b03cef3f2fe38",
-    "INCAR_5": "d0c740ca0955a357ad5d2bd6d674b7cb01d156549dc821b388fd313bc447b060",
+    "INCAR_5": "487867f76466eeb55fd5b36d8dc63a5c0de6c4c81fabcd3f2d536ddeea4d7ddd",  # INCAR policy v4: ISMEAR -5
 }
 
 PINS = [

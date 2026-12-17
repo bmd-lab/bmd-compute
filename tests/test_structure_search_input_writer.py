@@ -35,14 +35,14 @@ def _mg2sio4():
     return StructureSearchSpec(
         elements=("Mg", "Si", "O"), counts=(2, 1, 4), min_atoms=7, max_atoms=14,
         num_generations=40, stop_criterion=15,
-        kresol_start=(0.12, 0.10, 0.08, 0.04, 0.04), walltime="120:00:00",
+        kresol_start=(0.12, 0.10, 0.08, 0.04, 0.020), walltime="120:00:00",
     )
 
 
 def _si8():
     return StructureSearchSpec(
         elements=("Si",), counts=(8,), min_atoms=8, max_atoms=8,
-        num_generations=20, stop_criterion=8, kresol_start=(0.1, 0.08, 0.06, 0.04, 0.04),
+        num_generations=20, stop_criterion=8, kresol_start=(0.1, 0.08, 0.06, 0.04, 0.020),
         walltime="48:00:00", population_size=12, initial_population_size=24,
     )
 
@@ -132,7 +132,7 @@ def test_nonzero_pressure_is_never_written(tmp_path):
     spec = StructureSearchSpec(
         elements=("Mg", "Si", "O"), counts=(2, 1, 4), min_atoms=7, max_atoms=14,
         num_generations=40, stop_criterion=15,
-        kresol_start=(0.12, 0.10, 0.08, 0.04, 0.04), walltime="120:00:00",
+        kresol_start=(0.12, 0.10, 0.08, 0.04, 0.020), walltime="120:00:00",
         external_pressure_gpa=10,
     )
     with pytest.raises(StructureSearchAdmissionError) as excinfo:
@@ -144,7 +144,7 @@ def test_nonzero_pressure_is_never_written(tmp_path):
 def test_inadmissible_spec_is_never_written(tmp_path):
     spec = StructureSearchSpec(
         elements=("Fe", "O"), counts=(2, 3), min_atoms=5, max_atoms=10, num_generations=5,
-        stop_criterion=3, kresol_start=(0.12, 0.10, 0.08, 0.04, 0.04), walltime="1:00:00",
+        stop_criterion=3, kresol_start=(0.12, 0.10, 0.08, 0.04, 0.020), walltime="1:00:00",
         external_pressure_gpa=5.0,  # ambient pressure only
     )
     with pytest.raises(StructureSearchAdmissionError):
