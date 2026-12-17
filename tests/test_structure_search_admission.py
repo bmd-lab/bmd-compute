@@ -20,7 +20,7 @@ def _spec(elements=("Si", "O"), counts=(1, 2), **overrides):
         max_atoms=4 * sum(counts),
         num_generations=10,
         stop_criterion=5,
-        kresol_start=(0.12, 0.10, 0.08, 0.04, 0.04),
+        kresol_start=(0.12, 0.10, 0.08, 0.04, 0.020),
         walltime="24:00:00",
     )
     values.update(overrides)

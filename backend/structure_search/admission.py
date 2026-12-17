@@ -204,7 +204,7 @@ def admission_scope_record() -> dict:
         "applied_treatments": [
             "BMD's automatic treatments of the composition (spin polarisation, DFT+U, SOC), from "
             "default_treatments.resolve_composition_treatments, on the steps BMD applies them to "
-            "(incar_policy.treatments_record)",
+            "(incar_policy.treatments_record); SOC reaches finalists only, not the search ranking",
         ],
         "not_screened": ["DFT-D3 dispersion (depends on a structure's bonded connectivity)"],
         "limits": {

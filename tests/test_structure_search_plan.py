@@ -65,7 +65,7 @@ def _si8_spec():
     # The input-writer golden search (tests/test_structure_search_input_writer.py).
     return StructureSearchSpec(
         elements=("Si",), counts=(8,), min_atoms=8, max_atoms=8,
-        num_generations=20, stop_criterion=8, kresol_start=(0.1, 0.08, 0.06, 0.04, 0.04),
+        num_generations=20, stop_criterion=8, kresol_start=(0.1, 0.08, 0.06, 0.04, 0.020),
         walltime="48:00:00", population_size=12, initial_population_size=24,
     )
 
@@ -74,7 +74,7 @@ def _mg2sio4_spec():
     return StructureSearchSpec(
         elements=("Mg", "Si", "O"), counts=(2, 1, 4), min_atoms=7, max_atoms=14,
         num_generations=40, stop_criterion=15,
-        kresol_start=(0.12, 0.10, 0.08, 0.04, 0.04), walltime="120:00:00",
+        kresol_start=(0.12, 0.10, 0.08, 0.04, 0.020), walltime="120:00:00",
     )
 
 
@@ -114,7 +114,7 @@ def test_plan_has_every_required_section():
         assert {"TITEL", "ENMAX", "dataset_sha256", "staged_at_execution_as"} <= set(row)
     assert record["potcar"]["contains_potcar_contents"] is False
     assert record["potcar"]["functional"] == "PBE_64"
-    assert [row["kresol"] for row in record["kpoints"]["steps"]] == [0.12, 0.10, 0.08, 0.04, 0.04]
+    assert [row["kresol"] for row in record["kpoints"]["steps"]] == [0.12, 0.10, 0.08, 0.04, 0.020]
     assert record["kpoints"]["steps"][3]["bmd_policy_bound"]["max_kresol"] == incar_policy.BMD_STANDARD_MAX_KRESOL
     assert record["kpoints"]["steps"][0]["bmd_policy_bound"] is None
     assert "structure_search_defaults" in record["kpoints"]["steps"][0]["source"]
@@ -201,7 +201,7 @@ def test_explicit_specs_are_put_in_canonical_order_and_kept_as_given():
     given = StructureSearchSpec(
         elements=("O", "Si", "Mg"), counts=(4, 1, 2), min_atoms=7, max_atoms=14,
         num_generations=40, stop_criterion=15,
-        kresol_start=(0.12, 0.10, 0.08, 0.04, 0.04), walltime="120:00:00",
+        kresol_start=(0.12, 0.10, 0.08, 0.04, 0.020), walltime="120:00:00",
     )
     plan = build_search_plan(given)
     assert plan.digest == build_search_plan(_mg2sio4_spec()).digest
@@ -312,7 +312,7 @@ def test_out_of_scope_requests_are_refused_by_admission():
     with pytest.raises(CalculationValidationError):
         build_search_plan(StructureSearchSpec(
             elements=("Si",), counts=(1,), min_atoms=1, max_atoms=8, num_generations=10,
-            stop_criterion=8, kresol_start=(0.1, 0.08, 0.06, 0.04, 0.04), walltime="10:00:00",
+            stop_criterion=8, kresol_start=(0.1, 0.08, 0.06, 0.04, 0.020), walltime="10:00:00",
             external_pressure_gpa=10.0,
         ))
 

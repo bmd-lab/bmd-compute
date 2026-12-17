@@ -19,7 +19,7 @@ def _spec(**overrides):
         max_atoms=14,
         num_generations=40,
         stop_criterion=15,
-        kresol_start=(0.12, 0.10, 0.08, 0.04, 0.04),
+        kresol_start=(0.12, 0.10, 0.08, 0.04, 0.020),
         walltime="120:00:00",
     )
     values.update(overrides)
@@ -100,7 +100,7 @@ def test_from_mapping_round_trip_and_composition_forms():
         "max_atoms": 14,
         "num_generations": 40,
         "stop_criterion": 15,
-        "kresol_start": [0.12, 0.10, 0.08, 0.04, 0.04],
+        "kresol_start": [0.12, 0.10, 0.08, 0.04, 0.020],
         "walltime": "120:00:00",
         "external_pressure_gpa": 10,
     }
@@ -200,7 +200,8 @@ def test_day_prefixed_walltime_is_not_a_search_walltime():
 def test_unspecified_generations_take_the_uspex_default_and_explicit_ones_are_kept():
     assert spec_module.DEFAULT_NUM_GENERATIONS == 100
     record = spec_module.search_defaults_record()
-    assert (record["num_generations"], record["policy_version"]) == (100, 2)
+    assert (record["num_generations"], record["policy_version"]) == (100, 3)
+    assert list(record["kresol_start"]) == [0.12, 0.10, 0.08, 0.04, 0.020]  # defaults policy v3: step 5 at the static standard
     proposed = spec_module.default_search_spec({"Si": 1}, min_atoms=8, max_atoms=8)
     blank = spec_module.default_search_spec({"Si": 1}, min_atoms=8, max_atoms=8, num_generations=" ")
     explicit = spec_module.default_search_spec({"Si": 1}, min_atoms=8, max_atoms=8, num_generations=30)
