@@ -354,6 +354,11 @@ def __getattr__(name: str):
         import atomate2.vasp.sets.core as core
 
         base = getattr(core, name[len(prefix):], None)
+        if base is None:
+            from backend.calculations import static_kpoints
+
+            if name[len(prefix):] == static_kpoints.GENERATOR_CLASS_NAME:
+                base = static_kpoints.bmd_static_generator_class()
         if base is not None:
             return frozen_dft_u_generator_class(base)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

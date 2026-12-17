@@ -1255,6 +1255,18 @@ def _hse_dos_incar_settings(
     return user_incar
 
 
+def _static_generator_base_class(atomate2_static_generator, *, hybrid: bool):
+    """Generator class of a Static Energy: BMD's static k-point standard
+    (``backend.calculations.static_kpoints``) for semilocal statics, atomate2's
+    own static generator (reciprocal density 64) for hybrid-functional ones."""
+
+    if hybrid:
+        return atomate2_static_generator
+    from backend.calculations.static_kpoints import bmd_static_generator_class
+
+    return bmd_static_generator_class(atomate2_static_generator)
+
+
 def build_static_input_set_generator(
     structure,
     *,
@@ -1297,7 +1309,18 @@ def build_static_input_set_generator(
 
     vdw = _dispersion_vdw_for_modifiers(calculation_modifiers, dispersion_method)
 
-    return _generator_class_for_frozen_dft_u(StaticSetGenerator, frozen_dft_u)(
+    return _generator_class_for_frozen_dft_u(
+        _static_generator_base_class(
+            StaticSetGenerator,
+            hybrid=(
+                hse
+                or theory_uses_hybrid_functional(theory)
+                or _is_hse_incar(user_incar_settings)
+                or _is_hse_incar(incar or {})
+            ),
+        ),
+        frozen_dft_u,
+    )(
         vdw=vdw,
         user_potcar_functional=potcar_functional,
         user_kpoints_settings=ksettings_for_modifiers(

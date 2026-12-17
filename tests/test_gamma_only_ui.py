@@ -15,6 +15,7 @@ from backend.calculations.models import (
 from backend.calculations.registry import calculation_form_options, validate_workflow_spec
 from backend.generated_inputs import preview_generated_inputs
 from backend.parser import parse_structure
+from pymatgen.core import Lattice, Structure
 from starlette.requests import Request
 
 
@@ -80,22 +81,23 @@ def test_normal_kpoint_policy_still_samples_small_si_cell():
         potcar_functional="PBE_64",
     )
 
-    assert "pymatgen with grid density = 793 / number of atoms" in preview["kpoints"]
-    assert ["7", "7", "7"] in _mesh_lines(preview["kpoints"])
+    # BMD static k-point standard (bmd_compute.static_kpoints/1).
+    assert "bmd_compute.static_kpoints/1" in preview["kpoints"]
+    assert ["16", "16", "16"] in _mesh_lines(preview["kpoints"])
 
 
 def test_normal_kpoint_policy_can_still_naturally_generate_gamma_mesh():
-    structure = parse_structure(SI_POSCAR)
-    supercell = structure.copy()
-    supercell.make_supercell([8, 8, 8])
+    # A large cell (one Si atom in a 60 A box) gets a 1x1x1 mesh from the
+    # ordinary static rule, without the Gamma-only modifier.
+    box = Structure(Lattice.cubic(60.0), ["Si"], [[0, 0, 0]])
 
     preview = preview_generated_inputs(
-        supercell,
+        box,
         CalculationSpec(Purpose.STATIC, Theory.PBE),
         potcar_functional="PBE_64",
     )
 
-    assert "pymatgen with grid density = 793 / number of atoms" in preview["kpoints"]
+    assert "bmd_compute.static_kpoints/1" in preview["kpoints"]
     assert ["1", "1", "1"] in _mesh_lines(preview["kpoints"])
 
 
