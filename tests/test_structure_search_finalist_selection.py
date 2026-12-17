@@ -3,6 +3,15 @@
 The fixture is the 17 relaxed candidates of the Au USPEX pilot (attempt 4efaa264, two
 generations, 2 atoms each), as USPEX wrote them; the first line of each POSCAR holds
 USPEX's ``e_above_hull`` in eV/atom, the pilot's ranking energy relative to its lowest.
+
+These are the pilot's own energies (INCAR policy v1: Gaussian SIGMA 0.05 on a coarse
+mesh), whose ordering of the fcc copies is inverted. The tests use them to exercise the
+selection rule and the structure matcher on real search output; they are not a
+scientific result. With the BMD Static standard of INCAR policy v4 (tetrahedron,
+spacing 0.020 1/A) the pilot's near-ideal fcc copy g1_n10 is lowest (+0.20 meV/atom from
+ideal fcc), the strained fcc copies lie up to +4.9 meV/atom above it and the nearest
+distinct family +12.6, so the window again holds one group, the fcc copies, with g1_n10
+as its representative (results of 13 Dec 2026, Au investigation).
 """
 
 from __future__ import annotations
@@ -48,12 +57,13 @@ def test_pilot_fixture_is_complete():
     assert sorted(key for group in PILOT_GROUPS for key in group) == sorted(structures)
 
 
-def test_au_pilot_has_one_finalist_within_the_margin():
+def test_pilot_energies_give_one_finalist_within_the_margin():
     rows, structures = _pilot()
     selection = finalists.select_finalists(rows, structures)
     assert selection["policy_id"] == finalists.SELECTION_POLICY_ID
     assert selection["energy_margin_mev_per_atom"] == 5.0
-    # g2_n15 (0), g2_n13 (+0.24) and g2_n18 (+3.88 meV/atom) lie within 5 meV/atom; g1_n10 (+6.6) does not.
+    # With the pilot's (inverted) energies, g2_n15 (0), g2_n13 (+0.24) and g2_n18 (+3.88 meV/atom)
+    # lie within 5 meV/atom and g1_n10 (+6.6) does not.
     assert selection["candidates_within_margin"] == 3
     [finalist] = selection["finalists"]
     assert finalist["key"] == "g2_n15"

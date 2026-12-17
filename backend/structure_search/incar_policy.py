@@ -314,6 +314,14 @@ MANUAL_STEPS: tuple[Mapping[str, Any], ...] = (
 # versions 1-3 also replaced its tetrahedron smearing by Gaussian SIGMA 0.05;
 # that override was the cause of the Au pilot's ranking error and is gone.)
 RANKING_IONIC: Mapping[str, Any] = {"ISIF": 2, "IBRION": -1, "NSW": 0}
+# The ranking step always uses the tetrahedron method (INCAR policy v4). The
+# BMD Static Energy it copies is generated for a placeholder cell of the
+# formula unit; pymatgen replaces ISMEAR -5 by 0 when that cell's mesh has
+# fewer than 4 k-points (large formula units, e.g. Al2(SO4)3), which would
+# silently bring back Gaussian SIGMA 0.05, the Au pilot's ranking error. The
+# candidate's own mesh (KresolStart 0.020) is not the placeholder's, so the
+# smearing method is set here and checked, never inherited.
+RANKING_ISMEAR = -5
 # Output-writing flags of BMD's Static Energy that the ranking single point
 # drops (docs/methodology.md section 9: not part of the declared methodology).
 OUTPUT_ONLY_STATIC_KEYS = frozenset({"NEDOS", "LORBIT", "LVTOT", "LAECHG", "LELF", "LVHAR"})
@@ -807,6 +815,7 @@ def incar_ladder(
         key: value for key, value in inputs.ranking_static.items() if key not in OUTPUT_ONLY_STATIC_KEYS
     }
     ranking.update(RANKING_IONIC)
+    ranking["ISMEAR"] = RANKING_ISMEAR
     ranking["ENCUT"] = cutoffs["ranking"]
     rows = (*manual, _sorted(inputs.pass_1), _sorted(ranking))
     treatments = (*[relaxation_treatment] * 4, ranking_treatment)
@@ -832,6 +841,12 @@ def incar_ladder(
             start_moments=None if step_moments is None else dict(zip(inputs.elements, step_moments)),
             noncollinear=noncollinear,
         ))
+    if steps[-1].settings.get("ISMEAR") != RANKING_ISMEAR:
+        raise IncarPolicyError(
+            f"Step {NUM_STEPS} must use the tetrahedron method (ISMEAR = {RANKING_ISMEAR}), "
+            f"not ISMEAR = {steps[-1].settings.get('ISMEAR')}.",
+            code=BMD_STAGE_MISMATCH_CODE,
+        )
     return tuple(steps)
 
 
@@ -1119,6 +1134,7 @@ __all__ = [
     "OUTPUT_ONLY_STATIC_KEYS",
     "POTCAR_ENMAX_MISMATCH_CODE",
     "RANKING_IONIC",
+    "RANKING_ISMEAR",
     "EQUIVALENT_TO_BMD_ADAPTIVE_RELAXATION",
     "SEARCH_ENERGY_GRADE",
     "COMPOSITION_TREATMENTS",
