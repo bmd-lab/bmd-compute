@@ -202,6 +202,20 @@ def test_step_5_is_the_bmd_static_standard(si_record):
     assert {"NEDOS", "LORBIT", "LVTOT", "LAECHG", "LELF"} <= set(static)
 
 
+@pytest.mark.parametrize("formula", ["Al2(SO4)3", "Au", "Mg2SiO4"])
+def test_step_5_uses_the_tetrahedron_method_whatever_the_placeholder_mesh(formula):
+    # Al2(SO4)3's placeholder cell has fewer than 4 k-points at the static
+    # standard, so pymatgen generates its BMD Static with ISMEAR 0; the
+    # ranking step must still use the tetrahedron method.
+    from backend.structure_search.search_plan import build_search_plan_from_formula, render_prepared_files
+
+    plan = build_search_plan_from_formula(formula, generator={})
+    files = render_prepared_files(plan, bridge_path="/bmd/placeholder/bmd_bridge.sh", generator={})
+    lines = files["Specific/INCAR_5"].decode().splitlines()
+    assert "ISMEAR = -5" in lines
+    assert incar_policy.RANKING_ISMEAR == -5
+
+
 def test_ranking_cutoff_ignores_the_adaptive_refinement_cutoff():
     # A managed BMD static after the adaptive protocol uses max(620, E0 + 150);
     # a search has no refinement, so step 5 uses max(620, E0).
