@@ -118,8 +118,11 @@ def test_descriptors_reproduce_recorded_outcar_quantities(plans, monkeypatch, tm
     # recorded 700 eV run is reproduced with SYNTHETIC metadata giving E0 = 400 eV.
     from conftest import synthetic_enmax_metadata, use_enmax_metadata
 
+    # The static now uses BMD's static k-point standard: Si2 gets a 16x16x16
+    # Gamma mesh, for which VASP reported NKPTS = 145 (POWER job 24130989,
+    # 15 Dec 2026, Si primitive cell at spacing 0.020 1/A).
     si2 = _estimate(plans["si2_static"])["stages"][0]["descriptors"]
-    assert si2["kpoints"] == 20
+    assert si2["kpoints"] == 145
     assert si2["fft_grid"] == [32, 32, 32]
     assert si2["electrons"] == 8
     use_enmax_metadata(monkeypatch, tmp_path / "enmax.json", synthetic_enmax_metadata({"Si": 300.0}))
@@ -492,7 +495,9 @@ def _digest(plan):
         (BI2SE3_POSCAR, "relaxed_structure", None, 32, 1, "PBE, at most 32 atoms"),  # D3
         (BI2SE3_POSCAR, "relaxed_energy", None, 128, 3, "outside the calibrated range"),  # final SOC static
         (SI_POSCAR, "phonons", None, 64, 3, "phonon displacement supercells"),
-        (SI_POSCAR, None, [_stage("static", "pbe", ["soc"])], 64, 1, "spin-orbit coupling"),
+        # The static k-point standard (spacing 0.020 1/A) gives Si a 16x16x16 mesh,
+        # which SOC (ISYM 0) samples in full: beyond the calibrated memory range.
+        (SI_POSCAR, None, [_stage("static", "pbe", ["soc"])], 128, 1, "outside the calibrated range"),
         (SI40_POSCAR, "energy_only", None, 64, 1, "more than 32 atoms"),
         (SI64_POSCAR, "relaxed_energy", None, 64, 1, "more than 32 atoms"),
         (SI216_POSCAR, "energy_only", None, 128, 1, "outside the calibrated range"),

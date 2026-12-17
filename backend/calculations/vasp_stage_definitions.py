@@ -257,8 +257,13 @@ _STAGE_DEFINITIONS: dict[StageType, VaspStageDefinition] = {
             "Static stages may consume the previous stage structure and directory when part of a workflow."
         ),
         kpoints_policy=_kpoints(
-            "pymatgen/atomate2 default",
-            "Uses the selected pymatgen/atomate2 static KPOINTS policy unless BMD stage options request gamma or mesh settings.",
+            "bmd_compute.static_kpoints/1",
+            "Semilocal Static Energy stages use BMD's static k-point standard: a Gamma-centred mesh "
+            "with N_i = ceil(|b_i| / 0.020 1/A) (|b_i| without 2 pi; USPEX KresolStart convention), "
+            "computed for the structure the stage runs on. Hybrid-functional statics keep the "
+            "pymatgen/atomate2 static policy (reciprocal density 64). BMD stage options requesting "
+            "gamma or mesh settings take precedence.",
+            spacing_per_angstrom=0.020,
         ),
     ),
     StageType.DOS: VaspStageDefinition(

@@ -236,7 +236,8 @@ def test_kpoints_are_structured_and_deterministic():
 
     assert first_kpoints == first_stage(second)["kpoints"]
     assert first_kpoints["as_dict"]["generation_style"] == "Gamma"
-    assert first_kpoints["as_dict"]["kpoints"] == [[7, 7, 7]]
+    # BMD static k-point standard (bmd_compute.static_kpoints/1): ceil(|b| / 0.020 1/A).
+    assert first_kpoints["as_dict"]["kpoints"] == [[16, 16, 16]]
     assert json.loads(emit_json(first)) == first
 
 
