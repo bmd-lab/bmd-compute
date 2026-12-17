@@ -2,12 +2,10 @@
 
 Role (lab decision of 6 Nov 2026): this five-step ladder is retained
 provisionally as the *screening and ranking* methodology of the USPEX search.
-Its energies are search-grade. It is **not** BMD's geometry relaxation: the
-five lowest-energy distinct candidates are to be refined afterwards with BMD's
-adaptive geometry relaxation (``bmd_compute.geometry_relaxation/1`` with
-``bmd_compute.geometry_convergence/1``) and a static energy: the ordinary
-BMD Compute Relaxed Energy calculation of their structures, with BMD's
-methodology for that structure (lab decision of 9 Dec 2026;
+Its energies are search-grade. Every distinct candidate within 5 meV/atom
+of the lowest is a finalist and receives the ordinary BMD Compute Static
+Energy of its structure at the search geometry, with BMD's methodology for
+that structure, SOC included (lab decision of 16 Dec 2026;
 ``backend.structure_search.finalists``). Automatic finalist submission is
 not implemented yet.
 

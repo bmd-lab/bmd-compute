@@ -21,10 +21,10 @@ What the plan shows (lab decision, 6 Nov 2026):
 
 1. a USPEX search whose candidates are screened by a five-step relaxation
    ladder and ranked by a *search-grade* single-point energy, and
-2. (planned, not yet available) the five lowest-energy structurally distinct
-   candidates given the ordinary BMD Compute Relaxed Energy calculation of
-   their structures (lab decision, 9 Dec 2026; ``finalists``). Search-grade
-   energies are never reported as BMD final energies.
+2. (planned, not yet available) every structurally distinct candidate
+   within 5 meV/atom of the lowest given the ordinary BMD Compute Static
+   Energy of its structure (lab decision, 16 Dec 2026; ``finalists``).
+   Search-grade energies are never reported as BMD final energies.
 """
 
 from __future__ import annotations

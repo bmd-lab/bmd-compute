@@ -425,14 +425,16 @@ reaches POWER. The plan is built from the authoritative search
 specification, not from its own copies:
 
 - defaults: `spec.default_search_spec` and `spec.search_defaults_record`
-  (policy `bmd_compute.structure_search_defaults` v1, **provisional**);
+  (policy `bmd_compute.structure_search_defaults` v4, **provisional**);
 - scope and limits: `admission.require_admissible_search` (v4);
 - ladder roles, cutoffs and validity criteria: `incar_policy`.
 
 It distinguishes the USPEX search (search-grade screening and ranking) from
-the planned finalist refinement: the five lowest-energy structurally distinct
-candidates, each given the ordinary BMD Compute Relaxed Energy calculation of
-its structure (automatic submission not implemented yet).
+the finalists: every structurally distinct candidate within 5 meV/atom of the
+lowest (no fixed count; a warning above 10, never truncated), each given the
+ordinary BMD Compute Static Energy of its structure at the search geometry, SOC
+included (`finalists.select_finalists_from_search`; automatic submission not
+implemented yet).
 
 ### BMD's automatic treatments (admission v4, INCAR policy v4)
 
@@ -466,7 +468,8 @@ composition; steps 1–4 are unchanged.
 
 DFT-D3 depends on a structure's connectivity, so it is not in the search's
 fitness. Final energies do not come from the search: each finalist is planned
-as an ordinary BMD Compute Relaxed Energy calculation of its structure
+as an ordinary BMD Compute Static Energy (`energy_only`) of its structure at the
+search geometry, with no further relaxation (lab decision, 16 Dec 2026)
 (`backend/structure_search/finalists.py` builds the request,
 `main.plan_calculation_request` plans it, as for any submitted structure), so
 a discovered structure and the same structure from a database get identical
