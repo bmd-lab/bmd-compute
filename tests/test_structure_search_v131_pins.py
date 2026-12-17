@@ -18,7 +18,8 @@ SOC element: their resource acknowledgements, ``INPUT.txt`` files and INCARs are
 INCAR policy v4 and search-defaults policy v3 (16 Dec 2026: step 5 is the BMD Static standard, tetrahedron
 smearing and KresolStart 0.020, without SOC) changed every plan digest, every ``INPUT.txt`` (step 5's KresolStart)
 and the Si ladder's ``INCAR_5`` (``ISMEAR = -5`` instead of 0). Steps 1-4 and the resource acknowledgements are
-unchanged.
+unchanged. (The new digests and INPUT.txt hashes were computed on Windows with the runtime settings' paths forced to
+POSIX, a method that reproduces every earlier pin exactly; CI on Linux confirms them.)
 """
 
 from __future__ import annotations
@@ -42,21 +43,21 @@ SI_LADDER_SHA256 = {
 
 PINS = [
     ("exclusive", "Si", {},
-     "sha256:67525abb24cba47b393d11ad14f5b85712353e483784d461b22605ab7c4fb0bd",
+     "sha256:b694d4433f1f7773aeeeaf29bf0a6121ee6cc9b871df591448a46acc02bf5cfe",
      "sha256:3a4d25afc55bc485543b3561567795e13add6a5e81f9319ff08d239a28b6ecaf",
-     "ff5bdcce2993fcdd3e8dc5b0fff9d86b2499be1dd7a842b1c65fa4138d8e3c8d"),
+     "59c8bb094c98879d0042a96d03c4839b05f61935be6997d0ad5038f825ca2d5a"),
     ("exclusive", "SiO2", {"max_atoms": 12, "num_generations": 30},
-     "sha256:dbdc54894b56e57d7f5ff748c258b70df6cb7396cdb18cce61c2b709c2cb5339",
+     "sha256:b89816e31dad33f8a13f77766a30c0392f76b88003b597d45911ba35dda63cb4",
      "sha256:3a4d25afc55bc485543b3561567795e13add6a5e81f9319ff08d239a28b6ecaf",
-     "b03e356affc3d2fa76be9449684daa95684af4f00dcc9c7174863caec9839587"),
+     "745a0cba699f169f7e71b020bca5a4071afb3b7e9c6ed1ecf8e77c5b97ae9ceb"),
     ("shared", "Si", {"min_atoms": 8, "max_atoms": 8, "num_generations": 30, "walltime": "168:00:00"},
-     "sha256:dde68308dc12284dda9ceb364d377e3894b22bf69dd59e825b60d0c819d5c10a",
+     "sha256:1bbd3fe50193d6e48145e8909ee040ca4e5d23b98629fbdadb64f567d9d4e752",
      "sha256:b2f9585aab7a4588b207f4c0c92e310dea890c55f2c9b993375b09cdc0cf2f28",
-     "a763d28ca1da1c0ce47bd00c4070acc5f4367b4d006c7881c9af4ea2e3576b7c"),
+     "b86f66e4c430d43e1f4b594ef21f9f60a630935b8afcb6f0883e6a488d6ccac1"),
     ("shared", "Mg2SiO4", {},
-     "sha256:486c99878fb1c08683957ded0bf5e74441981aa17a84c48f5274bdd03578a873",
+     "sha256:cb52b5861a2a1f2da4b599e2b364f49b53408a7187155fa57848329d56e8a76c",
      "sha256:b2f9585aab7a4588b207f4c0c92e310dea890c55f2c9b993375b09cdc0cf2f28",
-     "c94bcdfc8aecf4fb25a38540f63a8d1cb5dc07cc47f5f00f56db6cc8579ec5d1"),
+     "9ba7de89c3f6cf7dd0e6531ec54b10d90e480e645d2a49b030f06e4bbde47950"),
 ]
 
 
@@ -115,9 +116,9 @@ def test_v131_plans_are_unchanged_when_the_new_fields_are_omitted_or_blank():
             expected.append([digest, acknowledgement, input_sha256])
     for extra in ({}, {"excluded_nodes": None}, {"excluded_nodes": ""}):
         plans.append({"kind": "spec", "profile": "exclusive", "spec": SI8_SPEC, "extra": extra})
-        expected.append(["sha256:d1fa0a0f7ea2a6f28020316b9070d9f643ac7cf6bc04db2ab4222c54d766506a",
+        expected.append(["sha256:c04c84bc825a33001340cf5c6e2720807ebdcf60dca75b477ca6012aecb0ed7e",
                          "sha256:c40c7fc1c020845b26997a7a85a2a5fa1d012e48b0ca394ea2d47ef34cc63086",
-                         "7282f24b597f69af2df2525c9e8e85f00a8237cbec222f4bd6c780d3c9cc264a"])
+                         "5c0debcaf188ae2a2d6fe4692c20c1e652188015448dfc20dccb77bcb3af21bb"])
     found = _clean_process(plans)
     assert [row[:3] for row in found] == expected
 
