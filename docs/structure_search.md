@@ -345,9 +345,12 @@ itself is in #74, which also carries #65):
   still one INCAR set for every candidate. Fixed-volume early steps may use
   a lower cutoff, never below max ENMAX (for Si8: 250 / 350 / 620 eV
   instead of 430 / 580 / 620).
-- The last step sets the ranking energy and must match BMD standards. Its
-  smearing is a lab decision: MP with small SIGMA, or Gaussian SIGMA 0.05.
-  (BMD relaxations currently use Gaussian SIGMA 0.2.)
+- The last step sets the ranking energy and must match BMD standards.
+  Decided 16 Dec 2026 (INCAR policy v4): it is the BMD Static standard:
+  BMD's Static Energy INCAR as generated, tetrahedron smearing
+  (`ISMEAR = -5`), `KresolStart` 0.020 (BMD's static k-point rule). It
+  replaces the Gaussian `SIGMA = 0.05` single point on the relaxation mesh,
+  which mis-ranked fcc Au by about 12 meV/atom in the pilot.
 - Nothing structure-dependent: `ISPIN = 1`, fixed `KPAR` (safe for few
   k-points; measured in Phase 0), `NCORE = 4`, no MAGMOM or NBANDS.
 - `LWAVE = .FALSE.`, `LCHARG = .FALSE.`
@@ -431,7 +434,7 @@ the planned finalist refinement: the five lowest-energy structurally distinct
 candidates, each given the ordinary BMD Compute Relaxed Energy calculation of
 its structure (automatic submission not implemented yet).
 
-### BMD's automatic treatments (admission v4, INCAR policy v3)
+### BMD's automatic treatments (admission v4, INCAR policy v4)
 
 A search uses the automatic treatments an ordinary BMD Desired Output
 calculation of its composition receives (methodology section 2), taken from
@@ -444,15 +447,22 @@ carried; the plan records them in `screening_and_ranking.bmd_treatments`:
 |---|---|---|
 | spin polarisation | `ISPIN = 2`, per-candidate `MAGMOM` | `ISPIN = 2`, per-candidate `MAGMOM` |
 | DFT+U | `LDAU*` (species order = `atomType`), `LMAXMIX` | same |
-| SOC | none (BMD does not apply SOC to relaxations) | `LSORBIT`, `LNONCOLLINEAR`, `ISYM = 0`, `SAXIS`, `GGA_COMPAT`, no `ISPIN`; `vasp_ncl`; per-candidate `MAGMOM` vectors |
+| SOC | none (BMD does not apply SOC to relaxations) | none: SOC reaches finalists only (lab decision, 16 Dec 2026) |
+
+SOC is left out of the search ranking: at the static k-point standard an SOC
+single point costs about 15–25 min and at least 64 GB per small cell, and for
+Au SOC moved the ranking by only 0.15 meV/atom, well inside the finalist
+margin. Every finalist gets its SOC static from the ordinary BMD calculation
+of its structure. (INCAR policy v2–v3 ran step 5 with SOC and `vasp_ncl`; the
+launch bridge keeps that capability.)
 
 The launch bridge supplies what depends on the candidate: `vasp_ncl` for a
 non-collinear step, and `MAGMOM` built from BMD's start moment of each
 element for each of the candidate's atoms (POSCAR species must match the
 plan's element order). A step whose INCAR does not carry the expected
 treatment, or already sets `MAGMOM`, is refused before VASP starts (status
-126). A composition BMD applies nothing to keeps exactly its earlier inputs
-(Si, SiO2, Mg2SiO4, Li2O: byte-identical `INPUT.txt` and INCARs).
+126). INCAR policy v4 changes step 5 and its `KresolStart` for every
+composition; steps 1–4 are unchanged.
 
 DFT-D3 depends on a structure's connectivity, so it is not in the search's
 fitness. Final energies do not come from the search: each finalist is planned
@@ -654,7 +664,7 @@ canonical JSON, covers the whole record:
 | `search` | the resolved spec, the defaults record and whether it applied, cell sizes, energy grade | `spec` |
 | `admission` | decision and scope (fixed composition, ambient pressure, PBE with BMD's automatic treatments) | `admission` |
 | `screening_and_ranking`, `incar_files` | the full five-step ladder record and the exact `INCAR_1..5` texts | `incar_policy` |
-| `kpoints` | `KresolStart` per step, its source, and BMD's bound on steps 4–5 | `spec`, `incar_policy` |
+| `kpoints` | `KresolStart` per step, its source, and BMD's bound on steps 4–5 (0.04 and 0.020) | `spec`, `incar_policy` |
 | `potcar` | functional, symbols, TITEL, ENMAX, dataset SHA-256, ENMAX-metadata digest, `POTCAR.spec` text; no POTCAR contents | `potcar`, cutoff record |
 | `candidate_validity` | per-step criteria, enforcement, POWER verification | `step_validity` |
 | `runtime`, `execution` | USPEX program and launch layout; `INPUT.txt` execution settings; launch-bridge script name and SHA-256 | `runtime`, `input_writer` |

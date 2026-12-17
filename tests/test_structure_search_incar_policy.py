@@ -159,7 +159,8 @@ def test_ladder_is_labelled_search_grade_screening_not_bmd_relaxation(si_record)
         # No step is labelled as the BMD protocol itself.
         assert not row["source"].startswith("BMD Geometry Optimisation pass 1 (")
     assert "screening only" in record["steps"][3]["source"]
-    assert "search ranking only" in record["steps"][4]["source"]
+    assert "BMD Static Energy INCAR settings and static k-point standard" in record["steps"][4]["source"]
+    assert "without SOC" in record["steps"][4]["source"]
 
 
 def test_step_validity_follows_the_lab_decision(si_record):
@@ -182,12 +183,15 @@ def test_step_validity_follows_the_lab_decision(si_record):
 
 # --- Step 5: ranking single point --------------------------------------------
 
-def test_step_5_is_a_bmd_static_with_ranking_smearing(si_record):
+def test_step_5_is_the_bmd_static_standard(si_record):
+    # INCAR policy v4 (16 Dec 2026): BMD's Static Energy as generated, tetrahedron
+    # included; no Gaussian SIGMA 0.05 override.
     settings = _settings(si_record, 5)
     _, static = bmd_stage_settings(si_record)
     assert (settings["ISIF"], settings["IBRION"], settings["NSW"]) == (2, -1, 0)
-    assert (settings["ISMEAR"], settings["SIGMA"]) == (0, 0.05)
-    assert static["ISMEAR"] == -5  # BMD's static uses tetrahedron; the search does not
+    assert static["ISMEAR"] == -5
+    assert (settings["ISMEAR"], settings["SIGMA"]) == (static["ISMEAR"], static["SIGMA"])
+    assert not hasattr(incar_policy, "RANKING_SMEARING")
     assert settings["ENCUT"] == 620
     assert settings["EDIFF"] == 1e-6
     assert settings["ADDGRID"] is True and static["ADDGRID"] is True
@@ -196,6 +200,20 @@ def test_step_5_is_a_bmd_static_with_ranking_smearing(si_record):
     for key in incar_policy.OUTPUT_ONLY_STATIC_KEYS:
         assert key not in settings
     assert {"NEDOS", "LORBIT", "LVTOT", "LAECHG", "LELF"} <= set(static)
+
+
+@pytest.mark.parametrize("formula", ["Al2(SO4)3", "Au", "Mg2SiO4"])
+def test_step_5_uses_the_tetrahedron_method_whatever_the_placeholder_mesh(formula):
+    # Al2(SO4)3's placeholder cell has fewer than 4 k-points at the static
+    # standard, so pymatgen generates its BMD Static with ISMEAR 0; the
+    # ranking step must still use the tetrahedron method.
+    from backend.structure_search.search_plan import build_search_plan_from_formula, render_prepared_files
+
+    plan = build_search_plan_from_formula(formula, generator={})
+    files = render_prepared_files(plan, bridge_path="/bmd/placeholder/bmd_bridge.sh", generator={})
+    lines = files["Specific/INCAR_5"].decode().splitlines()
+    assert "ISMEAR = -5" in lines
+    assert incar_policy.RANKING_ISMEAR == -5
 
 
 def test_ranking_cutoff_ignores_the_adaptive_refinement_cutoff():
@@ -324,7 +342,12 @@ def test_policy_record(si_record):
     assert set(decisions) == {
         "INCAR ladder", "KPAR", "Role of the ladder", "Validity of a search step", "KPAR and NCORE",
         "Methodology of searches and of finalist energies",
+        "Ranking step and the BMD Static standard", "SOC in the search",
     }
+    for topic in ("Ranking step and the BMD Static standard", "SOC in the search"):
+        assert decisions[topic]["date"] == "2026-12-16"
+        assert decisions[topic]["decided_by"] == "Lee Burton"
+    assert record["max_kresol_by_step"] == {"4": 0.04, "5": 0.020}
     assert "origin must not change the methodology" in decisions["Methodology of searches and of finalist energies"]["rule"]
     assert decisions["INCAR ladder"]["date"] == decisions["KPAR"]["date"] == "2026-11-05"
     for topic in ("Role of the ladder", "Validity of a search step", "KPAR and NCORE"):
@@ -364,14 +387,20 @@ def _spec(kresol):
 
 
 def test_spec_must_match_the_ladder():
-    require_spec_matches_ladder(_spec((0.12, 0.10, 0.08, 0.04, 0.04)))
+    require_spec_matches_ladder(_spec((0.12, 0.10, 0.08, 0.04, 0.020)))
     with pytest.raises(IncarPolicyError) as excinfo:
         require_spec_matches_ladder(_spec((0.12, 0.10, 0.08, 0.04)))
     assert excinfo.value.code == "step_count_mismatch"
     with pytest.raises(IncarPolicyError) as excinfo:
-        require_spec_matches_ladder(_spec((0.12, 0.10, 0.08, 0.06, 0.04)))
+        require_spec_matches_ladder(_spec((0.12, 0.10, 0.08, 0.06, 0.020)))
     assert excinfo.value.code == "kresol_coarser_than_bmd_policy"
     assert excinfo.value.diagnostic["steps"] == [4]
+    # Step 5 is BMD's Static Energy: it must meet the static k-point standard (0.020).
+    with pytest.raises(IncarPolicyError) as excinfo:
+        require_spec_matches_ladder(_spec((0.12, 0.10, 0.08, 0.04, 0.04)))
+    assert excinfo.value.code == "kresol_coarser_than_bmd_policy"
+    assert excinfo.value.diagnostic["steps"] == [5]
+    assert incar_policy.MAX_KRESOL_BY_STEP == {4: 0.04, 5: 0.020}
 
 
 @pytest.mark.parametrize(("folder", "elements", "cutoffs"), GOLDEN_SEARCHES)

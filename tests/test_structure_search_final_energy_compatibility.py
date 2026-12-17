@@ -100,7 +100,9 @@ def test_known_and_discovered_structures_get_the_same_final_methodology(tmp_path
     assert StructureMatcher(primitive_cell=False, scale=False).fit(path_a.structure, path_b.structure)
     assert structure_a.keys() == structure_b.keys()
 
-    # The search's fitness step carries the same treatment settings as Path A's static stage.
+    # The search's fitness step carries the same treatment settings as Path A's static stage,
+    # except SOC (INCAR policy v4): SOC is applied to finalists only, so for Au the final static
+    # (Paths A and B) runs vasp_ncl while the search's ranking step runs vasp_std.
     from backend.generated_inputs import generated_input_stage_previews
 
     previews = generated_input_stage_previews(path_a.structure, path_a.workflow_spec, potcar_functional="PBE_64")
@@ -108,8 +110,11 @@ def test_known_and_discovered_structures_get_the_same_final_methodology(tmp_path
     ranking = next(row for row in search.record["screening_and_ranking"]["bmd_treatments"]["steps"] if row["step"] == 5)
     for key, value in ranking["treatment_settings"].items():
         assert static[key] == value, key
-    expected = "vasp_ncl" if static.get("LSORBIT") else "vasp_std"
-    assert ranking["executable"] == expected == path_a.generated_inputs["vasp_executables"][-1]["executable"]
+    assert not {"LSORBIT", "LNONCOLLINEAR", "SAXIS"} & set(ranking["treatment_settings"])
+    assert ranking["executable"] == "vasp_std"
+    final = "vasp_ncl" if static.get("LSORBIT") else "vasp_std"
+    assert final == path_a.generated_inputs["vasp_executables"][-1]["executable"]
+    assert final == ("vasp_ncl" if "soc.heavy_elements" in treatments else "vasp_std")
 
 
 def test_a_search_energy_is_never_the_final_energy():

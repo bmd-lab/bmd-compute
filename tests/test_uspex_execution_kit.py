@@ -102,7 +102,7 @@ def test_the_pinned_digest_is_the_planners_for_the_approved_search(kit):
     result = subprocess.run([sys.executable, "-W", "ignore", "-c", code], capture_output=True, text=True,
                             cwd=Path(kit.REPO), env=environment)
     digest, directives, launch, spec = json.loads(result.stdout.strip().splitlines()[-1])
-    assert digest == kit.EXECUTION_PLAN_DIGEST == "sha256:079a4a8b0d965fcef249113983d56256bf7c32f26c5befc4dbe450f53ca11c1e"
+    assert digest == kit.EXECUTION_PLAN_DIGEST == "sha256:ea8b25538c996ee4f97aefe05bf7f9ea0d0514fc087af842f9bb2cc7d6ad54ef"
     assert tuple(directives) == kit.EXECUTION_DIRECTIVES
     assert {key: launch[key] for key in kit.EXECUTION_LAUNCH} == kit.EXECUTION_LAUNCH
     assert {key: spec[key] for key in kit.EXECUTION_SPEC} == kit.EXECUTION_SPEC
@@ -332,7 +332,7 @@ def test_the_pinned_shared_digest_is_the_planners_for_the_approved_settings(kit)
     result = subprocess.run([sys.executable, "-W", "ignore", "-c", code], capture_output=True, text=True,
                             cwd=Path(kit.REPO), env=environment)
     digest, resources_sha256, directives, request, launch = json.loads(result.stdout.strip().splitlines()[-1])
-    assert digest == definition["plan_digest"] == "sha256:6d977d284ff85e2bbdf93d7a4bf5ded2f2ba1d5fdbdbfefa04586b53144be7b6"
+    assert digest == definition["plan_digest"] == "sha256:4334a2642502c5a10d1471a3c6ae4a48548df21e1ed0a674182509d27a2dc5cd"
     assert resources_sha256 == definition["resources_sha256"]
     assert tuple(directives) == definition["directives"] and "#SBATCH --exclusive" not in directives
     assert {key: request[key] for key in definition["request"]} == definition["request"]
@@ -343,8 +343,10 @@ def test_the_pinned_shared_digest_is_the_planners_for_the_approved_settings(kit)
         "STRUCTURE_SEARCH_JOB_MEMORY": "32G"}
 
 
-def test_the_pinned_au_digest_is_the_planners_and_carries_bmds_soc_treatment(kit, tmp_path):
-    """The Au profile: the same search and allocation as the shared Si profile, for Au; step 5 is vasp_ncl."""
+def test_the_pinned_au_digest_is_the_planners_and_ranks_without_soc(kit, tmp_path):
+    """The Au profile: the same search and allocation as the shared Si profile, for Au; every step is vasp_std.
+
+    INCAR policy v4 (16 Dec 2026): SOC reaches Au's finalists, not the search ranking."""
 
     definition = kit.EXECUTION_PROFILES["execution_au_shared"]
     shared = kit.EXECUTION_PROFILES["execution_shared"]
@@ -363,8 +365,8 @@ def test_the_pinned_au_digest_is_the_planners_and_carries_bmds_soc_treatment(kit
     digest, resources_sha256, treatments = json.loads(result.stdout.strip().splitlines()[-1])
     assert digest == definition["plan_digest"]
     assert resources_sha256 == definition["resources_sha256"]
-    assert [row["executable"] for row in treatments["steps"]] == ["vasp_std"] * 4 + ["vasp_ncl"]
-    assert treatments["steps"][4]["start_moments"] == {"Au": [0.0, 0.0, 0.0]}
+    assert [row["executable"] for row in treatments["steps"]] == ["vasp_std"] * 5
+    assert treatments["steps"][4].get("start_moments") is None
     kit.setup(tmp_path / "root", execution="execution_au_shared")
     assert kit.root_formula(tmp_path / "root") == "Au"
     assert kit.search_body(tmp_path / "root")["formula"] == "Au"
