@@ -126,7 +126,8 @@ EXECUTION_WALLTIME = "04:00:00"
 # inputs and resource request are unchanged.
 # INCAR policy v4 and search-defaults policy v3 (16 Dec 2026: step 5 is the BMD Static standard, tetrahedron and
 # KresolStart 0.020, without SOC) changed the digests, INPUT.txt and INCAR_5; the resource requests are unchanged.
-EXECUTION_PLAN_DIGEST = "sha256:ea8b25538c996ee4f97aefe05bf7f9ea0d0514fc087af842f9bb2cc7d6ad54ef"
+# Finalist selection v1 and search-defaults policy v4 (16 Dec 2026) changed the digests only.
+EXECUTION_PLAN_DIGEST = "sha256:5bd89dfda71531e08fb3a17c12c8da8f9cbb47390dd472bef2be98d8cf947cf0"
 EXECUTION_DIRECTIVES = (
     "#SBATCH -p leeburton-pool", "#SBATCH --account=power-leeburton-users_v2", "#SBATCH --qos=owner100d",
     "#SBATCH --time=04:00:00", "#SBATCH --nodes=1", "#SBATCH --ntasks=192", "#SBATCH --exclusive",
@@ -159,7 +160,7 @@ EXECUTION_PROFILES = {
         "note": "Au execution acceptance: a 2-atom, two-generation Au search (every step collinear; SOC reaches "
                 "Au's finalists, not the search ranking, INCAR policy v4) on 48 cores of a shared node "
                 "(3 x 16 ranks)",
-        "plan_digest": "sha256:b921a91f5e147c05b5a73f4d2a34c1e510bdc850007d4f9e57b51eb54a58a619",
+        "plan_digest": "sha256:bac1fe23fae02ede0527a8da1e91c1e9791789799d5b4d0ca0d1592c1ae17f6a",
         "resources_sha256": "sha256:d4eaedfd95cdb2c797dbf637c7abb1264c82a0185ad6652051a413c3b6bea56f",
         "directives": (
             "#SBATCH -p leeburton-pool", "#SBATCH --account=power-leeburton-users_v2", "#SBATCH --qos=owner100d",
@@ -175,7 +176,7 @@ EXECUTION_PROFILES = {
     "execution_shared": {
         "flag": "--execution-shared",
         "note": "scientific execution acceptance: the same Si search on 48 cores of a shared node (3 x 16 ranks)",
-        "plan_digest": "sha256:4334a2642502c5a10d1471a3c6ae4a48548df21e1ed0a674182509d27a2dc5cd",
+        "plan_digest": "sha256:5e9b60bc82b001eb735f5e740443437117350cf2bf5e770c3117619ad631df8f",
         "resources_sha256": "sha256:d4eaedfd95cdb2c797dbf637c7abb1264c82a0185ad6652051a413c3b6bea56f",
         "directives": (
             "#SBATCH -p leeburton-pool", "#SBATCH --account=power-leeburton-users_v2", "#SBATCH --qos=owner100d",

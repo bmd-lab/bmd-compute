@@ -474,15 +474,26 @@ BMD's start moments, one per element, are written as `MAGMOM` for each
 candidate's atoms by the launch bridge.
 DFT-D3 depends on bonded connectivity and is not part of a search's fitness. Final energies of
 search finalists are not search-specific: each finalist is planned as an ordinary BMD Compute
-Relaxed Energy calculation of its structure (`backend/structure_search/finalists.py`,
-`main.plan_calculation_request`), so it receives every treatment, DFT-D3 included, exactly as
-a known structure submitted directly does.
+Static Energy (Desired Output `energy_only`) of its structure at the search geometry
+(`backend/structure_search/finalists.py`, `main.plan_calculation_request`), so it receives
+every treatment, SOC included, exactly as a known structure submitted directly does
+(lab decision, 16 Dec 2026, superseding the Relaxed Energy finalist calculation of 9 Dec 2026).
+The search geometry is already relaxed at BMD geometry settings by the USPEX ladder, so no
+further relaxation is made.
+
+Finalist selection (`bmd_compute.structure_search_finalist_selection` v1, lab decision,
+16 Dec 2026): every structurally distinct candidate whose ranking energy per atom is within
+**5 meV/atom** of the lowest is a finalist. There is no fixed count: more than 10 finalists
+are recorded with a warning and never truncated. Distinct means not matched by pymatgen's
+`StructureMatcher` with `ltol 0.1`, `stol 0.2`, `angle_tol 3°` (tighter than pymatgen's
+defaults, so distinct structures are not merged); each group is represented by its lowest
+member.
 
 Role of the ladder: **search-grade screening and ranking only.** It is not
 the BMD Standard Geometry Relaxation of section 3 and its energies are never
-reported as BMD final energies. The five lowest-energy structurally distinct
-candidates are to be refined afterwards with that adaptive protocol and
-ranked by consistent plain-PBE static energies (not implemented yet).
+reported as BMD final energies. The finalists (every distinct candidate within
+5 meV/atom of the lowest) are ranked by their BMD Static Energies, with SOC where
+BMD applies it (automatic submission not implemented yet).
 
 History: the ladder was proposed on 5 Nov 2026 (#65, PR #74) with the rule
 

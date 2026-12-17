@@ -1,6 +1,6 @@
 """A structure's origin does not change the methodology of its final energy.
 
-Path A: a known structure submitted to BMD Compute for a Relaxed Energy calculation (here as a CIF,
+Path A: a known structure submitted to BMD Compute for a Static Energy (``energy_only``; here as a CIF,
 as from a database).
 Path B: the same structure found by a USPEX search, read from the search's results, and given its
 final energy through ``finalists.final_evaluation_request``.
@@ -51,6 +51,15 @@ def _uspex_results(tmp_path, plan, structure, individual: int, energy: float):
     return tmp_path / "search"
 
 
+def _executables(plan):
+    """Each stage's VASP executable (a one-stage preview names a single ``vasp_executable``)."""
+
+    inputs = plan.generated_inputs
+    if "vasp_executables" in inputs:
+        return [row["executable"] for row in inputs["vasp_executables"]]
+    return [inputs["vasp_executable"]]
+
+
 def _comparable(plan):
     flow = dict(plan.submission_spec["flow_spec"])
     structure = flow.pop("structure")
@@ -59,7 +68,7 @@ def _comparable(plan):
         "applied_treatments": [t.consideration_id for t in plan.default_treatment_resolution.applied_treatments],
         "incar": plan.generated_inputs["incar"],
         "kpoints": plan.generated_inputs["kpoints"],
-        "vasp_executables": plan.generated_inputs["vasp_executables"],
+        "vasp_executables": _executables(plan),
         "potcar": plan.submission_spec["potcar"],
         "flow_spec": flow,
     }, structure
@@ -77,14 +86,14 @@ def test_known_and_discovered_structures_get_the_same_final_methodology(tmp_path
 
     # Path A: a known structure, submitted as a CIF.
     path_a = main.plan_calculation_request(
-        structure_text=str(CifWriter(structure)), fmt="cif", desired_output="relaxed_energy",
+        structure_text=str(CifWriter(structure)), fmt="cif", desired_output="energy_only",
         timestamp="20261210-000000", submission_attempt_id="00000000-0000-4000-8000-00000000000a")
 
     # Path B: the same structure found by a USPEX search of the formula.
     search = build_search_plan_from_formula(formula, generator=GENERATOR)
     calculation_dir = _uspex_results(tmp_path, search, structure, individual=7, energy=-12.345)
     [finalist] = finalists.final_evaluation_requests(str(calculation_dir), search.digest, [7], energies={7: -12.345})
-    assert finalist["request"]["desired_output"] == "relaxed_energy"
+    assert finalist["request"]["desired_output"] == "energy_only"
     assert finalist["origin"]["search_plan_digest"] == search.digest
     assert finalist["origin"]["individual_id"] == 7
     assert finalist["origin"]["search_energy_grade"].startswith("search-grade")
@@ -113,11 +122,11 @@ def test_known_and_discovered_structures_get_the_same_final_methodology(tmp_path
     assert not {"LSORBIT", "LNONCOLLINEAR", "SAXIS"} & set(ranking["treatment_settings"])
     assert ranking["executable"] == "vasp_std"
     final = "vasp_ncl" if static.get("LSORBIT") else "vasp_std"
-    assert final == path_a.generated_inputs["vasp_executables"][-1]["executable"]
+    assert final == _executables(path_a)[-1]
     assert final == ("vasp_ncl" if "soc.heavy_elements" in treatments else "vasp_std")
 
 
 def test_a_search_energy_is_never_the_final_energy():
     record = finalists.final_evaluation_record()
-    assert record["desired_output"] == "relaxed_energy"
+    assert record["desired_output"] == "energy_only"
     assert "never reported as final energies" in record["search_energies"]

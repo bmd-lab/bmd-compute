@@ -346,7 +346,7 @@ SEARCH_DEFAULTS_POLICY_ID = "bmd_compute.structure_search_defaults"
 # (version 1 proposed 50). No other default changed.
 # Version 3 (16 Dec 2026): step 5's KresolStart is 0.020, BMD's static k-point
 # standard (incar_policy.MAX_KRESOL_BY_STEP). No other default changed.
-SEARCH_DEFAULTS_POLICY_VERSION = 3
+SEARCH_DEFAULTS_POLICY_VERSION = 4
 SEARCH_DEFAULTS_STATUS = "provisional"
 
 # Ambient pressure only (the v1 scope; admission refuses anything else).
@@ -368,11 +368,10 @@ DEFAULT_KRESOL_START = (0.12, 0.10, 0.08, 0.04, 0.020)
 # Explicit walltime of the search allocation (7 days). There is no automatic
 # estimate for a search.
 DEFAULT_SEARCH_WALLTIME = "168:00:00"
-# Finalists later given the ordinary BMD Compute Relaxed Energy calculation
-# (lab decisions, 6 Nov and 9 Dec 2026). Selection and refinement are not
-# implemented yet; the number is recorded so the preview and the later
-# implementation share it.
-PLANNED_FINALIST_COUNT = 5
+# Finalists: every distinct structure within 5 meV/atom of the lowest search
+# energy, each given the ordinary BMD Static Energy (lab decision, 16 Dec 2026;
+# backend/structure_search/finalists.py). The fixed count of five (6 Nov 2026)
+# is withdrawn; the margin is recorded in the defaults from that module.
 
 PROVISIONAL_DEFAULTS = (
     "external_pressure_gpa", "min_atoms", "max_atoms", "population_size",
@@ -484,6 +483,12 @@ def validate_random_seed(value) -> int | None:
     return int(value)
 
 
+def _finalist_margin() -> float:
+    from backend.structure_search.finalists import ENERGY_MARGIN_MEV_PER_ATOM
+
+    return ENERGY_MARGIN_MEV_PER_ATOM
+
+
 def search_defaults_record() -> dict[str, Any]:
     """JSON-safe record of the formula-only defaults, for previews and provenance."""
 
@@ -499,7 +504,7 @@ def search_defaults_record() -> dict[str, Any]:
         "population_size": f"2 x max_atoms rounded to 10, between 10 and {POPULATION_SIZE_DEFAULT_MAX}",
         "kresol_start": list(DEFAULT_KRESOL_START),
         "walltime": DEFAULT_SEARCH_WALLTIME,
-        "planned_finalist_count": PLANNED_FINALIST_COUNT,
+        "finalist_energy_margin_mev_per_atom": _finalist_margin(),
     }
 
 
@@ -606,7 +611,6 @@ __all__ = [
     "DEFAULT_MAX_CELL_ATOMS",
     "DEFAULT_NUM_GENERATIONS",
     "DEFAULT_SEARCH_WALLTIME",
-    "PLANNED_FINALIST_COUNT",
     "PROVISIONAL_DEFAULTS",
     "RANDOM_SEED_DETERMINISM_STATUS",
     "RANDOM_SEED_KEYWORD",
