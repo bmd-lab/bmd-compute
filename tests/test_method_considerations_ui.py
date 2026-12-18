@@ -39,27 +39,27 @@ direct
 
 PT_SE_POSCAR = """PtSe
 1.0
-5.0 0.0 0.0
-0.0 5.0 0.0
-0.0 0.0 5.0
+3.0 0.0 0.0
+0.0 3.0 0.0
+0.0 0.0 3.0
 Pt Se
 1 1
 direct
 0.0 0.0 0.0
-0.25 0.25 0.25
+0.5 0.5 0.5
 """
 
 BI_PT_SE_POSCAR = """BiPtSe
 1.0
-5.0 0.0 0.0
-0.0 5.0 0.0
-0.0 0.0 5.0
+8.4 0.0 0.0
+0.0 2.8 0.0
+0.0 0.0 2.8
 Bi Pt Se
 1 1 1
 direct
 0.0 0.0 0.0
-0.25 0.25 0.25
-0.5 0.5 0.5
+0.3333333333333333 0.0 0.0
+0.6666666666666666 0.0 0.0
 """
 
 SI_POSCAR = """Si
@@ -98,9 +98,9 @@ direct
 
 IR_POSCAR = """Ir
 3.84
-1.0 0.0 0.0
-0.0 1.0 0.0
-0.0 0.0 1.0
+0.0 0.5 0.5
+0.5 0.0 0.5
+0.5 0.5 0.0
 Ir
 1
 direct
@@ -202,7 +202,7 @@ def test_bi_containing_structure_renders_method_considerations_only_after_build(
 
     built = build_energy_only(BI2SE3_POSCAR)
     html = render_response(built)
-    assert built.context["method_considerations"]["policy_version"] == 6
+    assert built.context["method_considerations"]["policy_version"] == 7
     assert html.index("Structure Summary") < html.index("Calculation Definition")
     assert html.index('id="desired-output-select"') < html.index("<h3>Hardware Specification</h3>")
     assert html.index("<h3>Hardware Specification</h3>") < html.index("data-build-calculation-button")

@@ -48,7 +48,21 @@ from compute_api.projection import plan_stage_previews
 
 
 SI_POSCAR = reference_cases.SI_POSCAR
-NIO_POSCAR = reference_cases.NIO_POSCAR
+# Rocksalt NiO (a = 4.17 A, primitive cell). The shared reference_cases NiO is a
+# CsCl-type toy cell with 3.7 A Ni-O contacts, which CrystalNN reads as
+# zero-dimensional (a molecular solid) and so now also receives D3; these
+# tests are about DFT+U and spin on a real oxide.
+NIO_POSCAR = """NiO
+4.17
+0.0 0.5 0.5
+0.5 0.0 0.5
+0.5 0.5 0.0
+Ni O
+1 1
+direct
+0.0 0.0 0.0
+0.5 0.5 0.5
+"""
 BI2SE3_POSCAR = soc_cases.BI2SE3_POSCAR
 FE_POSCAR = """Fe
 2.87

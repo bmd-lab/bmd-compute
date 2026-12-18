@@ -186,7 +186,7 @@ bmd-compute preserves pymatgen/atomate2 magnetic initialization where appropriat
 
 ### Van der Waals Correction (DFT-D3)
 
-Status: implemented for PBE Geometry Optimisation and PBE Static Energy through the atomate2/pymatgen `vdw` generator keyword: DFT-D3 (`IVDW = 11`) or DFT-D3(BJ) (`IVDW = 12`). In Desired Output workflows DFT-D3(BJ) is applied automatically to those stages when two-dimensional bonded connectivity is detected; Custom workflows use it only when selected.
+Status: implemented for PBE Geometry Optimisation and PBE Static Energy through the atomate2/pymatgen `vdw` generator keyword: DFT-D3 (`IVDW = 11`) or DFT-D3(BJ) (`IVDW = 12`). In Desired Output workflows DFT-D3(BJ) is applied automatically to those stages when zero-dimensional (molecular solid) or two-dimensional (layered) bonded connectivity is detected; Custom workflows use it only when selected.
 
 ### DFT+U
 

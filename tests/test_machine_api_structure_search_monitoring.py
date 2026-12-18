@@ -1028,7 +1028,10 @@ def test_the_runtime_package_is_the_reviewed_one():
     convergence as reported by VASP in OUTCAR (diagnostics only, not validation) in place of the discarded full Outcar
     parse (``backend/remote_result_parser.py``; results summary and acceptance unchanged): still 80 files,
     ``6cc05587…``. Then USPEX's documented default of 100 generations for a search that does not set them (search-defaults
-    policy v2; ``backend/structure_search/spec.py`` and the policy version the capability record restates in ``backend/calculations/capabilities.py``): still 80 files, ``27f7a7b5…``. Attempts staged with an earlier
+    policy v2; ``backend/structure_search/spec.py`` and the policy version the capability record restates in ``backend/calculations/capabilities.py``): still 80 files, ``27f7a7b5…``. Then automatic
+    DFT-D3(BJ) for zero-dimensional (molecular solid) connectivity as well as two-dimensional (method considerations
+    policy v7; ``backend/calculations/method_considerations.py`` and ``default_treatments.py``):
+    still 80 files, ``ec672b56…``. Attempts staged with an earlier
     package are refused with ``runtime_package_changed`` and need a new attempt ID.
     """
 
@@ -1037,7 +1040,7 @@ def test_the_runtime_package_is_the_reviewed_one():
     manifest = build_runtime_package_manifest()
     assert len(manifest) == 80
     assert runtime_package_manifest_digest(manifest) == (
-        "27f7a7b5fde8d803f6e0a6243b903c9fb27069262a550dc954cef3e19bb0880a")
+        "ec672b56f24b1bf31d9b782af7e70c2f027d98a3a8cae66e3579c06b896154e7")
 
 
 def test_scancel_command_takes_only_a_numeric_job_id():

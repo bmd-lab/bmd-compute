@@ -38,7 +38,7 @@ not modify workflows, generated inputs, or execution state.
 """
 
 
-POLICY_VERSION = 6
+POLICY_VERSION = 7
 DFT_U_CONSIDERATION_ID = DFT_U_POLICY_CONSIDERATION_ID
 DFT_U_RECOMMENDED_STATUS = "recommended_for_consideration"
 DFT_U_SUPPRESSED_STATUS = "suppressed_by_d0_gate"
@@ -46,6 +46,9 @@ SOC_HEAVY_ELEMENTS_CONSIDERATION_ID = "soc.heavy_elements"
 SPIN_COMPOSITION_CONSIDERATION_ID = "spin.composition_screen"
 DISPERSION_TWO_DIMENSIONAL_CONNECTIVITY_CONSIDERATION_ID = (
     "dispersion.two_dimensional_connectivity"
+)
+DISPERSION_ZERO_DIMENSIONAL_CONNECTIVITY_CONSIDERATION_ID = (
+    "dispersion.zero_dimensional_connectivity"
 )
 SOC_RECOMMENDED_STATUS = "recommended_for_consideration"
 SPIN_RECOMMENDED_STATUS = "recommended_for_consideration"
@@ -59,6 +62,7 @@ INVALID_WORKFLOW = "invalid_workflow"
 _ELEMENT_PRESENT_DETECTION_TYPE = "element_present"
 _STRUCTURE_DIMENSIONALITY_OBSERVATION_ID = "structure_dimensionality.bonded_connectivity"
 _TWO_DIMENSIONAL_CONNECTIVITY_TRIGGER = "two_dimensional_bonded_connectivity"
+_ZERO_DIMENSIONAL_CONNECTIVITY_TRIGGER = "zero_dimensional_bonded_connectivity"
 
 
 def _build_trigger_element_classes(
@@ -187,6 +191,58 @@ _DISPERSION_CORRECTION_LIMITATIONS = (
     "This recommendation is based on bonded-connectivity dimensionality. It "
     "does not establish the magnitude of dispersion interactions or that a "
     "particular dispersion treatment is required.",
+)
+_ZERO_DIMENSIONAL_DISPERSION_REASON = (
+    "This structure has zero-dimensional bonded connectivity: it consists of "
+    "discrete molecules or atoms with no bonds between them (a molecular "
+    "solid). Dispersion interactions may therefore be important for the "
+    "interactions between those components. Consider enabling a dispersion "
+    "correction."
+)
+_ZERO_DIMENSIONAL_DISPERSION_LIMITATIONS = (
+    *_DISPERSION_CORRECTION_LIMITATIONS,
+    "Zero-dimensional connectivity is read from CrystalNN bonds, which can miss "
+    "hydrogen bonds and contacts to molecular ions. Ammonium salts such as "
+    "NH4Cl and hydrogen-bonded ice are therefore also classified as "
+    "zero-dimensional.",
+    "Solid noble gases (for example Ar or Xe) and a single molecule in a "
+    "vacuum box are also zero-dimensional.",
+)
+# Published methods behind the 0D rule. The two D3(BJ) references match the
+# grimme2010_d3 and grimme2011_d3bj entries of the methods citation registry.
+_ZERO_DIMENSIONAL_DISPERSION_REFERENCES = (
+    {
+        "role": "bonded connectivity (CrystalNN)",
+        "citation": (
+            "H. Pan, A. M. Ganose, M. Horton, M. Aykol, K. A. Persson, "
+            "N. E. R. Zimmermann and A. Jain, Inorg. Chem. 60, 1590 (2021)"
+        ),
+        "doi": "10.1021/acs.inorgchem.0c02996",
+    },
+    {
+        "role": "dimensionality of the bonded network (Larsen)",
+        "citation": (
+            "P. M. Larsen, M. Pandey, M. Strange and K. W. Jacobsen, "
+            "Phys. Rev. Materials 3, 034003 (2019)"
+        ),
+        "doi": "10.1103/PhysRevMaterials.3.034003",
+    },
+    {
+        "role": "DFT-D3 dispersion correction",
+        "citation": (
+            "S. Grimme, J. Antony, S. Ehrlich and H. Krieg, "
+            "J. Chem. Phys. 132, 154104 (2010)"
+        ),
+        "doi": "10.1063/1.3382344",
+    },
+    {
+        "role": "Becke-Johnson damping for D3",
+        "citation": (
+            "S. Grimme, S. Ehrlich and L. Goerigk, "
+            "J. Comput. Chem. 32, 1456 (2011)"
+        ),
+        "doi": "10.1002/jcc.21759",
+    },
 )
 
 
@@ -365,6 +421,13 @@ def _method_considerations_from_evidence(
     if _is_two_dimensional_connectivity(dimensionality_observation):
         considerations.append(
             _dispersion_correction_consideration(dimensionality_observation, workflow_spec)
+        )
+    elif _is_zero_dimensional_connectivity(dimensionality_observation):
+        considerations.append(
+            _zero_dimensional_dispersion_consideration(
+                dimensionality_observation,
+                workflow_spec,
+            )
         )
 
     spin_detections = tuple(
@@ -608,6 +671,57 @@ def _dispersion_correction_consideration(
     )
 
 
+def _zero_dimensional_dispersion_consideration(
+    dimensionality_observation: StructureDimensionalityObservation,
+    workflow: WorkflowSpec | None,
+) -> MethodConsideration:
+    support = _modifier_support_payload(workflow, Modifier.DISPERSION)
+    observation_payload = dimensionality_observation.to_dict()
+    trigger_detection_id = _STRUCTURE_DIMENSIONALITY_OBSERVATION_ID
+    return MethodConsideration(
+        id=DISPERSION_ZERO_DIMENSIONAL_CONNECTIVITY_CONSIDERATION_ID,
+        method="dispersion",
+        modifier=Modifier.DISPERSION.value,
+        display_name="Dispersion Correction",
+        status=DISPERSION_RECOMMENDED_STATUS,
+        trigger_detection_ids=(trigger_detection_id,),
+        trigger_elements=(),
+        trigger_classes=(_ZERO_DIMENSIONAL_CONNECTIVITY_TRIGGER,),
+        observed_evidence={
+            "trigger_detection_ids": [trigger_detection_id],
+            "trigger_elements": [],
+            "trigger_classes": [_ZERO_DIMENSIONAL_CONNECTIVITY_TRIGGER],
+            "triggers": [
+                {
+                    "id": trigger_detection_id,
+                    "type": "structure_dimensionality",
+                    "label": "Zero-dimensional bonded connectivity (molecular solid)",
+                    "dimensionality": observation_payload["dimensionality"],
+                    "method": observation_payload["method"],
+                    "components": observation_payload["components"],
+                }
+            ],
+        },
+        reason=_ZERO_DIMENSIONAL_DISPERSION_REASON,
+        applicable_stage_types=tuple(
+            sorted(
+                {
+                    capability["stage_type"]
+                    for capability in support["supported_stage_capabilities"]
+                }
+            )
+        ),
+        bmd_compute_support=support,
+        selection_state=support["workflow"]["selection_state"],
+        policy_source={
+            **_POLICY_SOURCE,
+            "rule_id": DISPERSION_ZERO_DIMENSIONAL_CONNECTIVITY_CONSIDERATION_ID,
+            "references": [dict(item) for item in _ZERO_DIMENSIONAL_DISPERSION_REFERENCES],
+        },
+        limitations=_ZERO_DIMENSIONAL_DISPERSION_LIMITATIONS,
+    )
+
+
 def _modifier_support_payload(
     workflow: WorkflowSpec | None,
     modifier: Modifier,
@@ -778,6 +892,16 @@ def _is_two_dimensional_connectivity(
     )
 
 
+def _is_zero_dimensional_connectivity(
+    observation: StructureDimensionalityObservation | None,
+) -> bool:
+    return (
+        observation is not None
+        and observation.status == DIMENSIONALITY_OBSERVED
+        and observation.dimensionality == 0
+    )
+
+
 def _detection_evidence_for_consideration(
     detection: StructureDetection,
     trigger_classes: tuple[str, ...],
@@ -841,6 +965,7 @@ __all__ = [
     "DFT_U_SUPPRESSED_STATUS",
     "DISPERSION_RECOMMENDED_STATUS",
     "DISPERSION_TWO_DIMENSIONAL_CONNECTIVITY_CONSIDERATION_ID",
+    "DISPERSION_ZERO_DIMENSIONAL_CONNECTIVITY_CONSIDERATION_ID",
     "INVALID_WORKFLOW",
     "MethodConsideration",
     "NOT_SELECTED",

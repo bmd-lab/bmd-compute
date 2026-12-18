@@ -56,7 +56,7 @@ bmd-compute uses pymatgen and atomate2 as the default scientific implementation 
 Important current policies:
 
 - Generated inputs are pre-submission previews generated from the submitted structure. From stage 2 onwards, execution uses the previous stage's outputs (relaxed structure, final moments, regenerated k-points, NBANDS, charge density where applicable); these expected differences are described in `docs/methodology.md`.
-- Spin polarisation is applied automatically in Desired Output workflows to every stage when the structure contains an element in the spin composition screen, and DFT-D3(BJ) (`IVDW = 12`) to PBE Relax/Static stages when two-dimensional bonded connectivity is detected.
+- Spin polarisation is applied automatically in Desired Output workflows to every stage when the structure contains an element in the spin composition screen, and DFT-D3(BJ) (`IVDW = 12`) to PBE Relax/Static stages when zero-dimensional (molecular solid) or two-dimensional (layered) bonded connectivity is detected.
 - PBE relax stages use the Burton Lab relax policy, including ENCUT 580 eV.
 - Static/final electronic stages use the Burton Lab final policy, including ENCUT 620 eV where applicable.
 - HSE06 policy is stage-specific: relax uses `PRECFOCK = Fast`, static uses `PRECFOCK = Accurate`, and HSE06 band structure uses the reviewed atomate2 HSE band path.
