@@ -1459,6 +1459,156 @@ button.hardware-custom-toggle[aria-expanded="true"] {
         </section>
         {% endif %}
 
+        {% elif page_mode == "phase_diagram" %}
+        {% set pd = phase_diagram %}
+        <section class="stage" data-phase-diagram-input>
+
+            <div class="entry-label">
+                <a class="back-link" href="/">&larr; What would you like to calculate?</a>
+            </div>
+
+            <div class="stage-header">
+                <div>
+                    <div class="stage-title">
+                        <span class="stage-number">1</span>
+                        <h2>Phase Diagram</h2>
+                    </div>
+                    <div class="summary-line">Build the 0 K convex hull of a chemical system from finished BMD calculations. Analysis only: nothing is prepared or submitted.</div>
+                </div>
+                <div class="stage-status">
+                    {% if pd.error %}<span class="pill failed">Failed</span>{% elif pd.result %}<span class="pill ready">Built</span>{% else %}<span class="pill">Pending</span>{% endif %}
+                </div>
+            </div>
+
+            <form action="/phase-diagram" method="post">
+                <div class="form-row">
+                    <label for="chemical-system-input">Chemical System</label>
+                    <input
+                        id="chemical-system-input"
+                        name="chemical_system"
+                        placeholder="e.g. Li-Fe-O, Cu-Au, LiFeO2"
+                        autocomplete="off"
+                        spellcheck="false"
+                        value="{{ pd.entered }}">
+                </div>
+                <div class="form-row">
+                    <label><input type="checkbox" name="include_mp" value="1" {% if pd.include_mp %}checked{% endif %} data-phase-diagram-include-mp> Also show the Materials Project hull for comparison</label>
+                </div>
+                {% if not pd.mp_available %}
+                <div class="summary-line" data-phase-diagram-mp-unavailable>Materials Project comparison is not available: {{ pd.mp_unavailable_reason }}.</div>
+                {% endif %}
+                <div class="form-row">
+                    <label><input type="checkbox" name="refresh" value="1"> Re-read calculations from POWER (otherwise results up to 10 minutes old are reused)</label>
+                </div>
+                <button type="submit">Build Phase Diagram</button>
+            </form>
+
+            {% if pd.error %}
+            <div class="table-wrap">
+                <table class="compact-table failure-table" data-phase-diagram-error>
+                    <tr><td>Problem</td><td>{{ pd.error.message }}</td></tr>
+                    {% if pd.error.suggestion %}<tr><td>Suggestion</td><td>{{ pd.error.suggestion }}</td></tr>{% endif %}
+                </table>
+            </div>
+            {% endif %}
+        </section>
+
+        {% if pd.result %}
+        {% set res = pd.result %}
+        {% for section in [("bmd", "BMD calculations", res.bmd), ("mp", "Materials Project (comparison)", res.mp)] %}
+        {% set key = section[0] %}{% set hull = section[2] %}
+        {% if hull %}
+        <section class="stage" data-phase-diagram-section="{{ key }}">
+            <div class="stage-header">
+                <div>
+                    <h2>{{ section[1] }}: {{ res.chemical_system }}</h2>
+                    {% if key == "bmd" %}
+                    <div class="summary-line" data-phase-diagram-standard>Only {{ res.standard.recipe }} calculations whose final PBE static used {{ res.standard.potcar_functional }} POTCARs and the static k-point rule {{ res.standard.static_kpoint_rules | join(", ") }}, with one POTCAR and one +U value per element, are combined. Energies are raw BMD-standard energies with no correction scheme, so formation energies of oxides, fluorides and other anion compounds are uncorrected.</div>
+                    {% else %}
+                    <div class="summary-line">Materials Project GGA/GGA+U entries with Materials Project's own MP2020 corrections. Shown separately: BMD and Materials Project energies are made with different inputs and are not combined on one hull.</div>
+                    {% endif %}
+                </div>
+                <div class="stage-status">
+                    {% if hull.status == "ok" %}<span class="pill ready">Built</span>{% elif hull.status in ("error", "unavailable") %}<span class="pill failed">{{ "Unavailable" if hull.status == "unavailable" else "Failed" }}</span>{% else %}<span class="pill warning">Not enough data</span>{% endif %}
+                </div>
+            </div>
+
+            {% if hull.status == "error" or hull.status == "unavailable" %}
+            <p class="summary-line" data-phase-diagram-message>{{ hull.message }}</p>
+            {% elif hull.status == "empty" %}
+            <p class="summary-line" data-phase-diagram-empty>{% if key == "bmd" %}No finished BMD calculation in {{ res.chemical_system }} meets the standard above, so no hull can be built.{% else %}Materials Project returned no entries for {{ res.chemical_system }}.{% endif %}</p>
+            {% elif hull.status == "missing_endpoints" %}
+            <p class="summary-line" data-phase-diagram-missing>The hull needs an energy for each pure element. Missing: {{ hull.missing_endpoints | join(", ") }}.{% if key == "bmd" %} Run a Relaxed Energy calculation of the elemental ground state{{ "s" if hull.missing_endpoints|length > 1 else "" }} to the same standard.{% endif %}</p>
+            {% else %}
+            {% if hull.plot_json %}
+            <div class="plot-pane" id="phase-diagram-plot-{{ key }}" data-phase-diagram-plot style="min-height: 460px;"></div>
+            <script type="application/json" data-phase-diagram-figure="phase-diagram-plot-{{ key }}">{{ hull.plot_json | safe }}</script>
+            {% endif %}
+            <p class="summary-line" data-phase-diagram-stable>Stable phases: {{ hull.stable | join(", ") }}</p>
+            <div class="table-wrap">
+                <table class="compact-table" data-phase-diagram-table="{{ key }}">
+                    <thead><tr><th>Formula</th><th>{{ "Job" if key == "bmd" else "Entry" }}</th><th>Atoms</th><th>E (eV/atom)</th><th>Formation E (eV/atom)</th><th>E above hull (meV/atom)</th><th>Stable</th><th>Decomposes to</th></tr></thead>
+                    <tbody>
+                    {% for row in hull.rows %}
+                    <tr data-phase-diagram-row="{{ row.entry_id }}">
+                        <td>{{ row.formula }}</td>
+                        <td>{{ row.job_id if key == "bmd" else row.entry_id }}</td>
+                        <td>{{ row.natoms }}</td>
+                        <td>{{ "%.4f"|format(row.energy_per_atom_ev) }}</td>
+                        <td>{{ "%.4f"|format(row.formation_energy_per_atom_ev) }}</td>
+                        <td>{{ "%.1f"|format(row.e_above_hull_mev) }}</td>
+                        <td>{{ "yes" if row.stable else "no" }}</td>
+                        <td>{{ row.decomposition }}</td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% endif %}
+
+            {% if key == "bmd" and hull.excluded %}
+            <details class="disclosure details-wide" data-phase-diagram-excluded>
+                <summary>{{ hull.excluded | length }} calculation{{ "s" if hull.excluded|length != 1 else "" }} in {{ res.chemical_system }} not used</summary>
+                <div class="table-wrap">
+                    <table class="compact-table">
+                        <thead><tr><th>Job</th><th>Formula</th><th>Run</th><th>Why not used</th></tr></thead>
+                        <tbody>
+                        {% for row in hull.excluded %}
+                        <tr data-phase-diagram-excluded-row="{{ row.job_id }}"><td>{{ row.job_id }}</td><td>{{ row.formula }}</td><td>{{ row.run_name }}</td><td>{{ row.reasons | join("; ") }}</td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+            {% endif %}
+            {% if key == "bmd" and hull.scan and hull.scan.truncated %}
+            <p class="summary-line" data-phase-diagram-truncated>Only the most recent calculations were read ({{ hull.scan.records_seen }} of {{ hull.scan.records_total }} job records{% if hull.scan.skipped_reads %}; {{ hull.scan.skipped_reads }} results not read{% endif %}); the hull may be incomplete.</p>
+            {% endif %}
+        </section>
+        {% endif %}
+        {% endfor %}
+        <section class="stage">
+            <div class="summary-line" data-phase-diagram-limits>Limitations: a 0 K hull of the calculations that exist. A competing phase that has not been calculated to the same standard is missing from the hull, which can make other phases look stable. No temperature, pressure or open-element (chemical potential) effects.</div>
+        </section>
+        {% if (res.bmd and res.bmd.plot_json) or (res.mp and res.mp.plot_json) %}
+        <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+        <script>
+        document.addEventListener("DOMContentLoaded", function () {
+            document.querySelectorAll("script[data-phase-diagram-figure]").forEach(function (node) {
+                var target = document.getElementById(node.getAttribute("data-phase-diagram-figure"));
+                if (!target || !window.Plotly) { return; }
+                try {
+                    var figure = JSON.parse(node.textContent);
+                    window.Plotly.newPlot(target, figure.data || [], figure.layout || {}, {responsive: true, displaylogo: false});
+                } catch (err) {
+                    target.textContent = "Plot could not be drawn.";
+                }
+            });
+        });
+        </script>
+        {% endif %}
+        {% endif %}
+
         {% else %}
         {% if resume_job_id or monitoring_result or (submission_result and submission_result.status == "success") %}
         <section class="stage">

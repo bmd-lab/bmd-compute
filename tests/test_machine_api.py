@@ -48,6 +48,7 @@ EXPECTED_BROWSER_OPENAPI_PATHS = [
     "/build-workflow",
     "/calculate",
     "/monitor",
+    "/phase-diagram",
     "/predict",
     "/prepare-remote",
     "/resume",

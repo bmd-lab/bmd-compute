@@ -103,6 +103,12 @@ from backend.workflow_summary import (
 from backend.structure_search.planning import StructureSearchPlanRequest, plan_structure_search
 from publication_methods.context import with_methods
 from compute_api.router import build_machine_api_router
+from phase_diagram.page import (
+    PHASE_DIAGRAM_OUTPUT,
+    ChemicalSystemError,
+    build_phase_diagram_page,
+    phase_diagram_form_defaults,
+)
 
 app = FastAPI()
 
@@ -152,9 +158,23 @@ FRONT_PAGE_CHOICES = (
         "needs": "Structure (POSCAR or CIF)",
         "href": "/calculate?output=electronic_dos",
     },
+    {
+        "value": PHASE_DIAGRAM_OUTPUT,
+        "label": "Phase diagram",
+        "description": (
+            "Build a convex hull from finished BMD Relaxed Energy calculations. "
+            "Analysis only: nothing is submitted."
+        ),
+        "needs": "Chemical system (e.g. Li-Fe-O)",
+        "href": "/phase-diagram",
+    },
 )
+# Choices with their own page rather than a structure-based Desired Output.
+NON_STRUCTURE_FRONT_PAGE_OUTPUTS = frozenset({NEW_STRUCTURE_OUTPUT, PHASE_DIAGRAM_OUTPUT})
 STRUCTURE_FRONT_PAGE_OUTPUTS = frozenset(
-    choice["value"] for choice in FRONT_PAGE_CHOICES if choice["value"] != NEW_STRUCTURE_OUTPUT
+    choice["value"]
+    for choice in FRONT_PAGE_CHOICES
+    if choice["value"] not in NON_STRUCTURE_FRONT_PAGE_OUTPUTS
 )
 
 
@@ -194,6 +214,7 @@ def page_context(
     page_mode: str = "structure",
     chosen_output: str | None = None,
     prediction=None,
+    phase_diagram=None,
 ):
     if selected_workflow is None:
         selected_workflow = (
@@ -262,6 +283,7 @@ def page_context(
         "front_page_choices": FRONT_PAGE_CHOICES,
         "chosen_output": front_page_choice(chosen_output),
         "prediction": prediction,
+        "phase_diagram": phase_diagram,
     }
 
 
@@ -1714,6 +1736,58 @@ def predict_preview(
     except CalculationValidationError as exc:
         return _prediction_response(request, formula=formula, advanced=advanced, error=exc)
     return _prediction_response(request, formula=formula, advanced=advanced, plan=plan)
+
+
+def _phase_diagram_response(request: Request, *, entered: str = "", result=None, error=None,
+                            include_mp: bool = True):
+    return templates.TemplateResponse(
+        request=request,
+        name="index.html",
+        context=page_context(
+            page_mode="phase_diagram",
+            chosen_output=PHASE_DIAGRAM_OUTPUT,
+            phase_diagram={
+                "entered": entered,
+                "include_mp": include_mp,
+                "result": result,
+                "error": error,
+                **phase_diagram_form_defaults(),
+            },
+        ),
+        status_code=400 if error is not None else 200,
+    )
+
+
+@app.get("/phase-diagram")
+def phase_diagram_form(request: Request):
+    return _phase_diagram_response(request)
+
+
+@app.post("/phase-diagram")
+def phase_diagram_build(
+    request: Request,
+    chemical_system: str = Form(""),
+    include_mp: str | None = Form(None),
+    refresh: str | None = Form(None),
+):
+    # Analysis only: reads finished calculations; nothing is prepared or submitted.
+    wants_mp = bool(include_mp)
+    try:
+        result = build_phase_diagram_page(
+            chemical_system,
+            include_mp=wants_mp,
+            refresh=bool(refresh),
+        )
+    except ChemicalSystemError as exc:
+        return _phase_diagram_response(
+            request,
+            entered=chemical_system,
+            include_mp=wants_mp,
+            error={"message": exc.message, "suggestion": exc.suggestion},
+        )
+    return _phase_diagram_response(
+        request, entered=chemical_system, include_mp=wants_mp, result=result
+    )
 
 
 @app.post("/analyze")
