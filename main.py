@@ -37,6 +37,7 @@ from backend.calculations.method_considerations import (
     DISPERSION_TWO_DIMENSIONAL_CONNECTIVITY_CONSIDERATION_ID,
     DISPERSION_ZERO_DIMENSIONAL_CONNECTIVITY_CONSIDERATION_ID,
     SOC_HEAVY_ELEMENTS_CONSIDERATION_ID,
+    SPIN_ALWAYS_ON_CONSIDERATION_ID,
     SPIN_COMPOSITION_CONSIDERATION_ID,
     method_consideration_payload,
 )
@@ -1082,6 +1083,14 @@ _DISPERSION_CONSIDERATION_DETECTED_TEXT = {
 }
 
 
+# Spin polarisation: always on from method-considerations policy v8; the
+# element-screen ID is kept so records made under v1-v7 still render.
+_SPIN_CONSIDERATION_IDS = (
+    SPIN_ALWAYS_ON_CONSIDERATION_ID,
+    SPIN_COMPOSITION_CONSIDERATION_ID,
+)
+
+
 def _method_consideration_browser_name(consideration: dict) -> str:
     omission = consideration.get("unsupported_omission")
     if omission is not None:
@@ -1089,13 +1098,15 @@ def _method_consideration_browser_name(consideration: dict) -> str:
     if consideration.get("automatic_application_state") == AUTOMATIC_APPLICATION_APPLIED:
         if consideration.get("id") in _DISPERSION_CONSIDERATION_DETECTED_TEXT:
             return "van der Waals correction applied"
-        if consideration.get("id") == SPIN_COMPOSITION_CONSIDERATION_ID:
+        if consideration.get("id") in _SPIN_CONSIDERATION_IDS:
             return "Spin Polarisation applied"
         if consideration.get("id") == SOC_HEAVY_ELEMENTS_CONSIDERATION_ID:
             return "Spin-Orbit Coupling (SOC) applied"
         if consideration.get("id") == DFT_U_CONSIDERATION_ID:
             return "DFT+U applied"
     if consideration.get("automatic_application_state") == AUTOMATIC_APPLICATION_NOT_APPLICABLE:
+        if consideration.get("id") == SPIN_ALWAYS_ON_CONSIDERATION_ID:
+            return "Spin Polarisation not applied"
         if consideration.get("id") == SOC_HEAVY_ELEMENTS_CONSIDERATION_ID:
             return "Spin-Orbit Coupling (SOC) not used in geometry optimisation"
         if consideration.get("id") == DFT_U_CONSIDERATION_ID:
@@ -1130,6 +1141,22 @@ def _method_consideration_browser_summary(consideration: dict) -> str:
         return (
             f"{detected} Suggested to activate the "
             f"van der Waals correction Advanced Option{suffix}."
+        )
+
+    if consideration_id == SPIN_ALWAYS_ON_CONSIDERATION_ID:
+        if is_applied:
+            return (
+                "BMD Compute runs every structure spin-polarised, as the "
+                "Materials Project does, starting from ferromagnetic moments. "
+                "Spin Polarisation has been included automatically in the BMD "
+                "workflow. Choose Custom workflow to configure this manually."
+            )
+        not_applicable = consideration.get("automatic_not_applicable") or {}
+        if not_applicable.get("reason"):
+            return str(not_applicable["reason"])
+        return (
+            "BMD Compute runs every structure spin-polarised. Suggested to "
+            "activate the Spin Polarised Advanced Option."
         )
 
     elements = _human_join(consideration.get("trigger_elements") or ())

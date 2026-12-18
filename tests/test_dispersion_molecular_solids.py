@@ -244,8 +244,8 @@ def test_molecular_components_are_whole_molecules():
 
 # --- considerations ---------------------------------------------------------
 
-def test_policy_version_is_7():
-    assert POLICY_VERSION == 7
+def test_policy_version_is_8_and_keeps_the_v7_zero_dimensional_rule():
+    assert POLICY_VERSION == 8  # v7 added the 0D rule; v8 made spin always on
 
 
 @pytest.mark.parametrize(
@@ -281,7 +281,7 @@ def test_zero_dimensional_consideration_records_trigger_references_and_limitatio
     assert trigger["method"]["id"] == "pymatgen.crystalnn_larsen_dimensionality"
     assert "molecular solid" in consideration.reason
     assert "Consider enabling a dispersion correction" in consideration.reason
-    assert consideration.policy_source["policy_version"] == 7
+    assert consideration.policy_source["policy_version"] == 8
     assert consideration.policy_source["rule_id"] == (
         DISPERSION_ZERO_DIMENSIONAL_CONNECTIVITY_CONSIDERATION_ID
     )

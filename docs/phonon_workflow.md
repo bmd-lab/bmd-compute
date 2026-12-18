@@ -62,9 +62,12 @@ from `backend/phonons/policy.py`.
 
 - PBE only; the phonon stage must be last and directly follow a full
   (cell + ions) PBE Geometry Optimisation.
-- Excluded: spin polarisation, SOC, DFT+U, HSE06, Gamma-only. A `phonons`
-  Desired Output fails closed when BMD's automatic treatments would apply spin,
-  SOC or DFT+U (`phonons_structure_requires_unsupported_treatment`); Custom
+- Excluded: spin polarisation, SOC, DFT+U, HSE06, Gamma-only. Phonons are
+  non-magnetic: BMD's always-on spin (method considerations policy v8) is
+  recorded as not applied (`spin_not_applied_phonons_non_magnetic`). A
+  `phonons` Desired Output fails closed when the structure contains an
+  element of the spin screen, or BMD's automatic treatments would apply SOC
+  or DFT+U (`phonons_structure_requires_unsupported_treatment`); Custom
   workflows are refused by the registry and admission
   (`phonon_forces_unsupported_modifier`, `phonons_require_nonmagnetic_pbe`).
 - DFT-D3 / D3(BJ) is supported and must match on the relax and the force stage;

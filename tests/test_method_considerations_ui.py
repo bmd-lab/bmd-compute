@@ -202,7 +202,7 @@ def test_bi_containing_structure_renders_method_considerations_only_after_build(
 
     built = build_energy_only(BI2SE3_POSCAR)
     html = render_response(built)
-    assert built.context["method_considerations"]["policy_version"] == 7
+    assert built.context["method_considerations"]["policy_version"] == 8
     assert html.index("Structure Summary") < html.index("Calculation Definition")
     assert html.index('id="desired-output-select"') < html.index("<h3>Hardware Specification</h3>")
     assert html.index("<h3>Hardware Specification</h3>") < html.index("data-build-calculation-button")
@@ -234,9 +234,14 @@ def test_real_style_bi2se3_renders_independent_dispersion_and_soc_considerations
 
     assert [consideration["id"] for consideration in considerations] == [
         "dispersion.two_dimensional_connectivity",
+        "spin.always_on",
         "soc.heavy_elements",
     ]
-    dispersion, soc = considerations
+    dispersion, spin, soc = considerations
+    # Bi is outside the spin screen and the only stage is the SOC static, which
+    # stays non-collinear from zero moments: spin is recorded as not applied.
+    assert spin["automatic_application_state"] == "not_applicable"
+    assert spin["browser_display_name"] == "Spin Polarisation not applied"
     assert dispersion["trigger_elements"] == []
     assert dispersion["trigger_classes"] == ["two_dimensional_bonded_connectivity"]
     assert dispersion["observed_evidence"]["triggers"][0]["dimensionality"] == 2
@@ -261,7 +266,8 @@ def test_real_style_bi2se3_renders_independent_dispersion_and_soc_considerations
 def test_pt_containing_structure_renders_soc_consideration_with_5d_trigger():
     response = build_energy_only(PT_SE_POSCAR)
     html = render_response(response)
-    consideration = response.context["method_considerations"]["considerations"][0]
+    consideration = response.context["method_considerations"]["considerations"][1]
+    assert consideration["id"] == "soc.heavy_elements"
 
     assert consideration["trigger_elements"] == ["Pt"]
     assert consideration["trigger_classes"] == ["5d_transition_metals"]
@@ -277,8 +283,11 @@ def test_multi_trigger_bi_pt_se_renders_one_consideration_and_actual_triggers_on
     html = render_response(response)
     payload = response.context["method_considerations"]
 
-    assert len(payload["considerations"]) == 1
-    consideration = payload["considerations"][0]
+    assert [item["id"] for item in payload["considerations"]] == [
+        "spin.always_on",
+        "soc.heavy_elements",
+    ]
+    consideration = payload["considerations"][1]
     assert consideration["trigger_elements"] == ["Bi", "Pt"]
     assert consideration["trigger_classes"] == [
         "5d_transition_metals",
@@ -311,8 +320,11 @@ def test_sns2_renders_dispersion_consideration_with_structural_trigger():
     considerations = response.context["method_considerations"]["considerations"]
 
     assert [consideration["id"] for consideration in considerations] == [
-        "dispersion.two_dimensional_connectivity"
+        "dispersion.two_dimensional_connectivity",
+        "spin.always_on",
     ]
+    assert considerations[1]["automatic_application_state"] == "applied"
+    assert "BMD Compute runs every structure spin-polarised, as the Materials Project does, starting from ferromagnetic moments. Spin Polarisation has been included automatically in the BMD workflow." in html
     consideration = considerations[0]
     assert consideration["trigger_elements"] == []
     assert consideration["trigger_classes"] == ["two_dimensional_bonded_connectivity"]
@@ -371,13 +383,14 @@ def test_fe_structure_renders_spin_polarisation_consideration_only():
     considerations = response.context["method_considerations"]["considerations"]
 
     assert [consideration["id"] for consideration in considerations] == [
-        "spin.composition_screen"
+        "spin.always_on"
     ]
-    assert considerations[0]["trigger_elements"] == ["Fe"]
-    assert considerations[0]["trigger_classes"] == ["3d_spin_screen"]
+    assert considerations[0]["trigger_elements"] == []
+    assert considerations[0]["observed_evidence"]["spin_screen_elements"] == ["Fe"]
+    assert considerations[0]["observed_evidence"]["spin_screen_classes"] == ["3d_spin_screen"]
     assert "Spin Polarisation" in html
     assert "Spin Polarisation applied" in html
-    assert "Fe detected. Spin Polarisation has been included automatically" in html
+    assert "BMD Compute runs every structure spin-polarised, as the Materials Project does, starting from ferromagnetic moments. Spin Polarisation has been included automatically in the BMD workflow." in html
     assert "3d spin-screening element" not in method_considerations_block(html)
     assert 'data-method-consideration-id="soc.heavy_elements"' not in html
     assert "ISPIN=2 is required" not in html
@@ -393,14 +406,14 @@ def test_eu_and_ir_render_independent_spin_and_soc_cards():
         considerations = response.context["method_considerations"]["considerations"]
 
         assert [consideration["id"] for consideration in considerations] == [
-            "spin.composition_screen",
+            "spin.always_on",
             "soc.heavy_elements",
         ]
-        assert html.count('data-method-consideration-id="spin.composition_screen"') == 1
+        assert html.count('data-method-consideration-id="spin.always_on"') == 1
         assert html.count('data-method-consideration-id="soc.heavy_elements"') == 1
         assert "Spin Polarisation" in html
         assert "Spin-Orbit Coupling (SOC)" in html
-        assert f"{symbol} detected. Spin Polarisation has been included automatically" in html
+        assert "BMD Compute runs every structure spin-polarised, as the Materials Project does, starting from ferromagnetic moments. Spin Polarisation has been included automatically in the BMD workflow." in html
         assert f"{symbol} detected. Spin-orbit coupling (SOC) has been included automatically in the PBE Static Energy stage, which runs with vasp_ncl." in html
         assert "Suggested to activate the Spin-Orbit Coupling" not in html
         block = method_considerations_block(html)
@@ -555,7 +568,8 @@ def test_spin_consideration_ui_does_not_mutate_workflow_modifiers_or_inputs():
     reference_after = build_input_reference_payload(request_payload, include_provenance=False)
     consideration = response.context["method_considerations"]["considerations"][0]
     assert response.status_code == 200
-    assert consideration["id"] == "spin.composition_screen"
+    # Custom workflows stay user-managed: always-on spin is only advisory.
+    assert consideration["id"] == "spin.always_on"
     assert consideration["selection_state"] == "not_selected"
     assert response.context["selected_workflow"]["stages"][0]["modifiers"] == []
     assert "ISPIN = 1" in response.context["generated_inputs"]["incar"]

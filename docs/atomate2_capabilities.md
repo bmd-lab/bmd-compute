@@ -180,7 +180,7 @@ The DOS stage is self-consistent on its uniform mesh (`ISMEAR = -5`, `NEDOS = 40
 
 ### Spin Polarised Calculations
 
-Status: implemented for supported PBE/HSE06 stages where the registry allows the modifier. In Desired Output workflows it is applied automatically to every stage when the structure contains an element in the spin composition screen (see `methodology.md`).
+Status: implemented for supported PBE/HSE06 stages where the registry allows the modifier. In Desired Output workflows it is applied automatically to every stage of every structure, except phonon workflows and automatic SOC stages of structures outside the spin screen (see `methodology.md`).
 
 bmd-compute preserves pymatgen/atomate2 magnetic initialization where appropriate. SOC stages convert initial moments into vector `MAGMOM`.
 
@@ -215,7 +215,7 @@ ISYM = 0
 SAXIS = 0 0 1
 ISPIN omitted
 LELF omitted
-vector MAGMOM (zero unless the structure is in the spin screen or the stage is Spin Polarised)
+vector MAGMOM (zero unless the structure is in the spin screen or a Custom stage is Spin Polarised)
 vasp_ncl executable, Custodian auto_gamma disabled
 ```
 

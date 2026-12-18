@@ -38,12 +38,17 @@ not modify workflows, generated inputs, or execution state.
 """
 
 
-POLICY_VERSION = 7
+POLICY_VERSION = 8
 DFT_U_CONSIDERATION_ID = DFT_U_POLICY_CONSIDERATION_ID
 DFT_U_RECOMMENDED_STATUS = "recommended_for_consideration"
 DFT_U_SUPPRESSED_STATUS = "suppressed_by_d0_gate"
 SOC_HEAVY_ELEMENTS_CONSIDERATION_ID = "soc.heavy_elements"
+# Policy v1-v7 raised spin only for elements in SPIN_TRIGGER_CLASSES; the ID
+# is kept so earlier records stay readable. From v8 spin is always on and the
+# element screen is evidence on that consideration (it still decides SOC
+# starting moments, phonon refusal and structure-search admission).
 SPIN_COMPOSITION_CONSIDERATION_ID = "spin.composition_screen"
+SPIN_ALWAYS_ON_CONSIDERATION_ID = "spin.always_on"
 DISPERSION_TWO_DIMENSIONAL_CONNECTIVITY_CONSIDERATION_ID = (
     "dispersion.two_dimensional_connectivity"
 )
@@ -63,6 +68,7 @@ _ELEMENT_PRESENT_DETECTION_TYPE = "element_present"
 _STRUCTURE_DIMENSIONALITY_OBSERVATION_ID = "structure_dimensionality.bonded_connectivity"
 _TWO_DIMENSIONAL_CONNECTIVITY_TRIGGER = "two_dimensional_bonded_connectivity"
 _ZERO_DIMENSIONAL_CONNECTIVITY_TRIGGER = "zero_dimensional_bonded_connectivity"
+_SPIN_ALWAYS_ON_TRIGGER = "always_on"
 
 
 def _build_trigger_element_classes(
@@ -162,14 +168,47 @@ _HEAVY_ELEMENT_SOC_LIMITATIONS = (
     "This analysis does not determine oxidation state, bonding, band character, "
     "orbital contributions, or whether SOC is required.",
 )
-_SPIN_POLARISATION_REASON = (
-    "This structure contains one or more elements for which spin-polarized "
-    "electronic states may be relevant. Consider enabling Spin Polarised."
+_SPIN_ALWAYS_ON_REASON = (
+    "BMD Compute runs every structure spin-polarised, as the Materials Project "
+    "does: spin polarisation can only lower or keep the energy, and a "
+    "non-magnetic material converges to the same result as without it. "
+    "Calculations start from ferromagnetic moments."
 )
-_SPIN_POLARISATION_LIMITATIONS = (
-    "This is a composition-based screening consideration. Elemental presence "
-    "alone does not establish that the material is magnetic, its magnetic "
-    "ordering, or its ground-state magnetic moments.",
+_SPIN_ALWAYS_ON_LIMITATIONS = (
+    "Calculations start from the Materials Project/pymatgen ferromagnetic "
+    "moments (0.6 uB for elements without a listed value). They can converge "
+    "to a ferromagnetic or metastable state rather than the "
+    "antiferromagnetic or ferrimagnetic ground state; no other magnetic "
+    "orderings are searched.",
+    "A non-magnetic material can keep a small spurious moment if the "
+    "self-consistent cycle does not relax it to zero.",
+    "Records made before policy version 8 ran without spin polarisation unless "
+    "the structure contained an element of the former spin screen; compare "
+    "energies only between records with the same spin state.",
+)
+_SPIN_ALWAYS_ON_REFERENCES = (
+    {
+        "role": "precedent: every calculation spin-polarised, ferromagnetic start",
+        "citation": (
+            "Materials Project documentation, Methodology: Calculation details"
+        ),
+        "url": (
+            "https://docs.materialsproject.org/methodology/"
+            "materials-methodology/calculation-details"
+        ),
+    },
+    {
+        "role": "starting moments (ISPIN = 2, MAGMOM table, 0.6 uB default)",
+        "citation": "pymatgen MPRelaxSet (pymatgen.io.vasp.sets)",
+    },
+    {
+        "role": "limitation: a ferromagnetic start may miss the magnetic ground state",
+        "citation": (
+            "M. K. Horton, J. H. Montoya, M. Liu and K. A. Persson, "
+            "npj Comput. Mater. 5 (2019)"
+        ),
+        "doi": "10.1038/s41524-019-0199-7",
+    },
 )
 _DISPERSION_CORRECTION_REASON = (
     "This structure has two-dimensional bonded connectivity. Dispersion "
@@ -437,8 +476,7 @@ def _method_considerations_from_evidence(
         and detection.type == _ELEMENT_PRESENT_DETECTION_TYPE
         and _spin_trigger_classes_for_element(detection.element)
     )
-    if spin_detections:
-        considerations.append(_spin_polarisation_consideration(spin_detections, workflow_spec))
+    considerations.append(_spin_always_on_consideration(spin_detections, workflow_spec))
 
     soc_detections = tuple(
         detection
@@ -573,36 +611,38 @@ def _heavy_element_soc_consideration(
     )
 
 
-def _spin_polarisation_consideration(
-    detections: tuple[StructureDetection, ...],
+def _spin_always_on_consideration(
+    spin_screen_detections: tuple[StructureDetection, ...],
     workflow: WorkflowSpec | None,
 ) -> MethodConsideration:
+    """Spin polarisation for every structure (policy v8).
+
+    The former element screen is recorded as evidence: it no longer decides
+    whether spin is applied, but it still decides the starting moments of
+    automatic SOC stages, which structures phonon workflows refuse, and
+    structure-search admission.
+    """
+
     support = _modifier_support_payload(workflow, Modifier.SPIN_POLARIZED)
-    trigger_detection_ids = tuple(detection.id for detection in detections)
-    trigger_elements = tuple(detection.element for detection in detections)
-    trigger_classes = _ordered_spin_trigger_classes(detections)
+    screen_detection_ids = tuple(detection.id for detection in spin_screen_detections)
+    screen_elements = tuple(detection.element for detection in spin_screen_detections)
+    screen_classes = _ordered_spin_trigger_classes(spin_screen_detections)
     return MethodConsideration(
-        id=SPIN_COMPOSITION_CONSIDERATION_ID,
+        id=SPIN_ALWAYS_ON_CONSIDERATION_ID,
         method="spin_polarisation",
         modifier=Modifier.SPIN_POLARIZED.value,
         display_name="Spin Polarisation",
         status=SPIN_RECOMMENDED_STATUS,
-        trigger_detection_ids=trigger_detection_ids,
-        trigger_elements=trigger_elements,
-        trigger_classes=trigger_classes,
+        trigger_detection_ids=(),
+        trigger_elements=(),
+        trigger_classes=(_SPIN_ALWAYS_ON_TRIGGER,),
         observed_evidence={
-            "trigger_detection_ids": list(trigger_detection_ids),
-            "trigger_elements": list(trigger_elements),
-            "trigger_classes": list(trigger_classes),
-            "detections": [
-                _detection_evidence_for_consideration(
-                    detection,
-                    _spin_trigger_classes_for_element(detection.element),
-                )
-                for detection in detections
-            ],
+            "rule": "always_on",
+            "spin_screen_detection_ids": list(screen_detection_ids),
+            "spin_screen_elements": list(screen_elements),
+            "spin_screen_classes": list(screen_classes),
         },
-        reason=_SPIN_POLARISATION_REASON,
+        reason=_SPIN_ALWAYS_ON_REASON,
         applicable_stage_types=tuple(
             sorted(
                 {
@@ -615,9 +655,10 @@ def _spin_polarisation_consideration(
         selection_state=support["workflow"]["selection_state"],
         policy_source={
             **_POLICY_SOURCE,
-            "rule_id": SPIN_COMPOSITION_CONSIDERATION_ID,
+            "rule_id": SPIN_ALWAYS_ON_CONSIDERATION_ID,
+            "references": [dict(reference) for reference in _SPIN_ALWAYS_ON_REFERENCES],
         },
-        limitations=_SPIN_POLARISATION_LIMITATIONS,
+        limitations=_SPIN_ALWAYS_ON_LIMITATIONS,
     )
 
 
@@ -974,6 +1015,7 @@ __all__ = [
     "SOC_RECOMMENDED_STATUS",
     "SOC_TRIGGER_CLASSES",
     "SOC_TRIGGER_ELEMENT_CLASSES",
+    "SPIN_ALWAYS_ON_CONSIDERATION_ID",
     "SPIN_COMPOSITION_CONSIDERATION_ID",
     "SPIN_RECOMMENDED_STATUS",
     "SPIN_TRIGGER_CLASSES",
