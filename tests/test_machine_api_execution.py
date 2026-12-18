@@ -838,6 +838,7 @@ def test_browser_routes_and_openapi_are_unchanged(tokens):
         "/build-workflow",
         "/calculate",
         "/monitor",
+        "/phase-diagram",
         "/predict",
         "/prepare-remote",
         "/resume",
