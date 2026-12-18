@@ -79,6 +79,25 @@ direct
 """
 
 
+@pytest.fixture
+def toy_cells_are_three_dimensional(monkeypatch):
+    """Pin bonded connectivity to 3D for composition-only tests.
+
+    structure_for_symbols builds sparse toy cells, not physical structures, and
+    CrystalNN reads many of them as zero-dimensional (a molecular solid), which
+    would add the 0D dispersion consideration. These tests exercise the
+    composition screens only, so their connectivity is fixed explicitly.
+    """
+
+    monkeypatch.setattr(
+        "backend.calculations.method_considerations.observe_structure_dimensionality",
+        lambda _structure: StructureDimensionalityObservation(
+            status="observed",
+            dimensionality=3,
+        ),
+    )
+
+
 def structure_for_symbols(symbols: list[str]) -> Structure:
     coords = [
         [
@@ -185,9 +204,10 @@ def detection_id(symbol: str) -> str:
     return f"element.{symbol.lower()}.present"
 
 
-def test_policy_v6_membership_is_explicit_and_centralized():
+def test_policy_v7_membership_is_explicit_and_centralized():
     # v6: SOC capabilities follow new-calculation admission (no HSE06 + SOC).
-    assert POLICY_VERSION == 6
+    # v7: zero-dimensional (molecular solid) connectivity also raises dispersion.
+    assert POLICY_VERSION == 7
     assert SOC_TRIGGER_CLASSES == {
         "4d_transition_metals": ("Y", "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd"),
         "5d_transition_metals": ("Hf", "Ta", "W", "Re", "Os", "Ir", "Pt", "Au", "Hg"),
@@ -326,6 +346,7 @@ def test_spin_trigger_elements_produce_factual_element_level_detections(symbol, 
 
 
 @pytest.mark.parametrize("symbol", ["Si", "O", "Sc", "Cu", "Zn", "Sr", "In", "Ba"])
+@pytest.mark.usefixtures("toy_cells_are_three_dimensional")
 def test_elements_outside_both_screens_produce_no_method_consideration(symbol):
     structure = structure_for_symbols([symbol])
 
@@ -353,6 +374,7 @@ def test_bi_is_detected_from_actual_structure_species_not_poscar_comments():
     assert method_considerations_for_structure(structure) == ()
 
 
+@pytest.mark.usefixtures("toy_cells_are_three_dimensional")
 def test_heavy_element_detection_produces_single_conservative_soc_consideration():
     consideration = only_consideration(bi2se3_structure())
 
@@ -387,11 +409,12 @@ def test_heavy_element_detection_produces_single_conservative_soc_consideration(
     assert "may be important" in reason
     for forbidden in ("required", "necessary", "mandatory", "invalid"):
         assert forbidden not in reason
-    assert consideration.policy_source["policy_version"] == 6
+    assert consideration.policy_source["policy_version"] == 7
     assert consideration.policy_source["rule_id"] == SOC_HEAVY_ELEMENTS_CONSIDERATION_ID
     assert "composition-based screening" in consideration.limitations[0]
 
 
+@pytest.mark.usefixtures("toy_cells_are_three_dimensional")
 def test_spin_screen_detection_produces_single_conservative_spin_consideration():
     # Fe-O also triggers the independent DFT+U consideration (policy v5); this
     # test concerns the single spin consideration only.
@@ -430,7 +453,7 @@ def test_spin_screen_detection_produces_single_conservative_spin_consideration()
     assert "consider enabling spin polarised" in reason
     for forbidden in ("is magnetic", "required", "necessary", "mandatory"):
         assert forbidden not in reason
-    assert consideration.policy_source["policy_version"] == 6
+    assert consideration.policy_source["policy_version"] == 7
     assert consideration.policy_source["rule_id"] == SPIN_COMPOSITION_CONSIDERATION_ID
     assert "does not establish that the material is magnetic" in consideration.limitations[0]
 
@@ -482,7 +505,7 @@ def test_sns2_dimensionality_observation_produces_dispersion_consideration():
     assert "Consider enabling a dispersion correction" in consideration.reason
     for forbidden in ("definitely", "required", "D3(BJ) is scientifically correct", "vdW material"):
         assert forbidden.lower() not in consideration.reason.lower()
-    assert consideration.policy_source["policy_version"] == 6
+    assert consideration.policy_source["policy_version"] == 7
     assert consideration.policy_source["rule_id"] == (
         DISPERSION_TWO_DIMENSIONAL_CONNECTIVITY_CONSIDERATION_ID
     )
@@ -655,6 +678,7 @@ def test_dispersion_consideration_does_not_select_modifier_or_change_generated_i
     assert "dftd3" not in json.dumps(preview_after, sort_keys=True).lower()
 
 
+@pytest.mark.usefixtures("toy_cells_are_three_dimensional")
 def test_fe_mn_o_produces_one_spin_consideration_with_actual_spin_triggers_only():
     payload = method_consideration_payload(structure_for_symbols(["Fe", "Mn", "O"]))
 
@@ -685,6 +709,7 @@ def test_fe_mn_o_produces_one_spin_consideration_with_actual_spin_triggers_only(
     assert "O" not in consideration["trigger_elements"]
 
 
+@pytest.mark.usefixtures("toy_cells_are_three_dimensional")
 def test_eu_and_ir_emit_independent_spin_and_soc_considerations():
     for symbol, spin_class, soc_class in (
         ("Eu", "lanthanide_spin_screen", "lanthanides"),
@@ -706,6 +731,7 @@ def test_eu_and_ir_emit_independent_spin_and_soc_considerations():
         assert spin.reason != soc.reason
 
 
+@pytest.mark.usefixtures("toy_cells_are_three_dimensional")
 def test_multi_trigger_structure_produces_one_aggregate_soc_consideration():
     structure = structure_for_symbols(["Bi", "Pt", "Se"])
     payload = method_consideration_payload(structure)
@@ -793,6 +819,7 @@ def test_spin_consideration_workflow_statuses_are_stage_local_and_non_mutating()
     assert unsupported.to_dict() == unsupported_before
 
 
+@pytest.mark.usefixtures("toy_cells_are_three_dimensional")
 def test_heavy_element_compatible_workflow_without_soc_is_not_selected():
     consideration = only_consideration(
         bi2se3_structure(),
@@ -805,6 +832,7 @@ def test_heavy_element_compatible_workflow_without_soc_is_not_selected():
     assert consideration.bmd_compute_support["workflow"]["selected_stage_indices"] == []
 
 
+@pytest.mark.usefixtures("toy_cells_are_three_dimensional")
 def test_heavy_element_hse06_workflow_is_not_offered_soc():
     # HSE06 + SOC is closed to new calculations: an HSE06 workflow has no
     # stage to which the SOC advisory may suggest adding SOC.
@@ -818,6 +846,7 @@ def test_heavy_element_hse06_workflow_is_not_offered_soc():
     assert consideration.bmd_compute_support["workflow"]["selected_stage_indices"] == []
 
 
+@pytest.mark.usefixtures("toy_cells_are_three_dimensional")
 def test_heavy_element_hse06_soc_selection_is_reported_unsupported_not_selected():
     workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.HSE06, {Modifier.SOC})])
     before = workflow.to_dict()
@@ -831,6 +860,7 @@ def test_heavy_element_hse06_soc_selection_is_reported_unsupported_not_selected(
     assert workflow.to_dict() == before
 
 
+@pytest.mark.usefixtures("toy_cells_are_three_dimensional")
 def test_heavy_element_compatible_workflow_with_soc_is_already_selected():
     workflow = pbe_static_workflow(soc=True)
     before = workflow.to_dict()
@@ -847,6 +877,7 @@ def test_heavy_element_compatible_workflow_with_soc_is_already_selected():
     assert workflow.stages[0].modifiers == frozenset({Modifier.SOC})
 
 
+@pytest.mark.usefixtures("toy_cells_are_three_dimensional")
 def test_incompatible_workflow_support_is_represented_without_workflow_changes():
     for workflow in (
         WorkflowSpec([StageSpec(StageType.RELAX, Theory.PBE)]),
