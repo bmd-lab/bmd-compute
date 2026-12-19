@@ -33,7 +33,7 @@ def _choices(html):
     return re.findall(r'data-front-page-choice="([a-z_]+)"', html)
 
 
-def test_home_asks_what_to_calculate_with_the_five_outputs(client):
+def test_home_asks_what_to_calculate_with_the_six_outputs(client):
     html = client.get("/").text
     assert "What would you like to calculate?" in html
     assert _choices(html) == [
@@ -42,9 +42,10 @@ def test_home_asks_what_to_calculate_with_the_five_outputs(client):
         "phonons",
         "electronic_band_structure",
         "electronic_dos",
+        "phase_diagram",
     ]
     for label in ("New structure", "Relaxed structure", "Phonon band structure",
-                  "Electronic band structure", "Electronic DOS"):
+                  "Electronic band structure", "Electronic DOS", "Phase diagram"):
         assert label in html
     # The structure input is not shown until a structure-based output is chosen.
     assert 'id="structure-input-details"' not in html

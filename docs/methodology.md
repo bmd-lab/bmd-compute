@@ -32,6 +32,7 @@ Related pages: `calculation_architecture.md` (objects and validation rules),
 The BMD Standard Geometry Relaxation (`bmd_compute.geometry_relaxation/1`,
 section 3) is two PBE Geometry Optimisation stages (pass 1, pass 2).
 | Energy only (legacy; not in the browser menu) | `energy_only` | PBE Static Energy |
+| Phase-diagram static (Phase diagram only; not in the menu) | `phase_diagram_static` | PBE Static Energy, Spin Polarised, no dispersion correction |
 
 Desired Outputs are resolved on the server from the structure: the automatic
 treatments in section 2 are added to the stages above and the result is frozen
@@ -58,6 +59,17 @@ The energy-producing choices differ as follows:
   form post or a historical record) still builds it and shows it as
   "Energy only (legacy)". A fixed-geometry static remains available to
   students as a one-stage Custom workflow.
+- **Phase-diagram static** (`phase_diagram_static`, policy
+  `bmd_compute.phase_diagram_static/1`) is planned only by the Phase diagram
+  feature (`phase_diagram.md`). It is the Energy only stage on an already
+  relaxed geometry, resolved with the automatic treatments of section 2 and
+  the static k-point rule of section 4, with two differences applied after
+  that resolution (`backend/calculations/phase_diagram_recipe.py`): the Spin
+  Polarised modifier is put on the stage whatever the spin screen says
+  (starting moments as in section 6), and every dispersion treatment is
+  removed whichever rule triggered it; a plan that still carries one is
+  refused. Level of theory: spin-polarised PBE single points on BMD-relaxed
+  (possibly PBE-D3) or MP-relaxed geometries (Lee Burton, 18 Dec 2026).
 - **Custom** runs exactly the stages and Advanced Options the user chooses
   (below).
 
