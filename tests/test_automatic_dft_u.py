@@ -429,14 +429,15 @@ def test_d0_suppression_leaves_every_desired_output_without_u():
 # --- Spin, SOC and D3 interactions ----------------------------------------------
 
 
-def test_u_does_not_enable_spin():
+def test_u_does_not_change_the_spin_decision():
+    # Spin is always on (method considerations policy v8), never switched on by
+    # +U. W is outside the spin screen, so its automatic SOC static stays
+    # non-collinear without Spin Polarised; every other stage is spin-polarised.
     for desired_output in ("energy_only", "relaxed_structure", "electronic_dos"):
         resolution = resolve(desired_output, WO2)
         assert any(Modifier.DFT_U in stage.modifiers for stage in resolution.resolved_workflow.stages)
-        assert all(
-            Modifier.SPIN_POLARIZED not in stage.modifiers for stage in resolution.resolved_workflow.stages
-        )
-        assert SPIN_CONSIDERATION_ID not in {t.consideration_id for t in resolution.applied_treatments}
+        for stage in resolution.resolved_workflow.stages:
+            assert (Modifier.SPIN_POLARIZED in stage.modifiers) is (Modifier.SOC not in stage.modifiers)
 
     preview = preview_generated_inputs(WO2, resolve("energy_only", WO2).resolved_workflow)
     assert "ISPIN = 2" not in preview["incar"]
@@ -486,10 +487,10 @@ def test_hse_stages_never_receive_u_when_the_soc_policy_also_triggers():
     # Neither +U nor SOC reaches them.
     resolution = resolve("electronic_band_structure", WO2)
     assert signature(resolution.resolved_workflow) == [
-        ("relax", "pbe", ("dft_u",)),
-        ("relax", "pbe", ("dft_u",)),
-        ("static", "hse06", ()),
-        ("band_structure", "hse06", ()),
+        ("relax", "pbe", ("dft_u", "spin_polarized")),
+        ("relax", "pbe", ("dft_u", "spin_polarized")),
+        ("static", "hse06", ("spin_polarized",)),
+        ("band_structure", "hse06", ("spin_polarized",)),
     ]
     assert [item["consideration_id"] for item in resolution.omitted_treatments] == [
         "soc.heavy_elements",

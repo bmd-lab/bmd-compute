@@ -523,11 +523,15 @@ Scope (`backend/structure_search/admission.py`, policy
 ambient-pressure (`ExternalPressure = 0`), non-magnetic, plain-PBE searches.
 Compositions are refused by BMD's own composition screens of section 2: the
 spin-polarisation screen, the DFT+U rule and the heavy-element SOC screen.
-Since policy v8 every ordinary BMD calculation is spin-polarised, but searches
-stay at `ISPIN = 1`: for compositions outside the spin screen the
-spin-polarised result is expected to equal the non-magnetic one, and the
-final BMD Standard step after a search runs spin-polarised as every BMD
-calculation does.
+From method considerations policy v8 a structure's own BMD calculation is
+always spin-polarised, but searches keep the element screen for spin (lab
+decision, December 2026): a search's shared INCARs may carry only
+composition-level treatments, taken from
+`default_treatments.resolve_composition_treatments` (element-screen spin,
+DFT+U, SOC; never the connectivity DFT-D3 or always-on spin). Searches of
+compositions outside the screen run `ISPIN = 1`; for them the spin-polarised
+result is expected to equal the non-magnetic one, and finalists are
+spin-polarised through their ordinary BMD calculation.
 DFT-D3 depends on bonded connectivity and cannot be screened before a search.
 
 Role of the ladder: **search-grade screening and ranking only.** It is not

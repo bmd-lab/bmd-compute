@@ -385,11 +385,12 @@ def test_non_heavy_hse06_desired_outputs_are_unchanged_and_carry_no_warning(desi
 
     assert response.status_code == 200
     stages = response.context["selected_workflow"]["stages"]
+    # Only always-on spin (method considerations policy v8); no SOC, no omission.
     assert [(stage["stage_type"], stage["theory"], stage["modifiers"]) for stage in stages] == [
-        ("relax", "pbe", []),
-        ("relax", "pbe", []),
-        ("static", "hse06", []),
-        (desired_output.replace("electronic_", ""), "hse06", []),
+        ("relax", "pbe", ["spin_polarized"]),
+        ("relax", "pbe", ["spin_polarized"]),
+        ("static", "hse06", ["spin_polarized"]),
+        (desired_output.replace("electronic_", ""), "hse06", ["spin_polarized"]),
     ]
     assert [item["executable"] for item in response.context["generated_inputs"]["vasp_executables"]] == [
         "vasp_std",

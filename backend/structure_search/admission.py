@@ -24,10 +24,10 @@ cannot switch treatments on per structure:
   (``SPIN_TRIGGER_ELEMENT_CLASSES``) is rejected: an ordinary BMD
   calculation of the same material would be spin-polarised and may be
   magnetic, so a non-magnetic search would rank candidates with a different
-  Hamiltonian from the one used afterwards. Since method-considerations
-  policy v8 every ordinary BMD calculation is spin-polarised; searches still
-  run ``ISPIN = 1``, because outside the screen the spin-polarised result is
-  expected to equal the non-magnetic one;
+  Hamiltonian from the one used afterwards. (From method-considerations
+  policy v8 every structure's own BMD calculation is spin-polarised, but
+  searches keep this element screen for spin: lab decision, Dec 2026;
+  ``default_treatments.resolve_composition_treatments``);
 - a composition for which BMD's automatic DFT+U rule
   (``dft_u_policy.evaluate_dft_u``) decides "apply" is rejected for the same
   reason;

@@ -356,7 +356,7 @@ RECORDS = {
         lambda: _plan_spec(SI_POSCAR, desired_output="energy_only"),
         "energy_only",
         ["static"],
-        [[]],
+        [["spin_polarized"]],  # always-on spin, method considerations policy v8
     ),
     "relaxed_energy_with_treatments": (
         lambda: _plan_spec(NIO_POSCAR, desired_output="relaxed_energy"),
@@ -368,7 +368,7 @@ RECORDS = {
         lambda: _plan_spec(BI2SE3_POSCAR, desired_output="relaxed_energy"),
         "relaxed_energy",
         ["relax", "relax", "static"],
-        [["dispersion"], ["dispersion"], ["dispersion", "soc"]],
+        [["dispersion", "spin_polarized"], ["dispersion", "spin_polarized"], ["dispersion", "soc"]],
     ),
     "custom_resembling_relaxed_structure": (
         lambda: _plan_spec(BI2SE3_POSCAR, custom={"stages": [_stage("relax"), _stage("relax")]}),
@@ -692,7 +692,7 @@ def test_monitor_ignores_unreadable_posted_workflow_fields(remote):
     response = _monitor(spec, posted={**CONFLICTING_POST, "workflow_spec_json": "{not json"})
 
     assert response.status_code == 200
-    assert _shown(response) == ("energy_only", ["static"], [[]])
+    assert _shown(response) == ("energy_only", ["static"], [["spin_polarized"]])
 
 
 @pytest.mark.parametrize("name", sorted(RECORDS))

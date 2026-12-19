@@ -396,10 +396,10 @@ def test_bi2se3_dos_and_band_keep_hse06_and_omit_soc_with_red_warning(desired_ou
     resolution = resolve(desired_output, BI2SE3_POSCAR)
 
     assert signature(resolution.resolved_workflow) == [
-        ("relax", "pbe", ("dispersion",)),
-        ("relax", "pbe", ("dispersion",)),
-        ("static", "hse06", ()),
-        (terminal, "hse06", ()),
+        ("relax", "pbe", ("dispersion", "spin_polarized")),
+        ("relax", "pbe", ("dispersion", "spin_polarized")),
+        ("static", "hse06", ("spin_polarized",)),
+        (terminal, "hse06", ("spin_polarized",)),
     ]
     assert SOC_CONSIDERATION_ID not in {
         treatment.consideration_id for treatment in resolution.applied_treatments
@@ -421,10 +421,10 @@ def test_bi2se3_dos_and_band_keep_hse06_and_omit_soc_with_red_warning(desired_ou
     context = response.context
     assert response.status_code == 200
     assert [stage["modifiers"] for stage in context["selected_workflow"]["stages"]] == [
-        ["dispersion"],
-        ["dispersion"],
-        [],
-        [],
+        ["dispersion", "spin_polarized"],
+        ["dispersion", "spin_polarized"],
+        ["spin_polarized"],
+        ["spin_polarized"],
     ]
 
     generated = context["generated_inputs"]
@@ -496,7 +496,7 @@ def test_bi2se3_soc_omission_leaves_hse06_inputs_identical_to_plain_hse06(desire
     resolved = resolve(desired_output, BI2SE3_POSCAR).resolved_workflow
     # The plain HSE06 workflow: the resolved PBE relaxation (which carries the
     # automatic van der Waals correction; Bi2Se3 is layered) followed by the
-    # Desired Output's own, untreated HSE06 stages.
+    # Desired Output's own HSE06 stages with only always-on spin (policy v8).
     base = desired_output_workflow_spec(desired_output)
     assert [(stage.stage_type.value, stage.theory.value) for stage in base.stages] == [
         ("relax", "pbe"),
@@ -506,7 +506,20 @@ def test_bi2se3_soc_omission_leaves_hse06_inputs_identical_to_plain_hse06(desire
     ]
     assert all(not stage.modifiers for stage in base.stages[2:])
     plain = WorkflowSpec(
-        [resolved.stages[0], resolved.stages[1], *base.stages[2:]],
+        [
+            resolved.stages[0],
+            resolved.stages[1],
+            *(
+                StageSpec(
+                    stage.stage_type,
+                    stage.theory,
+                    {Modifier.SPIN_POLARIZED},
+                    label=stage.label,
+                    options=stage.options,
+                )
+                for stage in base.stages[2:]
+            ),
+        ],
         recipe=base.recipe,
         label=base.label,
     )
