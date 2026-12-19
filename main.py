@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from fastapi import FastAPI, Form, Request
 from fastapi.templating import Jinja2Templates
+from fastapi.responses import RedirectResponse
 
 from backend.config import bmd_debug_enabled
 from backend.calculations.builder import build_calculation_flow
@@ -103,12 +104,11 @@ from backend.workflow_summary import (
 from backend.structure_search.planning import StructureSearchPlanRequest, plan_structure_search
 from publication_methods.context import with_methods
 from compute_api.router import build_machine_api_router
-from phase_diagram.page import (
-    PHASE_DIAGRAM_OUTPUT,
-    ChemicalSystemError,
-    build_phase_diagram_page,
-    phase_diagram_form_defaults,
-)
+from phase_diagram import service as phase_diagram_service
+from phase_diagram.mp_source import MaterialsProjectNotConfigured, MaterialsProjectRequestFailed
+from phase_diagram.page import PHASE_DIAGRAM_OUTPUT, group_context, start_context
+from phase_diagram.selection import SelectionError
+from phase_diagram.source_run import LockedError
 
 app = FastAPI()
 
@@ -162,10 +162,11 @@ FRONT_PAGE_CHOICES = (
         "value": PHASE_DIAGRAM_OUTPUT,
         "label": "Phase diagram",
         "description": (
-            "Build a convex hull from finished BMD Relaxed Energy calculations. "
-            "Analysis only: nothing is submitted."
+            "Place a BMD-relaxed compound on the convex hull of its system: one "
+            "spin-polarised PBE static per phase, with Materials Project "
+            "experimental phases as the competing phases."
         ),
-        "needs": "Chemical system (e.g. Li-Fe-O)",
+        "needs": "A finished BMD relaxation of the compound (job ID)",
         "href": "/phase-diagram",
     },
 )
@@ -1738,56 +1739,118 @@ def predict_preview(
     return _prediction_response(request, formula=formula, advanced=advanced, plan=plan)
 
 
-def _phase_diagram_response(request: Request, *, entered: str = "", result=None, error=None,
-                            include_mp: bool = True):
+def _phase_diagram_page(request: Request, context: dict, *, status_code: int = 200):
     return templates.TemplateResponse(
         request=request,
         name="index.html",
         context=page_context(
             page_mode="phase_diagram",
             chosen_output=PHASE_DIAGRAM_OUTPUT,
-            phase_diagram={
-                "entered": entered,
-                "include_mp": include_mp,
-                "result": result,
-                "error": error,
-                **phase_diagram_form_defaults(),
-            },
+            phase_diagram=context,
         ),
-        status_code=400 if error is not None else 200,
+        status_code=status_code,
     )
+
+
+def _phase_diagram_error(exc: Exception) -> dict:
+    return {
+        "message": getattr(exc, "message", None) or str(exc) or "The phase diagram could not be built.",
+        "suggestion": getattr(exc, "suggestion", "") or "",
+    }
+
+
+_PHASE_DIAGRAM_START_ERRORS = (
+    LockedError,
+    MaterialsProjectNotConfigured,
+    MaterialsProjectRequestFailed,
+    SelectionError,
+    phase_diagram_service.PhaseDiagramError,
+)
 
 
 @app.get("/phase-diagram")
-def phase_diagram_form(request: Request):
-    return _phase_diagram_response(request)
+def phase_diagram_form(request: Request, job_id: str = ""):
+    return _phase_diagram_page(request, start_context(job_id=job_id))
 
 
 @app.post("/phase-diagram")
-def phase_diagram_build(
-    request: Request,
-    chemical_system: str = Form(""),
-    include_mp: str | None = Form(None),
-    refresh: str | None = Form(None),
-):
-    # Analysis only: reads finished calculations; nothing is prepared or submitted.
-    wants_mp = bool(include_mp)
+def phase_diagram_start(request: Request, job_id: str = Form("")):
+    # Builds the review only: Materials Project query and planning. Nothing is
+    # prepared or submitted until the user confirms the review.
     try:
-        result = build_phase_diagram_page(
-            chemical_system,
-            include_mp=wants_mp,
-            refresh=bool(refresh),
-        )
-    except ChemicalSystemError as exc:
-        return _phase_diagram_response(
+        group_id = phase_diagram_service.create_group(job_id)
+    except _PHASE_DIAGRAM_START_ERRORS as exc:
+        return _phase_diagram_page(
             request,
-            entered=chemical_system,
-            include_mp=wants_mp,
-            error={"message": exc.message, "suggestion": exc.suggestion},
+            start_context(job_id=job_id, error=_phase_diagram_error(exc)),
+            status_code=400,
         )
-    return _phase_diagram_response(
-        request, entered=chemical_system, include_mp=wants_mp, result=result
-    )
+    return RedirectResponse(f"/phase-diagram/{group_id}", status_code=303)
+
+
+def _phase_diagram_group_or_404(request: Request, group_id: str):
+    try:
+        record = phase_diagram_service.read_group(group_id)
+    except phase_diagram_service.PhaseDiagramError as exc:
+        return None, _phase_diagram_page(
+            request, start_context(error=_phase_diagram_error(exc)), status_code=503
+        )
+    if record is None:
+        return None, _phase_diagram_page(
+            request,
+            start_context(error={"message": "No such phase diagram.", "suggestion": ""}),
+            status_code=404,
+        )
+    return record, None
+
+
+@app.get("/phase-diagram/{group_id}")
+def phase_diagram_group(request: Request, group_id: str):
+    record, failure = _phase_diagram_group_or_404(request, group_id)
+    if failure is not None:
+        return failure
+    return _phase_diagram_page(request, group_context(record))
+
+
+@app.post("/phase-diagram/{group_id}/confirm")
+def phase_diagram_confirm(request: Request, group_id: str):
+    record, failure = _phase_diagram_group_or_404(request, group_id)
+    if failure is not None:
+        return failure
+    try:
+        phase_diagram_service.confirm_group(group_id)
+    except phase_diagram_service.PhaseDiagramError as exc:
+        return _phase_diagram_page(request, group_context(record, error=_phase_diagram_error(exc)), status_code=409)
+    phase_diagram_service.start_submission(group_id)
+    return RedirectResponse(f"/phase-diagram/{group_id}", status_code=303)
+
+
+@app.post("/phase-diagram/{group_id}/cancel")
+def phase_diagram_cancel(request: Request, group_id: str):
+    record, failure = _phase_diagram_group_or_404(request, group_id)
+    if failure is not None:
+        return failure
+    try:
+        phase_diagram_service.cancel_group(group_id)
+    except phase_diagram_service.PhaseDiagramError as exc:
+        return _phase_diagram_page(request, group_context(record, error=_phase_diagram_error(exc)), status_code=409)
+    return RedirectResponse(f"/phase-diagram/{group_id}", status_code=303)
+
+
+@app.post("/phase-diagram/{group_id}/refresh")
+def phase_diagram_refresh(request: Request, group_id: str):
+    record, failure = _phase_diagram_group_or_404(request, group_id)
+    if failure is not None:
+        return failure
+    if record["status"] == phase_diagram_service.STATUS_SUBMITTING:
+        # Resumes an interrupted submission; attempt IDs make this idempotent.
+        phase_diagram_service.start_submission(group_id)
+        return RedirectResponse(f"/phase-diagram/{group_id}", status_code=303)
+    try:
+        phase_diagram_service.refresh_group(group_id)
+    except phase_diagram_service.PhaseDiagramError as exc:
+        return _phase_diagram_page(request, group_context(record, error=_phase_diagram_error(exc)), status_code=503)
+    return RedirectResponse(f"/phase-diagram/{group_id}", status_code=303)
 
 
 @app.post("/analyze")

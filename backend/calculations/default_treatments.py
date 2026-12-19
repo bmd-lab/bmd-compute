@@ -23,6 +23,7 @@ from backend.calculations.admission import (
     modifier_is_admissible_for_new_theory,
 )
 from backend.calculations.models import Modifier, StageSpec, StageType, Theory, WorkflowSpec
+from backend.calculations import phase_diagram_recipe
 from backend.calculations.registry import (
     CalculationValidationError,
     modifier_display_name,
@@ -118,6 +119,9 @@ class ResolvedDefaultWorkflow:
     not_applicable_considerations: tuple[Mapping[str, Any], ...] = field(default_factory=tuple)
     dft_u: Mapping[str, Any] | None = None
     omitted_treatments: tuple[Mapping[str, Any], ...] = field(default_factory=tuple)
+    # Set only for a recipe with its own policy (the phase-diagram static);
+    # ``to_dict`` omits the key otherwise, so ordinary plans are unchanged.
+    recipe_policy: Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "base_workflow", validate_workflow_spec(self.base_workflow))
@@ -144,9 +148,11 @@ class ResolvedDefaultWorkflow:
             "omitted_treatments",
             tuple(_json_safe_mapping(item) for item in self.omitted_treatments),
         )
+        if self.recipe_policy is not None:
+            object.__setattr__(self, "recipe_policy", _json_safe_mapping(self.recipe_policy))
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             "mode": self.mode,
             "desired_output": self.desired_output,
             "base_workflow": self.base_workflow.to_dict(),
@@ -167,6 +173,9 @@ class ResolvedDefaultWorkflow:
             ],
             "source": IMPLEMENTATION_SOURCE,
         }
+        if self.recipe_policy is not None:
+            payload["recipe_policy"] = dict(self.recipe_policy)
+        return payload
 
 
 def resolve_default_treatments(
@@ -183,11 +192,14 @@ def resolve_default_treatments(
     """
 
     normalized_base = validate_workflow_spec(base_workflow)
+    phase_diagram = phase_diagram_recipe.is_phase_diagram_recipe(normalized_base.recipe)
     payload = _method_consideration_payload(structure, workflow=normalized_base)
     dimensionality = dict(
         ((payload.get("structure_observations") or {}).get("dimensionality") or {})
     )
-    if dimensionality.get("status") == DIMENSIONALITY_ANALYSIS_FAILED:
+    # Dimensionality only decides automatic dispersion, which the phase-diagram
+    # static never uses, so a failed analysis does not block that recipe.
+    if dimensionality.get("status") == DIMENSIONALITY_ANALYSIS_FAILED and not phase_diagram:
         raise CalculationValidationError(
             (
                 "BMD Compute could not determine whether automatic van der Waals "
@@ -268,6 +280,25 @@ def resolve_default_treatments(
                 }
             )
 
+    recipe_policy = None
+    if phase_diagram:
+        stages, applied, recipe_policy = phase_diagram_recipe.apply_phase_diagram_recipe(
+            stages,
+            applied,
+            consideration_ids,
+            make_treatment=_recipe_treatment,
+        )
+        # A dispersion trigger the recipe removed is not applicable here (and
+        # never shown as an advisory to add it).
+        for consideration_id in recipe_policy["dispersion"]["removed_triggers"]:
+            not_applicable.append(
+                {
+                    "consideration_id": consideration_id,
+                    "modifier": Modifier.DISPERSION.value,
+                    "reason": phase_diagram_recipe.DISPERSION_NOT_APPLICABLE_REASON,
+                }
+            )
+
     resolved = validate_workflow_spec(
         WorkflowSpec(
             stages=stages,
@@ -275,6 +306,8 @@ def resolve_default_treatments(
             recipe=normalized_base.recipe,
         )
     )
+    if phase_diagram:
+        phase_diagram_recipe.require_no_dispersion(resolved.stages)
     applied_ids = {treatment.consideration_id for treatment in applied}
     not_applicable_ids = {item["consideration_id"] for item in not_applicable}
     omitted_ids = {item["consideration_id"] for item in omitted}
@@ -294,6 +327,27 @@ def resolve_default_treatments(
         not_applicable_considerations=tuple(not_applicable),
         dft_u=dft_u_evaluation,
         omitted_treatments=tuple(omitted),
+        recipe_policy=recipe_policy,
+    )
+
+
+def _recipe_treatment(
+    consideration_id: str,
+    modifier: Modifier,
+    stages: Iterable[StageSpec],
+) -> AppliedDefaultTreatment:
+    """A treatment a recipe applies itself to every stage (phase-diagram spin)."""
+
+    resolved = []
+    for index, stage in enumerate(stages, start=1):
+        _validate_automatic_stage(stage, modifier=modifier, consideration_id=consideration_id)
+        resolved.append(_stage_application(index, stage))
+    return AppliedDefaultTreatment(
+        consideration_id=consideration_id,
+        modifier=modifier,
+        display_name=modifier_display_name(modifier),
+        stage_indices=tuple(application["stage_index"] for application in resolved),
+        stage_applications=tuple(resolved),
     )
 
 

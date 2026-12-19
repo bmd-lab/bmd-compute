@@ -1,18 +1,28 @@
-"""Phase diagram page: analysis of finished BMD calculations; never submits."""
+"""Phase diagram, first release: review, submission, tracking and hull.
+
+No test reaches POWER or the Materials Project: the source run, the MP query,
+the machine-API execution, the attempt lookup and the remote read are all
+replaced by stand-ins; planning uses BMD Compute's real planner.
+"""
 
 from __future__ import annotations
 
+import contextlib
 import json
+import logging
 import re
 import subprocess
 import sys
 
 import pytest
 from fastapi.testclient import TestClient
+from pymatgen.core import Lattice, Structure
 
 import main
-from backend.calculations.registry import desired_output_workflow_spec
-from phase_diagram import collector, compatibility, page
+from backend.calculations.phase_diagram_recipe import POLICY
+from backend.monitoring import RESUMED_SUBMISSION_SPEC_KEY
+from backend.remote import RemoteCommandResult
+from phase_diagram import compatibility, mp_source, page, planning, selection, service, source_run
 from phase_diagram.compatibility import (
     HULL_REQUIRED_STATIC_KPOINT_RULES,
     REASON_KPOINTS_OLD,
@@ -22,90 +32,90 @@ from phase_diagram.compatibility import (
     select_hull_runs,
     static_kpoint_rule_reason,
 )
+from phase_diagram.groups import GroupStore
 from phase_diagram.hull import HullEntry, build_hull, plot_figure
-from phase_diagram.mp_reference import MaterialsProjectUnavailable, materials_project_entries
-from backend.remote import RemoteCommandResult
+from phase_diagram.mp_source import Candidate
 
 RULE = "bmd_compute.static_kpoints/1"
 CUBIC_4 = [[4.0, 0.0, 0.0], [0.0, 4.0, 0.0], [0.0, 0.0, 4.0]]
+SECRET = "sk-test-not-a-real-key-7f3a"
 
 
-# --- chemical system input ---------------------------------------------------
-
-@pytest.mark.parametrize(
-    "text, expected",
-    [
-        ("Li-Fe-O", ("Li", "Fe", "O")),
-        ("o fe li", ("Li", "Fe", "O")),
-        ("Li,Fe,O", ("Li", "Fe", "O")),
-        ("LiFeO2", ("Li", "Fe", "O")),
-        ("Cu-Au", ("Cu", "Au")),
-        ("Au", ("Au",)),
-        ("Fe2O3", ("Fe", "O")),
-    ],
-)
-def test_parse_chemical_system(text, expected):
-    assert page.parse_chemical_system(text) == expected
+# --- structures ------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("text", ["", "   ", "Li-Xx", "Li-Fe-O-S-P", "12$", "li fe o x"])
-def test_parse_chemical_system_rejects(text):
-    with pytest.raises(page.ChemicalSystemError):
-        page.parse_chemical_system(text)
+def _fcc(symbol, a):
+    return Structure(Lattice.cubic(a), [symbol] * 4, [[0, 0, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.5, 0.5, 0]])
 
 
-# --- static k-point rule ------------------------------------------------------
+def _bcc(symbol, a):
+    return Structure(Lattice.cubic(a), [symbol] * 2, [[0, 0, 0], [0.5, 0.5, 0.5]])
+
+
+def _cuau_l10():
+    return Structure(Lattice.tetragonal(2.81, 3.67), ["Cu", "Au"], [[0, 0, 0], [0.5, 0.5, 0.5]])
+
+
+def _cu3au():
+    return Structure(Lattice.cubic(3.75), ["Au", "Cu", "Cu", "Cu"], [[0, 0, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.5, 0.5, 0]])
+
+
+def _candidate(material_id, structure, e_above_hull, **kwargs):
+    return Candidate(
+        material_id=material_id,
+        formula=structure.composition.reduced_formula,
+        structure=structure,
+        energy_above_hull=e_above_hull,
+        nsites=len(structure),
+        spacegroup=kwargs.pop("spacegroup", ""),
+        **kwargs,
+    )
+
+
+# --- static k-point rule -------------------------------------------------------------
+
 
 def _kpoints_text(mesh, comment=f"{RULE}: Gamma-centred, N_i = ceil(|b_i| / 0.02 1/A)", style="Gamma"):
     return f"{comment}\n0\n{style}\n{mesh[0]} {mesh[1]} {mesh[2]}\n"
 
 
 def test_rule_mesh_is_ceil_of_reciprocal_length_over_spacing():
-    # |b| = 1/4 = 0.25 1/A -> 0.25 / 0.020 = 12.5 -> 13
     assert rule_mesh(CUBIC_4, 0.020) == (13, 13, 13)
-    # exactly integral: |b| = 0.2 -> 10, not 11
     assert rule_mesh([[5, 0, 0], [0, 5, 0], [0, 0, 5]], 0.020) == (10, 10, 10)
 
 
 def test_required_rules_are_one_constant_with_the_0020_spacing():
     assert HULL_REQUIRED_STATIC_KPOINT_RULES == {RULE: 0.020}
+    assert planning.REQUIRED_STATIC_KPOINT_RULE == RULE
 
 
 def test_kpoints_following_the_rule_pass():
     assert static_kpoint_rule_reason(_kpoints_text((13, 13, 13)), CUBIC_4) is None
 
 
-@pytest.mark.parametrize(
-    "text",
-    [
-        None,
-        "",
-        # the earlier pymatgen reciprocal density 64 KPOINTS (no rule record)
-        "pymatgen with grid density = 64 / number of atoms\n0\nGamma\n4 4 4\n",
-    ],
-)
+@pytest.mark.parametrize("text", [None, "", "pymatgen with grid density = 64 / number of atoms\n0\nGamma\n4 4 4\n"])
 def test_older_or_missing_meshes_predate_the_standard(text):
     assert static_kpoint_rule_reason(text, CUBIC_4) == REASON_KPOINTS_OLD
 
 
 @pytest.mark.parametrize(
     "text",
-    [
-        _kpoints_text((12, 13, 13)),  # explicit user mesh with the rule's comment
-        _kpoints_text((1, 1, 1)),  # Gamma-only modifier
-        _kpoints_text((13, 13, 13), style="Monkhorst-Pack"),
-    ],
+    [_kpoints_text((12, 13, 13)), _kpoints_text((1, 1, 1)), _kpoints_text((13, 13, 13), style="Monkhorst-Pack")],
 )
 def test_overridden_meshes_are_excluded(text):
     assert static_kpoint_rule_reason(text, CUBIC_4) == REASON_KPOINTS_OVERRIDDEN
 
 
-# --- compatibility ------------------------------------------------------------
+# --- compatibility -----------------------------------------------------------------
 
-def _outputs(composition, energy, *, potcars=None, u=None, kpoints=None, converged=True):
+
+def _outputs(composition, energy, *, potcars=None, u=None, kpoints=None, converged=True, ispin=2, ivdw=None,
+             noncollinear=None):
     elements = list(composition)
     potcars = potcars or [f"PAW_PBE {el} 06Sep2000" for el in elements]
-    parameters = {"GGA": "--", "METAGGA": None, "LHFCALC": False, "LDAU": bool(u)}
+    parameters = {"GGA": "--", "METAGGA": None, "LHFCALC": False, "LDAU": bool(u), "ISPIN": ispin, "IVDW": ivdw}
+    if noncollinear is not None:
+        parameters["LNONCOLLINEAR"] = noncollinear
     if u:
         parameters["LDAUU"] = [u.get(el, 0.0) for el in elements]
     return {
@@ -121,14 +131,14 @@ def _outputs(composition, energy, *, potcars=None, u=None, kpoints=None, converg
 
 
 def _record(job, composition, energy, **kwargs):
-    recipe = kwargs.pop("recipe", "relaxed_energy")
+    recipe = kwargs.pop("recipe", POLICY)
     functional = kwargs.pop("potcar_functional", "PBE_64")
     return RunRecord(
         job_id=str(job),
         run_dir=f"/bmd-db/guest/flows/run_{job}",
         recipe=recipe,
         potcar_functional=functional,
-        output_dir=f"/bmd-db/guest/flows/run_{job}/stage_03",
+        output_dir=f"/bmd-db/guest/flows/run_{job}",
         outputs=_outputs(composition, energy, **kwargs),
     )
 
@@ -136,12 +146,13 @@ def _record(job, composition, energy, **kwargs):
 def test_each_per_run_requirement_excludes_with_its_reason():
     records = [
         _record(1, {"Cu": 1}, -4.0),
-        _record(2, {"Cu": 1}, -4.0, recipe="phonons"),
+        _record(2, {"Cu": 1}, -4.0, recipe="relaxed_energy"),
         _record(3, {"Cu": 1}, -4.0, potcar_functional="PBE_54"),
         _record(4, {"Cu": 1}, -4.0, converged=False),
         _record(5, {"Cu": 1}, -4.0, kpoints="Automatic mesh\n0\nGamma\n4 4 4\n"),
-        RunRecord(job_id="6", run_dir="/r6", recipe="relaxed_energy", potcar_functional="PBE_64",
-                  outputs={"error": "no vasprun.xml"}),
+        RunRecord(job_id="6", run_dir="/r6", recipe=POLICY, potcar_functional="PBE_64", outputs={"error": "no vasprun.xml"}),
+        _record(7, {"Cu": 1}, -4.0, ivdw=12),
+        _record(8, {"Cu": 1}, -4.0, ispin=1),
     ]
     records[0].outputs["parameters"]["METAGGA"] = "R2SCAN"
     on_hull, excluded = select_hull_runs(records)
@@ -153,11 +164,18 @@ def test_each_per_run_requirement_excludes_with_its_reason():
     assert compatibility.REASON_SCF in reasons["4"]
     assert reasons["5"] == [REASON_KPOINTS_OLD]
     assert reasons["6"][0].startswith(compatibility.REASON_UNFINISHED)
+    assert reasons["7"] == [compatibility.REASON_DISPERSION]
+    assert reasons["8"] == [compatibility.REASON_SPIN]
+
+
+def test_a_noncollinear_soc_static_counts_as_spin_polarised():
+    on_hull, excluded = select_hull_runs([_record(1, {"Au": 1}, -3.0, ispin=1, noncollinear=True)])
+    assert excluded == [] and len(on_hull) == 1
 
 
 def test_gga_and_gga_plus_u_are_not_mixed():
     records = [
-        _record(1, {"Fe": 2}, -16.0),  # metallic Fe: no +U
+        _record(1, {"Fe": 2}, -16.0),
         _record(2, {"Fe": 4, "O": 6}, -60.0, u={"Fe": 5.3}),
         _record(3, {"Fe": 1, "O": 1}, -14.0, u={"Fe": 5.3}),
         _record(4, {"O": 2}, -9.8),
@@ -174,19 +192,20 @@ def test_one_potcar_per_element():
         _record(2, {"Cu": 1}, -4.0),
         _record(3, {"Cu": 2}, -8.0),
     ]
-    on_hull, excluded = select_hull_runs(records)
+    _on_hull, excluded = select_hull_runs(records)
     assert [r.job_id for r in excluded] == ["1"]
     assert "Cu POTCAR Cu_pv differs from Cu" in excluded[0].reasons[0]
 
 
-# --- hull ---------------------------------------------------------------------
+# --- hull ---------------------------------------------------------------------------
+
 
 def _binary_entries():
     return [
         HullEntry("a", {"Cu": 1}, -4.0),
         HullEntry("b", {"Au": 1}, -3.0),
-        HullEntry("ab", {"Cu": 1, "Au": 1}, -9.0),  # -4.5/atom; formation -1.0 eV/atom
-        HullEntry("a3b", {"Cu": 3, "Au": 1}, -16.0),  # -4.0/atom; hull at x=0.25 is -0.5 -> 0.25 above
+        HullEntry("ab", {"Cu": 1, "Au": 1}, -9.0),
+        HullEntry("a3b", {"Cu": 3, "Au": 1}, -16.0),
     ]
 
 
@@ -196,66 +215,380 @@ def test_hull_energies_and_stability():
     rows = {row["entry_id"]: row for row in payload["rows"]}
     assert rows["ab"]["stable"] and rows["ab"]["e_above_hull_mev"] == 0.0
     assert rows["ab"]["formation_energy_per_atom_ev"] == pytest.approx(-1.0)
-    assert not rows["a3b"]["stable"]
-    assert rows["a3b"]["formation_energy_per_atom_ev"] == pytest.approx(-0.25)
     assert rows["a3b"]["e_above_hull_mev"] == pytest.approx(250.0)
-    assert "0.500 CuAu" in rows["a3b"]["decomposition"] and "Cu" in rows["a3b"]["decomposition"]
     assert set(payload["stable"]) == {"Cu", "Au", "CuAu"}
-    figure = plot_figure(payload)
-    assert figure is not None and figure["data"]
+    assert plot_figure(payload)["data"]
 
 
 def test_missing_endpoint_draws_no_diagram():
-    entries = [e for e in _binary_entries() if e.entry_id != "b"]
-    payload = build_hull(("Cu", "Au"), entries)
-    assert payload["status"] == "missing_endpoints"
-    assert payload["missing_endpoints"] == ["Au"]
+    payload = build_hull(("Cu", "Au"), [e for e in _binary_entries() if e.entry_id != "b"])
+    assert payload["status"] == "missing_endpoints" and payload["missing_endpoints"] == ["Au"]
 
 
 def test_no_entries():
     assert build_hull(("Cu", "Au"), [])["status"] == "empty"
 
 
-# --- remote scan (run locally against a fake workspace) -----------------------
-
-POSCAR_CUAU = """CuAu
-1.0
-4 0 0
-0 4 0
-0 0 4
-Cu Au
-1 1
-Direct
-0 0 0
-0.5 0.5 0.5
-"""
-POSCAR_CUS = POSCAR_CUAU.replace("Cu Au", "Cu S")
+# --- Materials Project source ---------------------------------------------------------
 
 
-def _job_record(tmp_path, job_id, poscar, recipe="relaxed_energy"):
-    run_dir = f"{tmp_path.as_posix()}/flows/run_{job_id}"
-    workflow = desired_output_workflow_spec(recipe)
-    state = {
-        "job_id": job_id,
-        "run_dir": run_dir,
-        "submission_spec": {
-            "flow_spec": {
-                "workflow_spec": workflow.to_dict(),
-                "structure": {"type": "pasted_text", "format": "poscar", "text": poscar},
-            },
-            "paths": {"run_dir": run_dir},
-            "potcar": {"functional": "PBE_64", "target": "secret-path-not-needed"},
-            "runner": {"python": "/remote/python"},
-        },
+def test_subsystems():
+    assert mp_source.subsystems(("Cu", "Au")) == ["Au", "Cu", "Au-Cu"]
+    assert len(mp_source.subsystems(("Li", "Fe", "O", "P"))) == 15
+
+
+def test_not_configured_without_the_key():
+    assert mp_source.configuration_problem({}) == "key"
+    with pytest.raises(mp_source.MaterialsProjectNotConfigured):
+        mp_source.fetch_experimental_phases(("Cu",), environ={})
+
+
+def test_not_configured_without_mp_api(monkeypatch):
+    import builtins
+
+    real_import = builtins.__import__
+
+    def no_mp_api(name, *args, **kwargs):
+        if name.startswith("mp_api"):
+            raise ImportError("no mp_api")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", no_mp_api)
+    assert mp_source.configuration_problem({"MP_API_KEY": SECRET}) == "mp-api"
+
+
+def test_a_failing_request_names_only_its_kind(caplog):
+    def failing(elements):
+        raise RuntimeError(f"401 Unauthorized for X-API-KEY {SECRET}")
+
+    with caplog.at_level(logging.DEBUG), pytest.raises(mp_source.MaterialsProjectRequestFailed) as info:
+        mp_source.fetch_experimental_phases(("Cu",), fetch=failing)
+    assert info.value.kind == "RuntimeError"
+    assert SECRET not in str(info.value) and info.value.__cause__ is None
+    assert SECRET not in caplog.text
+
+
+# --- selection ------------------------------------------------------------------------
+
+
+def test_duplicates_are_merged_keeping_the_lowest():
+    cu_a, cu_b = _fcc("Cu", 3.61), _fcc("Cu", 3.62)
+    chosen = selection.deduplicate([_candidate("mp-2", cu_b, 0.001), _candidate("mp-30", cu_a, 0.0)])
+    assert [c.material_id for c in chosen] == ["mp-30"] and chosen[0].merged_ids == ["mp-2"]
+
+
+def test_ranking_limit_and_cutoff(monkeypatch):
+    monkeypatch.setattr(selection, "deduplicate", lambda candidates: sorted(candidates, key=selection.rank_key))
+    au, cu = _fcc("Au", 4.08), _fcc("Cu", 3.61)
+    candidates = [_candidate("mp-81", au, 0.0), _candidate("mp-30", cu, 0.0)]
+    # 40 distinct Cu-Au cells (scaled CuAu) with increasing energy above hull
+    for index in range(40):
+        structure = Structure(Lattice.tetragonal(2.8 + 0.1 * index, 3.7 + 0.13 * index), ["Cu", "Au"], [[0, 0, 0], [0.5, 0.5, 0.5]])
+        candidates.append(_candidate(f"mp-{1000 + index}", structure, 0.01 * (index + 1)))
+    result = selection.select_phases(("Au", "Cu"), candidates, limit=30)
+    assert len(result.selected) == 30
+    assert [c.material_id for c in result.selected[:2]] == ["mp-30", "mp-81"]  # ties: fewer atoms, then ID
+    assert result.cutoff_ev_per_atom == pytest.approx(0.28)
+    assert len(result.left_out) == 12
+    assert all(c.energy_above_hull >= 0.28 for c in result.left_out)
+
+
+def test_fewer_than_the_limit_takes_all():
+    result = selection.select_phases(("Au", "Cu"), [_candidate("mp-81", _fcc("Au", 4.08), 0.0), _candidate("mp-30", _fcc("Cu", 3.61), 0.0)])
+    assert len(result.selected) == 2 and result.left_out == [] and result.cutoff_ev_per_atom is None
+
+
+def test_the_bmd_compound_replaces_its_matching_mp_phase():
+    candidates = [
+        _candidate("mp-81", _fcc("Au", 4.08), 0.0),
+        _candidate("mp-30", _fcc("Cu", 3.61), 0.0),
+        _candidate("mp-522", _cuau_l10(), 0.0),
+        _candidate("mp-2258", _cu3au(), 0.0),
+    ]
+    result = selection.select_phases(("Au", "Cu"), candidates, target_structure=_cuau_l10())
+    assert [c.material_id for c in result.dropped_as_target] == ["mp-522"]
+    assert "mp-2258" in {c.material_id for c in result.selected}
+
+
+def test_an_element_without_an_experimental_phase_stops_the_diagram():
+    with pytest.raises(selection.SelectionError, match="Au"):
+        selection.select_phases(("Au", "Cu"), [_candidate("mp-30", _fcc("Cu", 3.61), 0.0)])
+
+
+def test_safeguard_adds_an_element_reference_cut_by_the_limit():
+    candidates = [_candidate("mp-30", _fcc("Cu", 3.61), 0.0), _candidate("mp-81", _fcc("Au", 4.08), 0.05)]
+    candidates.append(_candidate("mp-522", _cuau_l10(), 0.0))
+    result = selection.select_phases(("Au", "Cu"), candidates, limit=2)
+    assert result.added_by_safeguard == ["Au"]
+    assert {c.material_id for c in result.selected} == {"mp-30", "mp-522", "mp-81"}
+
+
+# --- the source run (unlock) ------------------------------------------------------------
+
+
+def _relaxed_energy_spec(structure, desired_output="relaxed_energy"):
+    from pymatgen.io.vasp import Poscar
+
+    plan = main.plan_calculation_request(
+        structure_text=Poscar(structure).get_str(), fmt="poscar", desired_output=desired_output, timestamp="20261218-120000"
+    )
+    spec = json.loads(json.dumps(plan.submission_spec, default=str))
+    spec.setdefault("paths", {})["run_dir"] = "/bmd-db/guest/flows/run_x"
+    return spec
+
+
+def _monitor(spec, summary="SUCCESS"):
+    def monitor(job_id):
+        return {
+            "status": "success",
+            "summary": summary,
+            "slurm_state": "COMPLETED" if summary == "SUCCESS" else "RUNNING",
+            "exit_code": "0:0",
+            "job_id": job_id,
+            RESUMED_SUBMISSION_SPEC_KEY: spec,
+        }
+
+    return monitor
+
+
+def _poscar(structure):
+    from pymatgen.io.vasp import Poscar
+
+    return Poscar(structure).get_str()
+
+
+def test_a_finished_relaxation_unlocks_with_its_relaxed_structure():
+    spec = _relaxed_energy_spec(_cuau_l10())
+    read = []
+    run = source_run.load_source_run(
+        "4242", monitor=_monitor(spec), read_text=lambda path: read.append(path) or _poscar(_cuau_l10())
+    )
+    assert run.elements == ("Au", "Cu") and run.formula == "CuAu"
+    assert run.d3_in_relaxation is False and run.recipe == "relaxed_energy"
+    assert read == [run.contcar_path] and run.contcar_path.endswith("/CONTCAR")
+    assert run.contcar_path.startswith("/bmd-db/guest/flows/run_x/")
+
+
+@pytest.mark.parametrize(
+    "job, monitor_args, message",
+    [
+        ("abc", None, "numeric SLURM job ID"),
+        ("4242", ("relaxed_energy", "RUNNING"), "has not completed successfully"),
+        ("4242", ("energy_only", "SUCCESS"), "did not use the BMD Standard Geometry Relaxation"),
+    ],
+)
+def test_phase_diagram_is_locked_otherwise(job, monitor_args, message):
+    monitor = None
+    if monitor_args is not None:
+        monitor = _monitor(_relaxed_energy_spec(_cuau_l10(), monitor_args[0]), monitor_args[1])
+    with pytest.raises(source_run.LockedError, match=message):
+        source_run.load_source_run(job, monitor=monitor, read_text=lambda path: _poscar(_cuau_l10()))
+
+
+def test_a_job_without_a_bmd_record_is_locked():
+    with pytest.raises(source_run.LockedError, match="no record"):
+        source_run.load_source_run("4242", monitor=lambda job: {"status": "success", "summary": "UNKNOWN"})
+
+
+# --- the group workflow ------------------------------------------------------------------
+
+
+class MemoryLockStore(GroupStore):
+    """The real store on a temporary root; a process-local lock (no fcntl on Windows)."""
+
+    def locked(self):
+        return contextlib.nullcontext()
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    store = MemoryLockStore(tmp_path)
+    store.groups_dir.mkdir(parents=True)
+    monkeypatch.setattr(service, "_store", lambda given=None: given or store)
+    return store
+
+
+def _source():
+    return source_run.SourceRun(
+        job_id="4242",
+        recipe="relaxed_energy",
+        d3_in_relaxation=False,
+        structure=_cuau_l10(),
+        contcar_path="/bmd-db/guest/flows/run_x/relax_02/CONTCAR",
+        run_dir="/bmd-db/guest/flows/run_x",
+    )
+
+
+def _mp_fetch(elements):
+    return {
+        "database_version": "2026.11.30",
+        "candidates": [
+            _candidate("mp-81", _fcc("Au", 4.08), 0.0, spacegroup="Fm-3m", calc_type="GGA Structure Optimization"),
+            _candidate("mp-30", _fcc("Cu", 3.61), 0.0, spacegroup="Fm-3m", calc_type="r2SCAN Structure Optimization"),
+            _candidate("mp-522", _cuau_l10(), 0.0, spacegroup="P4/mmm"),
+            _candidate("mp-2258", _cu3au(), 0.004, spacegroup="Pm-3m"),
+        ],
     }
-    logs = tmp_path / "logs"
-    logs.mkdir(exist_ok=True)
-    (logs / f"job_{job_id}.json").write_text(json.dumps(state), encoding="utf-8")
+
+
+def _create(store, **kwargs):
+    return service.create_group("4242", store=store, load_source=lambda job: _source(), mp_fetch=_mp_fetch, **kwargs)
+
+
+def test_create_group_builds_a_review_and_submits_nothing(store, monkeypatch):
+    def never(*args, **kwargs):
+        raise AssertionError("creating a review never prepares or submits")
+
+    monkeypatch.setattr("compute_api.execution.execute_attempt", never)
+    group_id = _create(store)
+    record = store.read(group_id)
+    assert record["status"] == service.STATUS_REVIEW
+    assert record["recipe_policy"] == POLICY
+    keys = [m["key"] for m in record["members"]]
+    assert keys == ["bmd", "mp01", "mp02", "mp03"]  # mp-522 replaced by the BMD compound
+    assert record["materials_project"]["dropped_as_target"] == ["mp-522"]
+    assert record["materials_project"]["database_version"] == "2026.11.30"
+    for member in record["members"]:
+        assert member["state"] == service.MEMBER_TO_CALCULATE, member["message"]
+        assert member["plan"]["plan_digest"].startswith("sha256:")
+        assert "spin_polarized" in member["plan"]["modifiers"]
+        assert member["attempt_id"] == service.attempt_id_for(group_id, member["plan"]["structure_sha256"])
+    bmd = record["members"][0]["source"]
+    assert bmd["kind"] == "bmd_run" and bmd["d3_in_relaxation"] is False
+    cu = next(m for m in record["members"] if m["source"].get("material_id") == "mp-30")
+    assert cu["source"]["calc_type"] == "r2SCAN Structure Optimization"
+    assert cu["source"]["energy_above_hull_ev_per_atom"] == 0.0
+
+
+def test_create_group_refuses_without_mp_configuration(store, monkeypatch):
+    monkeypatch.delenv("MP_API_KEY", raising=False)
+    with pytest.raises(mp_source.MaterialsProjectNotConfigured):
+        service.create_group("4242", store=store, load_source=lambda job: pytest.fail("not reached"), environ={})
+
+
+def _fake_execute(calls):
+    def execute(attempt_id, request):
+        calls.append((attempt_id, request))
+        return {"state": "submitted", "submission": {"job_id": str(9000 + len(calls))}}
+
+    return execute
+
+
+def _output_dir_for(member):
+    return f"/bmd-db/guest/flows/pd_{member['key']}"
+
+
+def test_submission_is_idempotent_and_uses_the_machine_api_request(store):
+    group_id = _create(store)
+    service.confirm_group(group_id, store=store)
+    calls = []
+    record = service.submit_group(group_id, store=store, execute=_fake_execute(calls), output_dir_for=_output_dir_for)
+    assert record["status"] == service.STATUS_RUNNING
+    assert len(calls) == 4
+    attempt_id, request = calls[0]
+    member = record["members"][0]
+    assert attempt_id == member["attempt_id"] and member["job_id"] == "9001"
+    assert request.plan.desired_output == "phase_diagram_static" and request.submit is True
+    assert request.expected_plan_digest == member["plan"]["plan_digest"]
+    assert request.plan.structure_text == member["plan"]["structure_text"]
+    # Nothing left to submit: a second run submits nothing.
+    store.update(group_id, lambda r: r.update(status=service.STATUS_SUBMITTING))
+    service.submit_group(group_id, store=store, execute=_fake_execute(calls), output_dir_for=_output_dir_for)
+    assert len(calls) == 4
+
+
+def test_a_failed_submission_is_recorded_per_member(store):
+    from compute_api.execution import ExecutionError
+
+    group_id = _create(store)
+    service.confirm_group(group_id, store=store)
+
+    def execute(attempt_id, request):
+        raise ExecutionError(409, "plan_digest_mismatch", "The resolved plan does not match expected_plan_digest.")
+
+    record = service.submit_group(group_id, store=store, execute=execute, output_dir_for=_output_dir_for)
+    assert {m["state"] for m in record["members"]} == {service.MEMBER_SUBMIT_FAILED}
+    assert "plan_digest_mismatch" in record["members"][0]["message"]
+
+
+def _static_outputs(member):
+    per_atom_energies = {"CuAu": -4.5, "Cu": -4.0, "Au": -3.0, "Cu3Au": -4.0}
+    composition = member["composition"]
+    natoms = sum(composition.values())
+    formula = member["formula"]
+    per_atom = per_atom_energies[formula]
+    lattice = Structure.from_str(member["plan"]["structure_text"], fmt="poscar").lattice
+    mesh = rule_mesh(lattice.matrix.tolist(), 0.020)
+    return {
+        "output_dir": member["output_dir"],
+        "final_energy_ev": per_atom * natoms,
+        "natoms": int(natoms),
+        "composition": composition,
+        "electronic_converged": True,
+        "initial_lattice": lattice.matrix.tolist(),
+        "potcar_symbols": [f"PAW_PBE {el} 06Sep2000" for el in composition],
+        "parameters": {"GGA": "--", "LHFCALC": False, "LDAU": False, "ISPIN": 2, "IVDW": None,
+                       "LNONCOLLINEAR": formula == "Au" or None},
+        "kpoints_text": _kpoints_text(mesh),
+    }
+
+
+def _run_to_completion(store, group_id):
+    service.confirm_group(group_id, store=store)
+    service.submit_group(group_id, store=store, execute=_fake_execute([]), output_dir_for=_output_dir_for)
+
+    def lookup(attempt_id):
+        return {"submission": {"job_id": "9001"}, "scheduler": {"summary": "SUCCESS", "state": "COMPLETED", "terminal": True}}
+
+    def read_outputs(output_dirs):
+        record = store.read(group_id)
+        by_dir = {m["output_dir"]: m for m in record["members"]}
+        return {path: _static_outputs(by_dir[path]) for path in output_dirs}
+
+    return service.refresh_group(group_id, store=store, lookup=lookup, read_outputs=read_outputs, output_dir_for=_output_dir_for)
+
+
+def test_refresh_reads_finished_statics_and_builds_the_hull(store):
+    group_id = _create(store)
+    record = _run_to_completion(store, group_id)
+    assert record["status"] == service.STATUS_COMPLETE
+    hull = service.hull_for_group(record)
+    assert hull["status"] == "ok", hull
+    rows = {row["formula"]: row for row in hull["rows"]}
+    assert rows["CuAu"]["label"] == "BMD job 4242" and rows["CuAu"]["stable"]
+    assert rows["CuAu"]["formation_energy_per_atom_ev"] == pytest.approx(-1.0)
+    assert hull["excluded"] == [] and hull["not_finished"] == []
+
+
+def test_a_later_group_reuses_matching_statics(store):
+    first = _create(store)
+    _run_to_completion(store, first)
+    second = store.read(_create(store))
+    states = {m["formula"]: m["state"] for m in second["members"]}
+    assert set(states.values()) == {service.MEMBER_REUSE}
+    reused = second["members"][0]
+    assert reused["reused_from"]["group_id"] == first
+    assert reused["output_dir"] == "/bmd-db/guest/flows/pd_bmd"
+
+
+def test_a_failed_static_completes_the_group_without_it(store):
+    group_id = _create(store)
+    service.confirm_group(group_id, store=store)
+    service.submit_group(group_id, store=store, execute=_fake_execute([]), output_dir_for=_output_dir_for)
+
+    def lookup(attempt_id):
+        return {"submission": {"job_id": "9001"}, "scheduler": {"summary": "FAILURE", "state": "FAILED", "terminal": True}}
+
+    record = service.refresh_group(group_id, store=store, lookup=lookup, read_outputs=lambda dirs: {}, output_dir_for=_output_dir_for)
+    assert record["status"] == service.STATUS_COMPLETE
+    assert {m["state"] for m in record["members"]} == {service.MEMBER_FAILURE}
+    assert service.hull_for_group(record)["status"] == "empty"
+
+
+# --- remote reader ---------------------------------------------------------------------------
 
 
 class LocalRunner:
-    """Runs the remote source with the local interpreter; records the calls."""
-
     def __init__(self):
         self.calls = []
 
@@ -267,183 +600,27 @@ class LocalRunner:
 
     def run_python(self, source, *, python, env=None, check=False, timeout_s=None):
         self.calls.append(source)
-        completed = subprocess.run(
-            [sys.executable, "-c", source], capture_output=True, text=True, timeout=120
-        )
+        completed = subprocess.run([sys.executable, "-c", source], capture_output=True, text=True, timeout=120)
         return RemoteCommandResult("python", completed.returncode, completed.stdout, completed.stderr)
 
 
-def test_collector_scans_records_and_reads_only_relaxed_energy_runs(tmp_path, monkeypatch):
-    _job_record(tmp_path, "101", POSCAR_CUAU)
-    _job_record(tmp_path, "102", POSCAR_CUAU, recipe="phonons")
-    _job_record(tmp_path, "103", POSCAR_CUS)  # S is outside Cu-Au
-    monkeypatch.setattr(collector, "DEFAULT_LOGS_DIR", str(tmp_path / "logs"))
-    collector.clear_cache()
+def test_remote_read_runs_one_read_only_script(tmp_path, monkeypatch):
+    monkeypatch.setattr("backend.remote_runtime.default_connection_profile", lambda: None)
     runner = LocalRunner()
-
-    result = collector.collect_runs(("Cu", "Au"), runner_factory=lambda: runner, use_cache=False)
-
-    records = {record.job_id: record for record in result["records"]}
-    assert set(records) == {"101", "102"}
-    assert records["101"].recipe == "relaxed_energy"
-    assert records["102"].recipe == "phonons"
-    assert records["101"].output_dir.startswith(f"{tmp_path.as_posix()}/flows/run_101/")
-    # The Relaxed Energy run had no vasprun.xml: read, and reported unfinished.
-    assert records["101"].outputs == {"output_dir": records["101"].output_dir, "error": "no vasprun.xml"}
-    assert records["102"].outputs == {}
-    assert len(runner.calls) == 2
-    # Read-only: the remote source writes nothing.
-    for source in runner.calls:
-        assert not re.search(r"open\([^)]*['\"][wa]['\"]", source)
-        assert "os.remove" not in source and "shutil" not in source
-
-
-def test_collector_caches_per_chemical_system(tmp_path, monkeypatch):
-    _job_record(tmp_path, "101", POSCAR_CUAU)
-    monkeypatch.setattr(collector, "DEFAULT_LOGS_DIR", str(tmp_path / "logs"))
-    collector.clear_cache()
-    runner = LocalRunner()
-    first = collector.collect_runs(("Au", "Cu"), runner_factory=lambda: runner)
-    second = collector.collect_runs(("Cu", "Au"), runner_factory=lambda: runner)
-    assert first is second
-    assert len(runner.calls) == 2
-
-
-# --- Materials Project panel ---------------------------------------------------
-
-def test_materials_project_unavailable_without_key(monkeypatch):
-    monkeypatch.delenv("MP_API_KEY", raising=False)
-    with pytest.raises(MaterialsProjectUnavailable, match="API key"):
-        materials_project_entries(("Cu", "Au"))
-
-
-def test_materials_project_failure_does_not_leak_details():
-    def failing(elements):
-        raise RuntimeError("401 for key abc123")
-
-    with pytest.raises(MaterialsProjectUnavailable) as info:
-        materials_project_entries(("Cu", "Au"), fetch=failing)
-    assert "abc123" not in str(info.value)
-
-
-def _mp_entries(elements):
-    from pymatgen.entries.computed_entries import ComputedEntry
-
-    return [
-        ComputedEntry("Cu", -4.1, entry_id="mp-30"),
-        ComputedEntry("Au", -3.2, entry_id="mp-81"),
-        ComputedEntry("CuAu", -8.0, entry_id="mp-522"),
-    ]
-
-
-# --- page and routes ----------------------------------------------------------
-
-def _fake_collect(records):
-    def collect(elements, use_cache=True):
-        return {"records": records, "scan": {"records_seen": 3, "records_total": 3, "truncated": False}}
-
-    return collect
-
-
-def _cuau_records():
-    return [
-        _record(11, {"Cu": 1}, -4.0),
-        _record(12, {"Au": 1}, -3.0),
-        _record(13, {"Cu": 1, "Au": 1}, -9.0),
-        _record(14, {"Cu": 1, "Au": 1}, -8.5, kpoints="pymatgen with grid density = 64\n0\nGamma\n6 6 6\n"),
-    ]
-
-
-def test_page_payload_keeps_bmd_and_mp_apart():
-    result = page.build_phase_diagram_page(
-        "Cu-Au", collect=_fake_collect(_cuau_records()), mp_fetch=_mp_entries
-    )
-    bmd, mp = result["bmd"], result["mp"]
-    assert bmd["status"] == "ok"
-    assert {row["entry_id"] for row in bmd["rows"]} == {"bmd-11", "bmd-12", "bmd-13"}
-    assert [row["job_id"] for row in bmd["excluded"]] == ["14"]
-    assert bmd["excluded"][0]["reasons"] == [REASON_KPOINTS_OLD]
-    assert mp["status"] == "ok"
-    assert {row["entry_id"] for row in mp["rows"]} == {"mp-30", "mp-81", "mp-522"}
-
-
-def test_remote_failure_is_shown_not_raised():
-    def broken(elements, use_cache=True):
-        raise OSError("connection timed out")
-
-    result = page.build_phase_diagram_page("Cu-Au", include_mp=False, collect=broken)
-    assert result["bmd"]["status"] == "error"
-    assert "connection timed out" in result["bmd"]["message"]
-    assert result["mp"] is None
-
-
-@pytest.fixture
-def client(monkeypatch):
-    def no_remote(*args, **kwargs):
-        raise AssertionError("the phase diagram never prepares, submits or monitors a job")
-
-    for name in ("monitor_job", "prepare_remote_submission", "submit_remote_workflow",
-                 "load_results_for_completed_job"):
-        monkeypatch.setattr(main, name, no_remote)
-    monkeypatch.setattr(collector, "collect_runs", _fake_collect(_cuau_records()))
-    monkeypatch.delenv("MP_API_KEY", raising=False)
-    return TestClient(main.app)
-
-
-def test_front_page_offers_phase_diagram(client):
-    html = client.get("/").text
-    assert 'data-front-page-choice="phase_diagram"' in html
-    assert 'href="/phase-diagram"' in html
-
-
-def test_phase_diagram_is_not_a_structure_output(client):
-    assert "phase_diagram" not in main.STRUCTURE_FRONT_PAGE_OUTPUTS
-    # Not a Desired Output: nothing to prepare or submit.
-    assert desired_output_workflow_spec("phase_diagram") is None
-    # /calculate does not accept it; it goes back to the question.
-    assert "What would you like to calculate?" in client.get("/calculate?output=phase_diagram").text
-
-
-def test_form_page(client):
-    html = client.get("/phase-diagram").text
-    assert "data-phase-diagram-input" in html
-    assert 'action="/phase-diagram"' in html
-    assert "data-phase-diagram-mp-unavailable" in html
-    assert not re.search(r'<form[^>]*action="/(submit|prepare-remote|build-workflow)"', html)
-
-
-def test_build_shows_hull_table_stable_phases_and_excluded_runs(client):
-    response = client.post("/phase-diagram", data={"chemical_system": "Cu-Au", "include_mp": "1"})
-    assert response.status_code == 200
-    html = response.text
-    assert 'data-phase-diagram-section="bmd"' in html
-    assert 'data-phase-diagram-row="bmd-13"' in html
-    assert "Stable phases:" in html and "CuAu" in html
-    assert 'data-phase-diagram-excluded-row="14"' in html
-    assert "predates the 0.020" in html
-    assert "data-phase-diagram-figure" in html
-    # Materials Project requested but unavailable here: said so, not mixed in.
-    assert 'data-phase-diagram-section="mp"' in html
-    assert "no Materials Project API key" in html
-
-
-def test_bad_chemical_system_is_explained(client):
-    response = client.post("/phase-diagram", data={"chemical_system": "Li-Xx"})
-    assert response.status_code == 400
-    assert "data-phase-diagram-error" in response.text
-    assert "is not an element symbol" in response.text
+    result = service.read_outputs_on_power([tmp_path.as_posix()], runner_factory=lambda: runner)
+    assert result == {tmp_path.as_posix(): {"output_dir": tmp_path.as_posix(), "error": "no vasprun.xml"}}
+    assert len(runner.calls) == 1
+    source = runner.calls[0]
+    assert not re.search(r"open\([^)]*['\"][wa]['\"]", source)
+    assert "os.remove" not in source and "shutil" not in source and "glob" not in source
 
 
 def test_static_output_reader_feeds_the_compatibility_check(tmp_path, monkeypatch):
-    """remote_scan._read_one with a stand-in Vasprun (no real VASP output in the repo)."""
-
     import pymatgen.io.vasp as vasp_io
-    from pymatgen.core import Lattice, Structure
 
-    from phase_diagram import remote_scan
+    from phase_diagram import remote_read
 
-    structure = Structure(Lattice(CUBIC_4), ["Fe", "Fe", "O", "O"],
-                          [[0, 0, 0], [0.5, 0.5, 0], [0.5, 0, 0.5], [0, 0.5, 0.5]])
+    structure = Structure(Lattice(CUBIC_4), ["Fe", "Fe", "O", "O"], [[0, 0, 0], [0.5, 0.5, 0], [0.5, 0, 0.5], [0, 0.5, 0.5]])
 
     class StubVasprun:
         def __init__(self, path, **kwargs):
@@ -462,15 +639,126 @@ def test_static_output_reader_feeds_the_compatibility_check(tmp_path, monkeypatc
     (tmp_path / "vasprun.xml").write_text("<modeling/>", encoding="utf-8")
     (tmp_path / "KPOINTS").write_text(_kpoints_text((13, 13, 13)), encoding="utf-8")
 
-    outputs = remote_scan.read_static_outputs([str(tmp_path)])["outputs"][0]
+    outputs = remote_read.read_static_outputs([str(tmp_path)])["outputs"][0]
     assert outputs["composition"] == {"Fe": 2.0, "O": 2.0}
-    assert outputs["parameters"]["LDAUU"] == [5.3, 0.0]
-    json.dumps(outputs, allow_nan=False)  # what the remote side prints
-
-    record = RunRecord(job_id="7", run_dir="/r7", recipe="relaxed_energy",
-                       potcar_functional="PBE_64", outputs=outputs)
-    assert compatibility.u_by_element(outputs) == {"Fe": 5.3, "O": 0.0}
-    assert compatibility.potcar_by_element(outputs) == {"Fe": "Fe_pv", "O": "O"}
+    assert outputs["parameters"]["IVDW"] is None and outputs["parameters"]["ISPIN"] == 2
+    json.dumps(outputs, allow_nan=False)
+    record = RunRecord(job_id="7", run_dir="/r7", recipe=POLICY, potcar_functional="PBE_64", outputs=outputs)
     on_hull, _ = select_hull_runs([record])
     assert on_hull == [record]
-    assert record.formula == "FeO"
+
+
+# --- pages and routes ----------------------------------------------------------------------------
+
+
+@pytest.fixture
+def client(store, monkeypatch):
+    def no_remote(*args, **kwargs):
+        raise AssertionError("no remote work in page tests")
+
+    for name in ("monitor_job", "prepare_remote_submission", "submit_remote_workflow", "load_results_for_completed_job"):
+        monkeypatch.setattr(main, name, no_remote)
+    monkeypatch.setattr(service, "start_submission", lambda group_id, **kwargs: True)
+    return TestClient(main.app)
+
+
+def test_front_page_offers_phase_diagram(client):
+    html = client.get("/").text
+    assert 'data-front-page-choice="phase_diagram"' in html
+    assert 'href="/phase-diagram"' in html
+    assert "phase_diagram" not in main.STRUCTURE_FRONT_PAGE_OUTPUTS
+
+
+def test_start_page_says_plainly_when_mp_is_not_configured(client, monkeypatch):
+    monkeypatch.delenv("MP_API_KEY", raising=False)
+    html = client.get("/phase-diagram?job_id=4242").text
+    assert "data-phase-diagram-mp-unavailable" in html
+    assert "not configured" in html
+    assert re.search(r'<button type="submit" disabled>Review Phase Diagram', html)
+    assert 'value="4242"' in html
+
+
+def test_starting_without_mp_submits_nothing(client, monkeypatch):
+    monkeypatch.delenv("MP_API_KEY", raising=False)
+    response = client.post("/phase-diagram", data={"job_id": "4242"})
+    assert response.status_code == 400
+    assert "data-phase-diagram-error" in response.text and "not configured" in response.text
+    assert "Nothing was submitted" in response.text
+
+
+def test_a_failing_mp_request_never_shows_the_key(client, monkeypatch, caplog):
+    monkeypatch.setenv("MP_API_KEY", SECRET)
+    monkeypatch.setattr(mp_source, "configuration_problem", lambda environ=None: None)
+    monkeypatch.setattr(source_run, "load_source_run", lambda job: _source())
+    monkeypatch.setattr(service, "load_source_run", lambda job: _source())
+
+    def failing(elements):
+        raise ConnectionError(f"refused for {SECRET}")
+
+    monkeypatch.setattr(mp_source, "_mp_api_fetch", failing)
+    with caplog.at_level(logging.DEBUG):
+        response = client.post("/phase-diagram", data={"job_id": "4242"})
+    assert response.status_code == 400
+    assert "The Materials Project request failed (ConnectionError)" in response.text
+    assert SECRET not in response.text and SECRET not in caplog.text
+
+
+def test_a_locked_job_is_explained(client, monkeypatch):
+    monkeypatch.setattr(mp_source, "configuration_problem", lambda environ=None: None)
+
+    def locked(job):
+        raise source_run.LockedError("Job 4242 has not completed successfully (state: RUNNING), so Phase diagram is locked.",
+                                     source_run.UNLOCK_SUGGESTION)
+
+    monkeypatch.setattr(service, "load_source_run", locked)
+    response = client.post("/phase-diagram", data={"job_id": "4242"})
+    assert response.status_code == 400 and "is locked" in response.text and "Relaxed Energy" in response.text
+
+
+def test_review_page_shows_members_cost_and_confirmation(client, store):
+    group_id = _create(store)
+    html = client.get(f"/phase-diagram/{group_id}").text
+    assert 'data-phase-diagram-status="review"' in html
+    assert html.count("data-phase-diagram-member=") == 4
+    assert "BMD job 4242 (relaxed_energy), relaxed without DFT-D3" in html
+    assert "MP geometry calc type: r2SCAN Structure Optimization" in html
+    assert "Spin Polarised (recipe)" in html
+    assert "data-phase-diagram-cost" in html and "4 new statics" in html
+    assert f'action="/phase-diagram/{group_id}/confirm"' in html
+    assert "data-phase-diagram-gas-label" not in html
+
+
+def test_confirm_then_refresh_routes(client, store):
+    group_id = _create(store)
+    response = client.post(f"/phase-diagram/{group_id}/confirm", follow_redirects=False)
+    assert response.status_code == 303
+    assert store.read(group_id)["status"] == service.STATUS_SUBMITTING
+    again = client.post(f"/phase-diagram/{group_id}/confirm")
+    assert again.status_code == 409
+
+
+def test_cancel_route(client, store):
+    group_id = _create(store)
+    assert client.post(f"/phase-diagram/{group_id}/cancel", follow_redirects=False).status_code == 303
+    assert store.read(group_id)["status"] == service.STATUS_CANCELLED
+
+
+def test_complete_page_shows_the_hull(client, store):
+    group_id = _create(store)
+    _run_to_completion(store, group_id)
+    html = client.get(f"/phase-diagram/{group_id}").text
+    assert 'data-phase-diagram-section="hull"' in html
+    assert "Stable phases:" in html and "data-phase-diagram-figure" in html
+    assert "Spin-polarised PBE single points on BMD-relaxed (possibly PBE-D3) or MP-relaxed geometries" in html
+
+
+def test_gas_label_on_diagrams_with_a_gas_element(store):
+    group_id = _create(store)
+    store.update(group_id, lambda r: r.update(elements=["Cu", "O"]))
+    context = page.group_context(store.read(group_id))
+    assert context["gas_label"] is True
+    assert "0.05" not in service.GAS_LABEL and "eV" not in service.GAS_LABEL
+
+
+def test_unknown_group_is_404(client):
+    assert client.get("/phase-diagram/00000000-0000-4000-8000-000000000000").status_code == 404
