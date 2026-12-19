@@ -421,9 +421,15 @@ def test_legacy_energy_only_page_keeps_its_identity_and_restores_its_build(tmp_p
     # Loaded explicitly: the legacy single point, shown as its own (legacy)
     # option after the standard menu, with the built form state.
     assert posted_workflow(states[0]) == legacy
+    # The page posts the managed energy_only stages; the server ignores that
+    # JSON for a managed Desired Output and resolves the automatic treatments
+    # itself (policy v8: always-on spin), so the built spec carries
+    # Spin Polarised and the posted one does not.
+    selected = response.context["selected_workflow"]
     assert json.loads(states[0]["values"]["workflow_spec_json"]) == json.loads(
-        response.context["selected_workflow"]["json"]
+        selected["hidden_desired_output_workflow_spec"]
     )
+    assert json.loads(selected["json"])["stages"][0]["modifiers"] == ["spin_polarized"]
     assert states[0]["options"] == STANDARD_OUTPUTS + ["custom", "energy_only"]
     assert all_shown(states[0])
     assert posted_workflow(states[1])["workflow"] == "relaxed_energy" and all_hidden(states[1])

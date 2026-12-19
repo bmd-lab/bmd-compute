@@ -212,9 +212,10 @@ def test_each_stage_starts_from_the_previous_stage_final_structure():
 # --------------------------------------------------------- 3. treatments
 
 
-def test_plain_pbe_structure_receives_no_treatments():
+def test_plain_pbe_structure_receives_only_always_on_spin():
+    # Method considerations policy v8: every structure is spin-polarised.
     plan = _plan(SI_POSCAR)
-    assert _resolved_modifiers(plan) == [[], [], []]
+    assert _resolved_modifiers(plan) == [["spin_polarized"]] * 3
 
 
 def test_dft_u_and_spin_apply_to_every_stage():
@@ -230,10 +231,11 @@ def test_spin_applies_to_every_stage_for_a_magnetic_metal():
 def test_d3_on_every_stage_and_soc_only_on_the_final_static():
     plan = _plan(BI2SE3_POSCAR)
 
+    # Always-on spin on every stage, the SOC static included (policy v8).
     assert _resolved_modifiers(plan) == [
-        ["dispersion"],
-        ["dispersion"],
-        ["dispersion", "soc"],
+        ["dispersion", "spin_polarized"],
+        ["dispersion", "spin_polarized"],
+        ["dispersion", "soc", "spin_polarized"],
     ]
     executables = [item["executable"] for item in plan.generated_inputs["vasp_executables"]]
     assert executables == ["vasp_std", "vasp_std", "vasp_ncl"]
@@ -456,11 +458,17 @@ def test_energy_only_keeps_its_single_point_meaning():
 
 
 def test_custom_single_static_is_unchanged_and_stays_custom_in_the_browser():
-    custom = {"stages": [{"stage_type": "static", "theory": "pbe", "modifiers": [], "options": {}}]}
+    # A Custom static keeps exactly what the student selects; with Spin
+    # Polarised selected it is the same science as the legacy single point,
+    # which receives always-on spin (method considerations policy v8).
+    custom = {
+        "stages": [
+            {"stage_type": "static", "theory": "pbe", "modifiers": ["spin_polarized"], "options": {}}
+        ]
+    }
     custom_plan = _plan(SI_POSCAR, custom=custom)
     legacy_plan = _plan(SI_POSCAR, "energy_only")
 
-    # The same science as the legacy single point.
     assert _stage_material(custom_plan) == _stage_material(legacy_plan)
     # A Custom single static is not relabelled as the hidden legacy output.
     context = main.page_context(

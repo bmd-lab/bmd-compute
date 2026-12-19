@@ -359,11 +359,11 @@ def test_browser_rendering_shows_automatic_choices_and_submitted_resources():
     assert re.search(r'data-hardware-value="memory_gb">128 GB<', html)
     # Two relaxation passes (BMD Standard Geometry Relaxation) add one hour,
     # the worst-case adaptive geometry convergence one more.
-    assert re.search(r'data-hardware-value="walltime" title="75:00:00">3 days 3 hours<', html)
+    assert re.search(r'data-hardware-value="walltime" title="77:00:00">3 days 5 hours<', html)
     assert response.context["submission_spec"]["flow_spec"]["resource_selection"]["walltime_estimate"]["basis"] == "conservative_fallback"
     assert response.context["submission_spec"]["cluster"]["qos"] == "owner100d"
     # Prepare and Submit carry the requested (Automatic) values and the planned resources.
-    assert html.count('name="planned_resources" value="cpus=24:automatic;memory_gb=128:automatic;walltime=75:00:00:automatic;') == 2
+    assert html.count('name="planned_resources" value="cpus=24:automatic;memory_gb=128:automatic;walltime=77:00:00:automatic;') == 2
 
 
 # ------------------------------------------------------------ consistency

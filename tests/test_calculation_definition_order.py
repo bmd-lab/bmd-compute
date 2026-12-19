@@ -222,14 +222,18 @@ def test_omission_warning_appears_once_after_build_and_before_submission():
     assert 'class="unsupported-warning"' not in html
 
 
-def test_si_page_has_no_considerations_panel_after_build():
+def test_si_page_shows_only_always_on_spin_in_the_considerations_panel_after_build():
+    # Policy v8: spin polarisation is always on, so even Si gets one card.
     html = built_page(soc_cases.SI_POSCAR, "energy_only")
 
-    assert "<h3>Method Considerations</h3>" not in html
+    assert html.count('data-method-consideration-id="') == 1
+    assert 'data-method-consideration-id="spin.always_on"' in html
+    assert "Spin Polarisation applied" in html
     assert_in_order(
         html,
         ["<h3>Scientific Specification</h3>", "<h3>Hardware Specification</h3>",
-         "data-build-calculation-button", "<h2>Calculation Summary</h2>"],
+         "data-build-calculation-button", "<h3>Method Considerations</h3>",
+         "<h2>Calculation Summary</h2>"],
     )
 
 

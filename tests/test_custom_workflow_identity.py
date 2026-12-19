@@ -370,7 +370,10 @@ def test_managed_and_custom_versions_of_a_shape_differ_only_by_treatments():
 
     assert managed["selected_workflow"]["desired_output"] == "relaxed_structure"
     assert custom["selected_workflow"]["desired_output"] == "custom"
-    assert _modifiers(managed) == [["dispersion"], ["dispersion"]]
+    assert _modifiers(managed) == [
+        ["dispersion", "spin_polarized"],
+        ["dispersion", "spin_polarized"],
+    ]
     assert _modifiers(custom) == [[], []]
 
 

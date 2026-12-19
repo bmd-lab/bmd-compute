@@ -484,8 +484,16 @@ def test_downstream_stage_inputs_do_not_depend_on_the_relaxation_protocol():
     for output in ("relaxed_energy", "electronic_dos", "electronic_band_structure"):
         plan = _plan(desired_output=output)
         protocol = _previews(plan)[2:]
+        # The same automatic treatments (always-on spin, policy v8) on both sides.
+        resolved = plan.workflow_spec.stages
         historical = WorkflowSpec(
-            [StageSpec(StageType.RELAX, Theory.PBE), *desired_output_workflow_spec(output).stages[2:]],
+            [
+                StageSpec(StageType.RELAX, Theory.PBE, resolved[0].modifiers),
+                *(
+                    StageSpec(base.stage_type, base.theory, treated.modifiers, label=base.label)
+                    for base, treated in zip(desired_output_workflow_spec(output).stages[2:], resolved[2:])
+                ),
+            ],
         )
         from backend.generated_inputs import generated_input_stage_previews
 

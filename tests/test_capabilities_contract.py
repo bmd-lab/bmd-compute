@@ -233,12 +233,20 @@ def test_automatic_default_treatment_policy_survives_contract():
         treatment["consideration_id"]
         for treatment in policy["treatments"]
     ] == [
-        "spin.composition_screen",
+        "spin.always_on",
         "dispersion.two_dimensional_connectivity",
         "dispersion.zero_dimensional_connectivity",
         "soc.heavy_elements",
         "dftu.mp_oxide_fluoride",
     ]
+    spin = policy["treatments"][0]
+    assert spin["trigger"] == "always (every structure), as in the Materials Project"
+    assert spin["incar_effect"] == {"ISPIN": 2}
+    assert spin["replaces"] == "spin.composition_screen"
+    assert "non-magnetic" in spin["phonon_workflows"]
+    assert "pymatgen/Materials Project moments" in spin["soc_stages"]
+    assert "spurious moments" in spin["soc_stages"]
+    assert "non-magnetic" in policy["phonon_workflows"]["spin"]
     for dispersion in policy["treatments"][1:3]:
         assert dispersion["method"] == "dftd3-bj"
         assert dispersion["incar_effect"] == {"IVDW": 12}

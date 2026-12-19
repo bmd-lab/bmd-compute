@@ -22,6 +22,7 @@ from backend.calculations.method_considerations import (
     SOC_RECOMMENDED_STATUS,
     SOC_TRIGGER_CLASSES,
     SOC_TRIGGER_ELEMENT_CLASSES,
+    SPIN_ALWAYS_ON_CONSIDERATION_ID,
     SPIN_COMPOSITION_CONSIDERATION_ID,
     SPIN_RECOMMENDED_STATUS,
     SPIN_TRIGGER_CLASSES,
@@ -184,8 +185,19 @@ def pbe_static_spin_workflow() -> WorkflowSpec:
     )
 
 
-def only_consideration(structure, *, workflow=None):
+def screened_considerations(structure, *, workflow=None):
+    """Considerations other than always-on spin (policy v8), which every
+    structure receives and which is tested on its own."""
+
     considerations = method_considerations_for_structure(structure, workflow=workflow)
+    assert [item.id for item in considerations].count(SPIN_ALWAYS_ON_CONSIDERATION_ID) == 1
+    return tuple(
+        item for item in considerations if item.id != SPIN_ALWAYS_ON_CONSIDERATION_ID
+    )
+
+
+def only_consideration(structure, *, workflow=None):
+    considerations = screened_considerations(structure, workflow=workflow)
     assert len(considerations) == 1
     return considerations[0]
 
@@ -204,10 +216,11 @@ def detection_id(symbol: str) -> str:
     return f"element.{symbol.lower()}.present"
 
 
-def test_policy_v7_membership_is_explicit_and_centralized():
+def test_policy_v8_membership_is_explicit_and_centralized():
     # v6: SOC capabilities follow new-calculation admission (no HSE06 + SOC).
     # v7: zero-dimensional (molecular solid) connectivity also raises dispersion.
-    assert POLICY_VERSION == 7
+    # v8: spin polarisation is always on; the spin screen below is evidence.
+    assert POLICY_VERSION == 8
     assert SOC_TRIGGER_CLASSES == {
         "4d_transition_metals": ("Y", "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd"),
         "5d_transition_metals": ("Hf", "Ta", "W", "Re", "Os", "Ir", "Pt", "Au", "Hg"),
@@ -351,12 +364,16 @@ def test_elements_outside_both_screens_produce_no_method_consideration(symbol):
     structure = structure_for_symbols([symbol])
 
     assert detect_structure_features(structure) == ()
-    assert method_considerations_for_structure(structure) == ()
-    assert method_consideration_payload(structure)["considerations"] == []
+    considerations = method_considerations_for_structure(structure)
+    assert [item.id for item in considerations] == [SPIN_ALWAYS_ON_CONSIDERATION_ID]
+    assert considerations[0].observed_evidence["spin_screen_elements"] == []
+    assert [
+        item["id"] for item in method_consideration_payload(structure)["considerations"]
+    ] == [SPIN_ALWAYS_ON_CONSIDERATION_ID]
 
 
 @pytest.mark.parametrize("symbol", ["Si", "Sc", "Cu", "Zn", "Nb", "W", "Pt", "La", "Lu", "Th", "Pa"])
-def test_spin_policy_exclusions_do_not_emit_spin_considerations(symbol):
+def test_spin_screen_exclusions_are_outside_the_screen_but_still_spin_polarised(symbol):
     structure = structure_for_symbols([symbol])
     consideration_ids = [
         consideration.id
@@ -364,6 +381,8 @@ def test_spin_policy_exclusions_do_not_emit_spin_considerations(symbol):
     ]
 
     assert SPIN_COMPOSITION_CONSIDERATION_ID not in consideration_ids
+    spin = consideration_by_id(structure, SPIN_ALWAYS_ON_CONSIDERATION_ID)
+    assert spin.observed_evidence["spin_screen_elements"] == []
 
 
 def test_bi_is_detected_from_actual_structure_species_not_poscar_comments():
@@ -371,7 +390,7 @@ def test_bi_is_detected_from_actual_structure_species_not_poscar_comments():
 
     assert structure.composition.reduced_formula == "Si"
     assert detect_structure_features(structure) == ()
-    assert method_considerations_for_structure(structure) == ()
+    assert screened_considerations(structure) == ()
 
 
 @pytest.mark.usefixtures("toy_cells_are_three_dimensional")
@@ -409,7 +428,7 @@ def test_heavy_element_detection_produces_single_conservative_soc_consideration(
     assert "may be important" in reason
     for forbidden in ("required", "necessary", "mandatory", "invalid"):
         assert forbidden not in reason
-    assert consideration.policy_source["policy_version"] == 7
+    assert consideration.policy_source["policy_version"] == 8
     assert consideration.policy_source["rule_id"] == SOC_HEAVY_ELEMENTS_CONSIDERATION_ID
     assert "composition-based screening" in consideration.limitations[0]
 
@@ -420,19 +439,26 @@ def test_spin_screen_detection_produces_single_conservative_spin_consideration()
     # test concerns the single spin consideration only.
     considerations = method_considerations_for_structure(structure_for_symbols(["Fe", "O"]))
     assert [item.id for item in considerations] == [
-        SPIN_COMPOSITION_CONSIDERATION_ID,
+        SPIN_ALWAYS_ON_CONSIDERATION_ID,
         DFT_U_CONSIDERATION_ID,
     ]
     consideration = considerations[0]
 
-    assert consideration.id == SPIN_COMPOSITION_CONSIDERATION_ID
+    assert consideration.id == SPIN_ALWAYS_ON_CONSIDERATION_ID
     assert consideration.method == "spin_polarisation"
     assert consideration.modifier == "spin_polarized"
     assert consideration.display_name == "Spin Polarisation"
     assert consideration.status == SPIN_RECOMMENDED_STATUS
-    assert consideration.trigger_detection_ids == (detection_id("Fe"),)
-    assert consideration.trigger_elements == ("Fe",)
-    assert consideration.trigger_classes == ("3d_spin_screen",)
+    # Policy v8: spin is always on; the former element screen is evidence.
+    assert consideration.trigger_detection_ids == ()
+    assert consideration.trigger_elements == ()
+    assert consideration.trigger_classes == ("always_on",)
+    assert consideration.observed_evidence == {
+        "rule": "always_on",
+        "spin_screen_detection_ids": [detection_id("Fe")],
+        "spin_screen_elements": ["Fe"],
+        "spin_screen_classes": ["3d_spin_screen"],
+    }
     assert consideration.selection_state == WORKFLOW_NOT_PROVIDED
     supported_pairs = {
         (capability["stage_type"], capability["theory"])
@@ -449,13 +475,22 @@ def test_spin_screen_detection_produces_single_conservative_spin_consideration()
         ("band_structure", "hse06"),
     }.issubset(supported_pairs)
     reason = consideration.reason.lower()
-    assert "may be relevant" in reason
-    assert "consider enabling spin polarised" in reason
+    assert "materials project" in reason
+    assert "ferromagnetic" in reason
     for forbidden in ("is magnetic", "required", "necessary", "mandatory"):
         assert forbidden not in reason
-    assert consideration.policy_source["policy_version"] == 7
-    assert consideration.policy_source["rule_id"] == SPIN_COMPOSITION_CONSIDERATION_ID
-    assert "does not establish that the material is magnetic" in consideration.limitations[0]
+    assert consideration.policy_source["policy_version"] == 8
+    assert consideration.policy_source["rule_id"] == SPIN_ALWAYS_ON_CONSIDERATION_ID
+    references = consideration.policy_source["references"]
+    assert references[0]["url"] == (
+        "https://docs.materialsproject.org/methodology/"
+        "materials-methodology/calculation-details"
+    )
+    assert "MPRelaxSet" in references[1]["citation"]
+    assert references[2]["doi"] == "10.1038/s41524-019-0199-7"
+    assert "ground state" in consideration.limitations[0]
+    assert "spurious moment" in consideration.limitations[1]
+    assert "policy version 8" in consideration.limitations[2]
 
 
 def test_sns2_dimensionality_observation_produces_dispersion_consideration():
@@ -505,7 +540,7 @@ def test_sns2_dimensionality_observation_produces_dispersion_consideration():
     assert "Consider enabling a dispersion correction" in consideration.reason
     for forbidden in ("definitely", "required", "D3(BJ) is scientifically correct", "vdW material"):
         assert forbidden.lower() not in consideration.reason.lower()
-    assert consideration.policy_source["policy_version"] == 7
+    assert consideration.policy_source["policy_version"] == 8
     assert consideration.policy_source["rule_id"] == (
         DISPERSION_TWO_DIMENSIONAL_CONNECTIVITY_CONSIDERATION_ID
     )
@@ -551,9 +586,10 @@ def test_bi2se3_emits_independent_dispersion_and_soc_considerations():
 
     assert [consideration.id for consideration in considerations] == [
         DISPERSION_TWO_DIMENSIONAL_CONNECTIVITY_CONSIDERATION_ID,
+        SPIN_ALWAYS_ON_CONSIDERATION_ID,
         SOC_HEAVY_ELEMENTS_CONSIDERATION_ID,
     ]
-    dispersion, soc = considerations
+    dispersion, _spin, soc = considerations
     assert dispersion.trigger_elements == ()
     assert dispersion.trigger_classes == ("two_dimensional_bonded_connectivity",)
     assert dispersion.observed_evidence["triggers"][0]["dimensionality"] == 2
@@ -576,7 +612,9 @@ def test_failed_dimensionality_analysis_does_not_emit_dispersion_consideration(m
     payload = method_consideration_payload(sns2_structure())
 
     assert payload["structure_observations"]["dimensionality"]["status"] == ANALYSIS_FAILED
-    assert payload["considerations"] == []
+    assert [item["id"] for item in payload["considerations"]] == [
+        SPIN_ALWAYS_ON_CONSIDERATION_ID
+    ]
 
 
 def test_dispersion_consideration_workflow_statuses_are_stage_local_and_non_mutating():
@@ -683,30 +721,21 @@ def test_fe_mn_o_produces_one_spin_consideration_with_actual_spin_triggers_only(
     payload = method_consideration_payload(structure_for_symbols(["Fe", "Mn", "O"]))
 
     # Policy v5: an Fe/Mn oxide also receives the independent DFT+U
-    # consideration; spin is still reported once, for Fe and Mn only.
+    # consideration; spin is reported once, with the screen hits Fe and Mn.
     assert [consideration["id"] for consideration in payload["considerations"]] == [
-        SPIN_COMPOSITION_CONSIDERATION_ID,
+        SPIN_ALWAYS_ON_CONSIDERATION_ID,
         DFT_U_CONSIDERATION_ID,
     ]
     dft_u = payload["considerations"][1]
     assert dft_u["trigger_elements"] == ["Fe", "Mn"]
     assert dft_u["observed_evidence"]["deciding_anion"] == "O"
-    consideration = payload["considerations"][0]
-    assert consideration["trigger_elements"] == ["Fe", "Mn"]
-    assert consideration["trigger_detection_ids"] == [
+    evidence = payload["considerations"][0]["observed_evidence"]
+    assert evidence["spin_screen_elements"] == ["Fe", "Mn"]
+    assert evidence["spin_screen_detection_ids"] == [
         detection_id("Fe"),
         detection_id("Mn"),
     ]
-    assert consideration["trigger_classes"] == ["3d_spin_screen"]
-    assert [
-        detection["element"]
-        for detection in consideration["observed_evidence"]["detections"]
-    ] == ["Fe", "Mn"]
-    assert [
-        detection["trigger_classes"]
-        for detection in consideration["observed_evidence"]["detections"]
-    ] == [["3d_spin_screen"], ["3d_spin_screen"]]
-    assert "O" not in consideration["trigger_elements"]
+    assert evidence["spin_screen_classes"] == ["3d_spin_screen"]
 
 
 @pytest.mark.usefixtures("toy_cells_are_three_dimensional")
@@ -718,12 +747,12 @@ def test_eu_and_ir_emit_independent_spin_and_soc_considerations():
         considerations = method_considerations_for_structure(structure_for_symbols([symbol]))
 
         assert [consideration.id for consideration in considerations] == [
-            SPIN_COMPOSITION_CONSIDERATION_ID,
+            SPIN_ALWAYS_ON_CONSIDERATION_ID,
             SOC_HEAVY_ELEMENTS_CONSIDERATION_ID,
         ]
         spin, soc = considerations
-        assert spin.trigger_elements == (symbol,)
-        assert spin.trigger_classes == (spin_class,)
+        assert spin.observed_evidence["spin_screen_elements"] == [symbol]
+        assert spin.observed_evidence["spin_screen_classes"] == [spin_class]
         assert spin.method == "spin_polarisation"
         assert soc.trigger_elements == (symbol,)
         assert soc.trigger_classes == (soc_class,)
@@ -740,8 +769,11 @@ def test_multi_trigger_structure_produces_one_aggregate_soc_consideration():
         detection_id("Bi"),
         detection_id("Pt"),
     ]
-    assert len(payload["considerations"]) == 1
-    consideration = payload["considerations"][0]
+    assert [item["id"] for item in payload["considerations"]] == [
+        SPIN_ALWAYS_ON_CONSIDERATION_ID,
+        SOC_HEAVY_ELEMENTS_CONSIDERATION_ID,
+    ]
+    consideration = payload["considerations"][1]
     assert consideration["id"] == SOC_HEAVY_ELEMENTS_CONSIDERATION_ID
     assert consideration["trigger_elements"] == ["Bi", "Pt"]
     assert consideration["trigger_detection_ids"] == [
@@ -766,7 +798,11 @@ def test_multi_trigger_structure_produces_one_aggregate_soc_consideration():
 
 def test_heavy_element_without_workflow_remains_structure_first_without_workflow_guessing():
     payload = method_consideration_payload(bi2se3_structure())
-    consideration = payload["considerations"][0]
+    consideration = next(
+        item
+        for item in payload["considerations"]
+        if item["id"] == SOC_HEAVY_ELEMENTS_CONSIDERATION_ID
+    )
 
     assert payload["detections"][0]["id"] == detection_id("Bi")
     assert consideration["selection_state"] == WORKFLOW_NOT_PROVIDED
@@ -777,7 +813,7 @@ def test_heavy_element_without_workflow_remains_structure_first_without_workflow
 def test_spin_consideration_workflow_statuses_are_stage_local_and_non_mutating():
     no_workflow = consideration_by_id(
         structure_for_symbols(["Fe"]),
-        SPIN_COMPOSITION_CONSIDERATION_ID,
+        SPIN_ALWAYS_ON_CONSIDERATION_ID,
     )
     assert no_workflow.selection_state == WORKFLOW_NOT_PROVIDED
 
@@ -785,7 +821,7 @@ def test_spin_consideration_workflow_statuses_are_stage_local_and_non_mutating()
     before = workflow.to_dict()
     not_selected = consideration_by_id(
         structure_for_symbols(["Fe"]),
-        SPIN_COMPOSITION_CONSIDERATION_ID,
+        SPIN_ALWAYS_ON_CONSIDERATION_ID,
         workflow=workflow,
     )
     assert not_selected.selection_state == NOT_SELECTED
@@ -797,7 +833,7 @@ def test_spin_consideration_workflow_statuses_are_stage_local_and_non_mutating()
     spin_before = spin_workflow.to_dict()
     already_selected = consideration_by_id(
         structure_for_symbols(["Fe"]),
-        SPIN_COMPOSITION_CONSIDERATION_ID,
+        SPIN_ALWAYS_ON_CONSIDERATION_ID,
         workflow=spin_workflow,
     )
     assert already_selected.selection_state == ALREADY_SELECTED
@@ -809,7 +845,7 @@ def test_spin_consideration_workflow_statuses_are_stage_local_and_non_mutating()
     unsupported_before = unsupported.to_dict()
     unsupported_consideration = consideration_by_id(
         structure_for_symbols(["Fe"]),
-        SPIN_COMPOSITION_CONSIDERATION_ID,
+        SPIN_ALWAYS_ON_CONSIDERATION_ID,
         workflow=unsupported,
     )
     assert unsupported_consideration.selection_state in {

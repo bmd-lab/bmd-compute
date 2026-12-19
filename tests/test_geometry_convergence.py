@@ -200,14 +200,15 @@ def test_an_antiferromagnetic_sign_flip_is_a_magnetic_state_change():
 
 def test_the_spin_polarised_final_pass_and_its_adaptive_stages_write_site_moments():
     # LORBIT is output only: VASP then writes the OUTCAR "magnetization (x)"
-    # table pymatgen's Outcar.magnetization reads. Non-magnetic plans unchanged.
+    # table pymatgen's Outcar.magnetization reads. From method considerations
+    # policy v8 every Desired Output is spin-polarised, Si included.
     nio = _plan(NIO_POSCAR, desired_output="relaxed_energy")
     first, final, static = (preview["input_set"].incar for preview in _previews(nio))
     assert final["LORBIT"] == 11 and "LORBIT" not in first
     extra = gc.worst_case_stage_previews(_previews(nio))
     assert all(p["input_set"].incar["LORBIT"] == 11 for p in extra)
     si = _previews(_plan(desired_output="relaxed_structure"))
-    assert "LORBIT" not in si[1]["input_set"].incar
+    assert si[1]["input_set"].incar["LORBIT"] == 11 and "LORBIT" not in si[0]["input_set"].incar
 
 
 def test_tampered_or_misplaced_records_are_refused():
@@ -668,8 +669,8 @@ def test_a_plan_built_before_the_adaptive_controller_is_refused_as_stale(monkeyp
 
     built = resource_cases._build(workflow="relaxed_structure")
     token = built["selected_resources"]["planned_token"]
-    assert "walltime=03:00:00" in token
-    stale = token.replace("walltime=03:00:00", "walltime=01:30:00")
+    assert "walltime=04:45:00" in token  # spin-polarised from policy v8
+    stale = token.replace("walltime=04:45:00", "walltime=01:30:00")
     identity = built["submission_spec"]["submission"]
     monkeypatch.setattr(main, "prepare_remote_submission", lambda *a, **k: pytest.fail("prepared"))
     with warnings.catch_warnings():

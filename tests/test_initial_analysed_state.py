@@ -114,7 +114,7 @@ def test_successful_build_reveals_the_resolved_calculation():
 
     assert response.status_code == 200
     stages = response.context["selected_workflow"]["stages"]
-    assert stages[0]["modifiers"] == ["dispersion", "soc"]  # layered Bi2Se3: D3 and SOC
+    assert stages[0]["modifiers"] == ["dispersion", "soc", "spin_polarized"]  # layered Bi2Se3: D3, SOC, always-on spin
     assert 'class="applied-treatment-chip">Spin-Orbit Coupling (SOC)</span>' in page
     assert "<h3>Method Considerations</h3>" in page
     assert "Spin-orbit coupling (SOC) has been included automatically" in page
