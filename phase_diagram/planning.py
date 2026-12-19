@@ -179,7 +179,7 @@ def plan_member(structure, *, planner: Callable | None = None) -> tuple[MemberPl
         modifiers=sorted(modifier.value for modifier in stage.modifiers),
         dft_u=dict(stage.options.get("dft_u") or {}) or None,
         removed_dispersion_triggers=list((record.get("dispersion") or {}).get("removed_triggers") or []),
-        spin_also_triggered_by_screen=bool((record.get("spin") or {}).get("also_triggered_by_screen")),
+        spin_also_triggered_by_screen=bool((record.get("spin") or {}).get("also_triggered_by_spin_screen")),
     )
     return member, plan
 

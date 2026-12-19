@@ -25,7 +25,9 @@ from backend.calculations.registry import (
     _desired_output_options,
     desired_output_workflow_spec,
 )
+from backend.workflows import structure_triggers_spin_screen
 from compute_api.projection import plan_stage_previews
+from phase_diagram import planning
 
 RECIPE = phase_diagram_recipe.RECIPE
 ZERO_D = "dispersion.zero_dimensional_connectivity"
@@ -40,6 +42,16 @@ def _rocksalt():
     return Structure(
         Lattice.cubic(4.21),
         ["Mg"] * 4 + ["O"] * 4,
+        [[0, 0, 0], [0, .5, .5], [.5, 0, .5], [.5, .5, 0], [.5, .5, .5], [.5, 0, 0], [0, .5, 0], [0, 0, .5]],
+    )
+
+
+def _pbte():
+    """Rocksalt PbTe: heavy elements (SOC) and no element of the spin screen."""
+
+    return Structure(
+        Lattice.cubic(6.46),
+        ["Pb"] * 4 + ["Te"] * 4,
         [[0, 0, 0], [0, .5, .5], [.5, 0, .5], [.5, .5, 0], [.5, .5, .5], [.5, 0, 0], [0, .5, 0], [0, 0, .5]],
     )
 
@@ -111,7 +123,14 @@ def test_recipe_is_a_hidden_single_static_desired_output():
 
 @pytest.mark.parametrize(
     "name, structure",
-    [("Cu", _fcc("Cu", 3.61)), ("Au", _fcc("Au", 4.08)), ("MgO", _rocksalt()), ("O2 solid", _molecular_o2())],
+    [
+        ("Cu", _fcc("Cu", 3.61)),
+        ("Au", _fcc("Au", 4.08)),
+        ("PbTe", _pbte()),
+        ("Ir", _fcc("Ir", 3.84)),
+        ("MgO", _rocksalt()),
+        ("O2 solid", _molecular_o2()),
+    ],
 )
 def test_every_phase_diagram_static_is_spin_polarised(name, structure):
     plan = _plan(structure)
@@ -127,6 +146,28 @@ def test_every_phase_diagram_static_is_spin_polarised(name, structure):
     assert policy["spin"]["applied_by"] == "recipe"
     assert policy["policy_id"] == phase_diagram_recipe.POLICY_ID
     assert policy["policy_version"] == phase_diagram_recipe.POLICY_VERSION
+
+
+@pytest.mark.parametrize("name, structure", [("Au", _fcc("Au", 4.08)), ("PbTe", _pbte())])
+def test_soc_statics_outside_the_spin_screen_start_from_magnetic_moments(name, structure):
+    """Lee, 19 Dec 2026: pymatgen-initialised default moments everywhere, SOC included.
+
+    Outside the element spin screen the recipe still makes the SOC static Spin
+    Polarised, so it starts from the non-zero pymatgen/MP vector moments and
+    may relax to zero within VASP.
+    """
+
+    assert not structure_triggers_spin_screen(structure)
+    plan = _plan(structure)
+    stage = plan.workflow_spec.stages[-1]
+    assert {Modifier.SOC, Modifier.SPIN_POLARIZED} <= stage.modifiers
+    incar = _final_incar(plan)
+    assert incar.get("LNONCOLLINEAR") is True and "ISPIN" not in incar
+    assert any(abs(component) > 0 for moment in incar["MAGMOM"] for component in moment)
+    record = plan.submission_spec["flow_spec"]["automatic_treatments"]
+    spin_ids = [t["consideration_id"] for t in record["applied_treatments"] if t["modifier"] == Modifier.SPIN_POLARIZED.value]
+    assert spin_ids == [phase_diagram_recipe.ALWAYS_SPIN_CONSIDERATION_ID]
+    planning.check_plan(plan)
 
 
 def test_spin_is_applied_by_the_recipe_not_the_spin_screen():
