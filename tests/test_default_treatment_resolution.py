@@ -179,7 +179,7 @@ def build_route(
     )
 
 
-def test_si_desired_output_static_has_no_automatic_treatments_and_is_deterministic():
+def test_si_desired_output_static_has_only_always_on_spin_and_is_deterministic():
     structure = parse_structure(SI_POSCAR)
     base = desired_output_workflow_spec("energy_only")
     base_before = base.to_dict()
@@ -189,9 +189,12 @@ def test_si_desired_output_static_has_no_automatic_treatments_and_is_determinist
     second = resolve_default_treatments(structure, base, desired_output="energy_only")
 
     assert first == second
-    assert first.applied_treatments == ()
+    # Policy v8: spin polarisation is always on, so Si is spin-polarised too.
+    assert [treatment.consideration_id for treatment in first.applied_treatments] == [
+        SPIN_CONSIDERATION_ID
+    ]
     assert first.advisory_consideration_ids == ()
-    assert first.resolved_workflow.to_dict() == base_before
+    assert signature(first.resolved_workflow) == [("static", "pbe", ("spin_polarized",))]
     assert base.to_dict() == base_before
     assert structure.as_dict() == structure_before
 
@@ -200,8 +203,8 @@ def test_si_desired_output_static_has_no_automatic_treatments_and_is_determinist
         first.resolved_workflow,
         resources={"ntasks": 24},
     )
-    assert "ISPIN = 1" in preview["incar"]
-    assert "MAGMOM =" not in preview["incar"]
+    assert "ISPIN = 2" in preview["incar"]
+    assert "MAGMOM = 2*0.6" in preview["incar"]
     assert "IVDW" not in preview["incar"]
 
 
@@ -250,31 +253,31 @@ def test_spin_consideration_applies_to_current_desired_outputs(desired_output, e
     [
         (
             "energy_only",
-            [("static", "pbe", ("dispersion",))],
+            [("static", "pbe", ("dispersion", "spin_polarized"))],
         ),
         (
             "relaxed_structure",
             [
-                ("relax", "pbe", ("dispersion",)),
-                ("relax", "pbe", ("dispersion",)),
+                ("relax", "pbe", ("dispersion", "spin_polarized")),
+                ("relax", "pbe", ("dispersion", "spin_polarized")),
             ],
         ),
         (
             "electronic_dos",
             [
-                ("relax", "pbe", ("dispersion",)),
-                ("relax", "pbe", ("dispersion",)),
-                ("static", "hse06", ()),
-                ("dos", "hse06", ()),
+                ("relax", "pbe", ("dispersion", "spin_polarized")),
+                ("relax", "pbe", ("dispersion", "spin_polarized")),
+                ("static", "hse06", ("spin_polarized",)),
+                ("dos", "hse06", ("spin_polarized",)),
             ],
         ),
         (
             "electronic_band_structure",
             [
-                ("relax", "pbe", ("dispersion",)),
-                ("relax", "pbe", ("dispersion",)),
-                ("static", "hse06", ()),
-                ("band_structure", "hse06", ()),
+                ("relax", "pbe", ("dispersion", "spin_polarized")),
+                ("relax", "pbe", ("dispersion", "spin_polarized")),
+                ("static", "hse06", ("spin_polarized",)),
+                ("band_structure", "hse06", ("spin_polarized",)),
             ],
         ),
     ],
@@ -336,8 +339,8 @@ def test_automatic_resolution_changes_the_actual_generated_vasp_inputs():
         resources={"ntasks": 24},
     )
     assert "IVDW = 12" in sns2_preview["incar"]
-    assert "ISPIN = 1" in sns2_preview["incar"]
-    assert "MAGMOM =" not in sns2_preview["incar"]
+    assert "ISPIN = 2" in sns2_preview["incar"]
+    assert "MAGMOM = 3*0.6" in sns2_preview["incar"]
 
 
 def test_soc_is_applied_automatically_with_spin_for_desired_output():
@@ -382,10 +385,12 @@ def test_custom_workflow_is_not_automatically_mutated(poscar, consideration_id, 
         response.context["selected_workflow"],
         sort_keys=True,
     )
-    assert response.context["method_considerations"]["considerations"][0]["id"] == consideration_id
-    assert response.context["method_considerations"]["considerations"][0][
-        "automatic_application_state"
-    ] == AUTOMATIC_APPLICATION_ADVISORY
+    consideration = next(
+        item
+        for item in response.context["method_considerations"]["considerations"]
+        if item["id"] == consideration_id
+    )
+    assert consideration["automatic_application_state"] == AUTOMATIC_APPLICATION_ADVISORY
     assert "Suggested to activate" in response.template.render(response.context)
     assert workflow.to_dict() == before
 
@@ -410,9 +415,9 @@ def test_desired_output_ignores_stale_manual_modifier_json_for_current_structure
 
     assert response.status_code == 200
     assert response.context["selected_workflow"]["desired_output"] == "energy_only"
-    assert response.context["selected_workflow"]["stages"][0]["modifiers"] == []
-    assert "ISPIN = 1" in response.context["generated_inputs"]["incar"]
-    assert "MAGMOM =" not in response.context["generated_inputs"]["incar"]
+    # The stale JSON is ignored; the current policy (always-on spin) decides.
+    assert response.context["selected_workflow"]["stages"][0]["modifiers"] == ["spin_polarized"]
+    assert "ISPIN = 2" in response.context["generated_inputs"]["incar"]
 
 
 def test_changing_structure_recomputes_from_base_recipe_without_stale_modifiers():
@@ -423,8 +428,10 @@ def test_changing_structure_recomputes_from_base_recipe_without_stale_modifiers(
     sns2 = resolve_default_treatments(parse_structure(SNS2_POSCAR), base)
 
     assert signature(fe.resolved_workflow) == [("static", "pbe", ("spin_polarized",))]
-    assert signature(sns2.resolved_workflow) == [("static", "pbe", ("dispersion",))]
-    assert signature(si.resolved_workflow) == [("static", "pbe", ())]
+    assert signature(sns2.resolved_workflow) == [
+        ("static", "pbe", ("dispersion", "spin_polarized"))
+    ]
+    assert signature(si.resolved_workflow) == [("static", "pbe", ("spin_polarized",))]
 
 
 def test_changing_desired_output_recomputes_stage_applicability_from_base_recipe():
@@ -441,7 +448,12 @@ def test_changing_desired_output_recomputes_stage_applicability_from_base_recipe
         desired_output="electronic_band_structure",
     )
 
-    assert [treatment.to_dict() for treatment in dos.applied_treatments] == [
+    assert [treatment.consideration_id for treatment in dos.applied_treatments] == [
+        SPIN_CONSIDERATION_ID,
+        DISPERSION_CONSIDERATION_ID,
+    ]
+    assert dos.applied_treatments[0].stage_indices == (1, 2, 3, 4)
+    assert [treatment.to_dict() for treatment in dos.applied_treatments[1:]] == [
         {
             "consideration_id": DISPERSION_CONSIDERATION_ID,
             "modifier": "dispersion",
@@ -467,7 +479,10 @@ def test_changing_desired_output_recomputes_stage_applicability_from_base_recipe
             "source": "backend.calculations.default_treatments",
         }
     ]
-    assert [treatment.stage_indices for treatment in band.applied_treatments] == [(1, 2)]
+    assert [treatment.stage_indices for treatment in band.applied_treatments] == [
+        (1, 2, 3, 4),
+        (1, 2),
+    ]
 
 
 def dimensionality_failure(_structure):
@@ -528,7 +543,14 @@ def test_custom_workflow_remains_advisory_when_dimensionality_analysis_fails(mon
 
     assert response.status_code == 200
     assert response.context["selected_workflow"]["stages"][0]["modifiers"] == []
-    assert response.context["method_considerations"] is None
+    # Only the always-on spin consideration remains, as advice for Custom.
+    assert [
+        item["id"] for item in response.context["method_considerations"]["considerations"]
+    ] == [SPIN_CONSIDERATION_ID]
+    assert response.context["method_considerations"]["considerations"][0][
+        "automatic_application_state"
+    ] == AUTOMATIC_APPLICATION_ADVISORY
+    assert "ISPIN = 1" in response.context["generated_inputs"]["incar"]
     assert not response.context.get("calculation_error")
     assert "IVDW" not in response.context["generated_inputs"]["incar"]
 

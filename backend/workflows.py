@@ -729,11 +729,12 @@ def soc_initial_moments_are_magnetic(modifiers, *, structure=None) -> bool:
     """Return whether an SOC stage starts from non-zero magnetic moments.
 
     BMD policy: a non-collinear stage keeps the pymatgen/Materials Project
-    magnetic starting moments when the structure contains an element in the
-    existing spin method-consideration screen, or when the stage is explicitly
-    Spin Polarised (a student's choice in a Custom workflow). Every other SOC
-    stage starts from zero vector moments, so non-magnetic calculations keep
-    time-reversal symmetry from the first SCF step.
+    magnetic starting moments when the stage is Spin Polarised or the
+    structure contains an element in the spin method-consideration screen.
+    Every automatic SOC stage of a Desired Output is Spin Polarised (method
+    considerations policy v8), so it always starts from those moments; a
+    Custom SOC stage that is not Spin Polarised and has no screen element
+    starts from zero vector moments.
     """
 
     if Modifier.SPIN_POLARIZED in calculation_modifiers_from_options(modifiers=modifiers):

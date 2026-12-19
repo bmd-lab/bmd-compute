@@ -43,7 +43,15 @@ user-managed and should not be passed through this resolver.
 """
 
 
-SPIN_CONSIDERATION_ID = "spin.composition_screen"
+SPIN_CONSIDERATION_ID = "spin.always_on"
+# The policy v1-v7 element-screen spin consideration; kept for earlier records.
+SPIN_COMPOSITION_SCREEN_CONSIDERATION_ID = "spin.composition_screen"
+SPIN_PHONONS_NOT_APPLIED_CODE = "spin_not_applied_phonons_non_magnetic"
+SPIN_PHONONS_NOT_APPLIED_REASON = (
+    "Not applied: phonons are non-magnetic. BMD Compute runs phonon workflows "
+    "(the relaxation and the force calculations) without spin polarisation, "
+    "and refuses structures that contain an element of the spin screen."
+)
 DISPERSION_CONSIDERATION_ID = "dispersion.two_dimensional_connectivity"
 DISPERSION_ZERO_DIMENSIONAL_CONSIDERATION_ID = "dispersion.zero_dimensional_connectivity"
 # Either connectivity trigger (2D layered, 0D molecular) applies the same D3.
@@ -190,6 +198,45 @@ def resolve_default_treatments(
 
     normalized_base = validate_workflow_spec(base_workflow)
     payload = _method_consideration_payload(structure, workflow=normalized_base)
+    return _resolve_from_payload(normalized_base, payload, desired_output=desired_output)
+
+
+def resolve_composition_treatments(
+    structure,
+    base_workflow: WorkflowSpec,
+    *,
+    desired_output: str | None = None,
+) -> ResolvedDefaultWorkflow:
+    """
+    Resolve only the composition-level automatic treatments (structure search).
+
+    A structure search shares one INCAR set across every candidate, so it may
+    carry only what depends on the composition alone: spin polarisation from
+    the element screen (``spin.composition_screen``, applied to every stage
+    when the composition contains a screen element), DFT+U and SOC, by the
+    same rules and generators as :func:`resolve_default_treatments`. No
+    structure-dependent rule is evaluated: no bonded-connectivity DFT-D3 (so
+    the cell passed in, for example a placeholder of the formula unit, cannot
+    trigger it) and no always-on spin, which a finalist receives from the
+    ordinary calculation of its structure. Lab decision (Lee Burton, Dec 2026):
+    searches keep the element-screen spin; finalists are always spin-polarised.
+    """
+
+    from backend.calculations.method_considerations import (
+        composition_method_consideration_payload,
+    )
+
+    normalized_base = validate_workflow_spec(base_workflow)
+    payload = composition_method_consideration_payload(structure, workflow=normalized_base)
+    return _resolve_from_payload(normalized_base, payload, desired_output=desired_output)
+
+
+def _resolve_from_payload(
+    normalized_base: WorkflowSpec,
+    payload: Mapping[str, Any],
+    *,
+    desired_output: str | None,
+) -> ResolvedDefaultWorkflow:
     dimensionality = dict(
         ((payload.get("structure_observations") or {}).get("dimensionality") or {})
     )
@@ -214,19 +261,48 @@ def resolve_default_treatments(
         str(consideration.get("id"))
         for consideration in payload.get("considerations", ())
     )
+    spin_screen_elements = _spin_screen_elements(payload)
     _reject_phonons_requiring_excluded_treatments(
         normalized_base,
         consideration_ids,
         _dft_u_evaluation(payload),
+        spin_screen_elements=spin_screen_elements,
         desired_output=desired_output,
     )
 
     stages = tuple(normalized_base.stages)
     applied: list[AppliedDefaultTreatment] = []
+    not_applicable: list[dict[str, Any]] = []
+    omitted: list[dict[str, Any]] = []
 
     if SPIN_CONSIDERATION_ID in consideration_ids:
-        stages, treatment = _apply_spin_polarisation(stages)
-        applied.append(treatment)
+        if _is_phonon_workflow(normalized_base):
+            not_applicable.append(
+                {
+                    "consideration_id": SPIN_CONSIDERATION_ID,
+                    "modifier": Modifier.SPIN_POLARIZED.value,
+                    "code": SPIN_PHONONS_NOT_APPLIED_CODE,
+                    "reason": SPIN_PHONONS_NOT_APPLIED_REASON,
+                }
+            )
+        else:
+            # Every stage, SOC stages included: an automatic SOC stage is then
+            # Spin Polarised and starts from the pymatgen/Materials Project
+            # moments as vector MAGMOM along SAXIS, whatever the element
+            # screen says (lab decision, Dec 2026; docs/methodology.md
+            # section 6). VASP lets the moments evolve from there.
+            stages, treatment = _apply_spin_polarisation(stages)
+            if treatment is not None:
+                applied.append(treatment)
+    elif SPIN_COMPOSITION_SCREEN_CONSIDERATION_ID in consideration_ids:
+        # Composition-level resolution (structure search): the element screen
+        # applies spin to every stage, as policy v1-v7 did.
+        stages, treatment = _apply_spin_polarisation(
+            stages,
+            consideration_id=SPIN_COMPOSITION_SCREEN_CONSIDERATION_ID,
+        )
+        if treatment is not None:
+            applied.append(treatment)
 
     dispersion_consideration_id = next(
         (
@@ -244,8 +320,6 @@ def resolve_default_treatments(
         if treatment is not None:
             applied.append(treatment)
 
-    not_applicable: list[dict[str, Any]] = []
-    omitted: list[dict[str, Any]] = []
     if SOC_CONSIDERATION_ID in consideration_ids:
         stages, treatment, omission = _apply_soc(stages)
         if treatment is not None:
@@ -338,7 +412,21 @@ def automatic_default_treatment_policy() -> dict[str, Any]:
                 "modifier": Modifier.SPIN_POLARIZED.value,
                 "display_name": modifier_display_name(Modifier.SPIN_POLARIZED),
                 "trigger_source": "backend.calculations.method_considerations",
+                "trigger": "always (every structure), as in the Materials Project",
                 "application": "all stages in the selected BMD-managed Desired Output workflow",
+                "incar_effect": {"ISPIN": 2},
+                "initial_magnetic_moments": (
+                    "pymatgen/Materials Project MPRelaxSet moments, ferromagnetic "
+                    "start, 0.6 uB for elements without a listed value"
+                ),
+                "soc_stages": (
+                    "automatic SOC stages are Spin Polarised too, so they start from "
+                    "the pymatgen/Materials Project moments as vector MAGMOM along "
+                    "SAXIS for every structure; non-magnetic heavy-element compounds "
+                    "may keep small spurious moments and need extra SCF steps"
+                ),
+                "phonon_workflows": SPIN_PHONONS_NOT_APPLIED_REASON,
+                "replaces": SPIN_COMPOSITION_SCREEN_CONSIDERATION_ID,
                 "support_guard": "backend.calculations.registry.validate_stage_spec",
             },
             {
@@ -394,8 +482,11 @@ def automatic_default_treatment_policy() -> dict[str, Any]:
                 },
                 "executable": "vasp_ncl",
                 "initial_magnetic_moments": (
-                    "zero vector MAGMOM unless the structure contains an element in "
-                    "the spin method-consideration screen or the stage is Spin Polarised"
+                    "pymatgen/Materials Project moments as vector MAGMOM along SAXIS: "
+                    "automatic SOC stages are always Spin Polarised (method "
+                    "considerations policy v8); a Custom SOC stage starts from zero "
+                    "unless it is Spin Polarised or the structure contains an element "
+                    "of the spin screen"
                 ),
                 "support_guard": "backend.calculations.registry.validate_stage_spec",
             },
@@ -436,13 +527,19 @@ def automatic_default_treatment_policy() -> dict[str, Any]:
             "action": "reject_before_preview_preparation_or_submission",
             "diagnostic_code": PHONONS_EXCLUDED_TREATMENT_CODE,
             "dispersion": "applied to the relax and the phonon force stage alike",
+            "spin": (
+                "never applied (phonons are non-magnetic, ISPIN = 1); refused only "
+                "when the structure contains an element of the spin screen"
+            ),
         },
     }
 
 
 def _apply_spin_polarisation(
     stages: Iterable[StageSpec],
-) -> tuple[tuple[StageSpec, ...], AppliedDefaultTreatment]:
+    *,
+    consideration_id: str = SPIN_CONSIDERATION_ID,
+) -> tuple[tuple[StageSpec, ...], AppliedDefaultTreatment | None]:
     resolved_stages: list[StageSpec] = []
     stage_applications: list[dict[str, Any]] = []
     for index, stage in enumerate(stages, start=1):
@@ -450,13 +547,15 @@ def _apply_spin_polarisation(
         _validate_automatic_stage(
             resolved,
             modifier=Modifier.SPIN_POLARIZED,
-            consideration_id=SPIN_CONSIDERATION_ID,
+            consideration_id=consideration_id,
         )
         resolved_stages.append(resolved)
         stage_applications.append(_stage_application(index, resolved))
 
+    if not stage_applications:
+        return tuple(resolved_stages), None
     return tuple(resolved_stages), AppliedDefaultTreatment(
-        consideration_id=SPIN_CONSIDERATION_ID,
+        consideration_id=consideration_id,
         modifier=Modifier.SPIN_POLARIZED,
         display_name=modifier_display_name(Modifier.SPIN_POLARIZED),
         stage_indices=tuple(application["stage_index"] for application in stage_applications),
@@ -521,7 +620,7 @@ def _apply_soc(
         if stage.stage_type in SOC_EXCLUDED_STAGE_TYPES:
             resolved_stages.append(stage)
             continue
-        if not modifier_is_admissible_for_new_theory(stage.theory, Modifier.SOC):
+        if not _stage_receives_soc(stage):
             resolved_stages.append(stage)
             omitted_stages.append(_stage_application(index, stage))
             continue
@@ -564,6 +663,31 @@ def _apply_soc(
             "source": IMPLEMENTATION_SOURCE,
         }
     return tuple(resolved_stages), treatment, omission
+
+
+def _stage_receives_soc(stage: StageSpec) -> bool:
+    """Whether automatic SOC reaches this stage (when SOC is triggered)."""
+
+    return (
+        stage.stage_type not in SOC_EXCLUDED_STAGE_TYPES
+        and modifier_is_admissible_for_new_theory(stage.theory, Modifier.SOC)
+    )
+
+
+def _is_phonon_workflow(workflow: WorkflowSpec) -> bool:
+    return any(stage.stage_type is StageType.PHONON_FORCES for stage in workflow.stages)
+
+
+def _spin_screen_elements(payload: Mapping[str, Any]) -> tuple[str, ...]:
+    """Elements of the spin screen (SPIN_TRIGGER_CLASSES) in the structure."""
+
+    for consideration in payload.get("considerations", ()):
+        if consideration.get("id") == SPIN_CONSIDERATION_ID:
+            evidence = consideration.get("observed_evidence") or {}
+            return tuple(str(element) for element in evidence.get("spin_screen_elements") or ())
+        if consideration.get("id") == SPIN_COMPOSITION_SCREEN_CONSIDERATION_ID:
+            return tuple(str(element) for element in consideration.get("trigger_elements") or ())
+    return ()
 
 
 def _dft_u_evaluation(payload: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -638,6 +762,7 @@ def _reject_phonons_requiring_excluded_treatments(
     consideration_ids: tuple[str, ...],
     dft_u_evaluation: Mapping[str, Any] | None,
     *,
+    spin_screen_elements: tuple[str, ...] = (),
     desired_output: str | None,
 ) -> None:
     """Fail closed when BMD would add a treatment phonons do not support.
@@ -646,12 +771,15 @@ def _reject_phonons_requiring_excluded_treatments(
     them to a phonon workflow is not supported (Milestone A), and silently
     leaving them out would run a materially different Hamiltonian from the
     one BMD Compute chooses for the same structure in every other workflow.
+    Spin is always on from policy v8, but phonons stay non-magnetic: a
+    structure is refused only when it contains an element of the spin screen,
+    where the magnetic and non-magnetic results may differ materially.
     """
 
-    if not any(stage.stage_type is StageType.PHONON_FORCES for stage in workflow.stages):
+    if not _is_phonon_workflow(workflow):
         return
     triggered: list[str] = []
-    if SPIN_CONSIDERATION_ID in consideration_ids:
+    if spin_screen_elements:
         triggered.append(modifier_display_name(Modifier.SPIN_POLARIZED))
     if SOC_CONSIDERATION_ID in consideration_ids:
         triggered.append(modifier_display_name(Modifier.SOC))
@@ -772,7 +900,11 @@ __all__ = [
     "SOC_CONSIDERATION_ID",
     "SOC_EXCLUDED_STAGE_TYPES",
     "SOC_NOT_APPLICABLE_REASON",
+    "SPIN_COMPOSITION_SCREEN_CONSIDERATION_ID",
     "SPIN_CONSIDERATION_ID",
+    "SPIN_PHONONS_NOT_APPLIED_CODE",
+    "SPIN_PHONONS_NOT_APPLIED_REASON",
     "automatic_default_treatment_policy",
+    "resolve_composition_treatments",
     "resolve_default_treatments",
 ]

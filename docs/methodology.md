@@ -103,14 +103,57 @@ is parsed, so it is accepted as an ordinary structure.
 
 | Treatment | Trigger | Stages that receive it | Settings |
 | --- | --- | --- | --- |
-| Spin polarisation | the structure contains Ti, V, Cr, Mn, Fe, Co, Ni, Mo, Tc, Ru, Rh, Re, Os, Ir, a lanthanide Ce-Yb, or U, Np, Pu, Am, Cm, Bk, Cf | every stage | `ISPIN = 2` with the starting moments of section 6 |
+| Spin polarisation | always (every structure; method considerations policy v8) | every stage, HSE06 and SOC stages included; not phonon workflows (see below) | `ISPIN = 2` with the starting moments of section 6 |
 | van der Waals correction | pymatgen CrystalNN bonding plus Larsen dimensionality finds zero-dimensional (molecular solid) or two-dimensional (layered) bonded connectivity; one-dimensional (chain) and three-dimensional connectivity do not trigger it | PBE Geometry Optimisation and PBE Static Energy | DFT-D3(BJ), `IVDW = 12` |
 | Spin-orbit coupling | the structure contains a 4d (Y-Cd) or 5d (Hf-Hg) transition metal, a lanthanide (La-Lu), an actinide (Ac-Lr), or Tl, Pb, Bi, Po | every PBE stage except Geometry Optimisation; never HSE06 (omitted with a red warning, see below) | non-collinear, see below |
 | DFT+U | policy `bmd_compute.dft_u` v1: O or F is the most electronegative element and Co, Cr, Fe, Mn, Mo, Ni, V or W is present, unless every charge-balanced pymatgen oxidation-state guess puts every such element at d0 | PBE Geometry Optimisation and PBE Static Energy; never HSE06 | pinned Materials Project/pymatgen GGA+U values unchanged (Dudarev, `LDAUTYPE = 2`, U on d states, J = 0), frozen at preparation and verified at run time |
 
-Treatments are decided independently: +U never switches on spin, and SOC, D3
-and +U may share a PBE stage. The triggers are composition or connectivity
-screens, not proof that a treatment is required.
+Treatments are decided independently, and SOC, D3 and +U may share a PBE
+stage. The triggers are composition or connectivity screens, not proof that a
+treatment is required.
+
+**Spin rule (method considerations policy v8).** Every structure runs
+spin-polarised, as in the Materials Project, whose calculations are all
+performed "with spin polarization on and with magnetic ions in a high-spin
+ferromagnetic initialization" (Materials Project documentation, Methodology:
+Calculation details,
+https://docs.materialsproject.org/methodology/materials-methodology/calculation-details).
+The starting moments are those of pymatgen's `MPRelaxSet` (section 6). Spin
+polarisation can only lower or keep the energy: a non-magnetic material
+converges to the same result as without it. The consideration is
+`spin.always_on`; policy v1-v7 raised `spin.composition_screen` only for the
+elements below, which records of that period keep.
+
+The **spin screen** (Ti, V, Cr, Mn, Fe, Co, Ni, Mo, Tc, Ru, Rh, Re, Os, Ir, a
+lanthanide Ce-Yb, or U, Np, Pu, Am, Cm, Bk, Cf) no longer decides whether spin
+is on. It still decides two things:
+
+- phonon workflows are non-magnetic (`ISPIN = 1` on the relaxation and the
+  forces). Spin is recorded as not applied ("phonons are non-magnetic", code
+  `spin_not_applied_phonons_non_magnetic`), and a structure with a screen
+  element is refused (`phonons_structure_requires_unsupported_treatment`);
+- structure searches stay non-magnetic and refuse screen elements (section 10).
+
+Known limitations of the spin rule:
+
+- calculations start ferromagnetic and are not searched over other magnetic
+  orderings, so they can converge to a ferromagnetic or metastable state
+  rather than an antiferromagnetic or ferrimagnetic ground state (Horton,
+  Montoya, Liu and Persson, npj Comput. Mater. 5 (2019),
+  doi:10.1038/s41524-019-0199-7), for example in alpha-O2;
+- a non-magnetic material can keep a small spurious moment if the
+  self-consistent cycle does not relax it to zero. This includes automatic
+  SOC stages of non-magnetic heavy-element compounds (for example PbTe or
+  Bi2Se3), which now start from the default moments rather than zero, break
+  time-reversal symmetry from the first step and may need extra SCF steps;
+- comparability: records made under policy v1-v7 ran with `ISPIN = 1` unless
+  the structure contained a screen element. Every record keeps its policy
+  version and its stages' spin state; energies are compared only between
+  records with the same spin state, and earlier records are not re-run.
+
+Spin-polarised stages cost more: the automatic walltime descriptor doubles
+for `ISPIN = 2` (`backend/calculations/automatic_resources.py`), about 1.7 times the
+estimated time per SCF step; the memory brackets do not depend on spin.
 
 **van der Waals rule (method considerations policy v7).** Bonds are assigned
 by pymatgen's CrystalNN (Pan et al., Inorg. Chem. 60, 1590 (2021),
@@ -367,10 +410,15 @@ in `submission.json`), so the table itself is not reproduced here.
 ## 6. Starting magnetic moments
 
 Spin-polarised stages start from the pymatgen/Materials Project default moments
-of the pinned input set (for example 5 uB on Fe, Mn and Ni, 0.6 uB for
-elements without a listed value). SOC stages use vector moments along `SAXIS`:
-those same moments when the structure contains an element in the spin screen
-of section 2 or the stage is Spin Polarised, otherwise zero.
+of the pinned input set (`MPRelaxSet`: ferromagnetic, for example 5 uB on Fe,
+Mn and Ni, 0.6 uB for elements without a listed value, so 0.6 uB on Si or O).
+SOC stages use vector moments along `SAXIS`. Every automatic SOC stage of a
+Desired Output is Spin Polarised (policy v8), so it starts from those same
+moments whatever the spin screen says, PbTe and Bi2Se3 included, and VASP
+lets them evolve under the self-consistent field (lab decision, December
+2026: pymatgen defaults everywhere). A Custom SOC stage keeps the earlier
+rule: those moments when the stage is Spin Polarised or the structure
+contains an element of the spin screen of section 2, otherwise zero.
 
 ## 7. Stage chaining
 
@@ -476,6 +524,15 @@ Scope (`backend/structure_search/admission.py`, policy
 ambient-pressure (`ExternalPressure = 0`), non-magnetic, plain-PBE searches.
 Compositions are refused by BMD's own composition screens of section 2: the
 spin-polarisation screen, the DFT+U rule and the heavy-element SOC screen.
+From method considerations policy v8 a structure's own BMD calculation is
+always spin-polarised, but searches keep the element screen for spin (lab
+decision, December 2026): a search's shared INCARs may carry only
+composition-level treatments, taken from
+`default_treatments.resolve_composition_treatments` (element-screen spin,
+DFT+U, SOC; never the connectivity DFT-D3 or always-on spin). Searches of
+compositions outside the screen run `ISPIN = 1`; for them the spin-polarised
+result is expected to equal the non-magnetic one, and finalists are
+spin-polarised through their ordinary BMD calculation.
 DFT-D3 depends on bonded connectivity and cannot be screened before a search.
 
 Role of the ladder: **search-grade screening and ranking only.** It is not
