@@ -104,13 +104,42 @@ is parsed, so it is accepted as an ordinary structure.
 | Treatment | Trigger | Stages that receive it | Settings |
 | --- | --- | --- | --- |
 | Spin polarisation | the structure contains Ti, V, Cr, Mn, Fe, Co, Ni, Mo, Tc, Ru, Rh, Re, Os, Ir, a lanthanide Ce-Yb, or U, Np, Pu, Am, Cm, Bk, Cf | every stage | `ISPIN = 2` with the starting moments of section 6 |
-| van der Waals correction | pymatgen CrystalNN bonding plus Larsen dimensionality finds two-dimensional bonded connectivity | PBE Geometry Optimisation and PBE Static Energy | DFT-D3(BJ), `IVDW = 12` |
+| van der Waals correction | pymatgen CrystalNN bonding plus Larsen dimensionality finds zero-dimensional (molecular solid) or two-dimensional (layered) bonded connectivity; one-dimensional (chain) and three-dimensional connectivity do not trigger it | PBE Geometry Optimisation and PBE Static Energy | DFT-D3(BJ), `IVDW = 12` |
 | Spin-orbit coupling | the structure contains a 4d (Y-Cd) or 5d (Hf-Hg) transition metal, a lanthanide (La-Lu), an actinide (Ac-Lr), or Tl, Pb, Bi, Po | every PBE stage except Geometry Optimisation; never HSE06 (omitted with a red warning, see below) | non-collinear, see below |
 | DFT+U | policy `bmd_compute.dft_u` v1: O or F is the most electronegative element and Co, Cr, Fe, Mn, Mo, Ni, V or W is present, unless every charge-balanced pymatgen oxidation-state guess puts every such element at d0 | PBE Geometry Optimisation and PBE Static Energy; never HSE06 | pinned Materials Project/pymatgen GGA+U values unchanged (Dudarev, `LDAUTYPE = 2`, U on d states, J = 0), frozen at preparation and verified at run time |
 
 Treatments are decided independently: +U never switches on spin, and SOC, D3
 and +U may share a PBE stage. The triggers are composition or connectivity
 screens, not proof that a treatment is required.
+
+**van der Waals rule (method considerations policy v7).** Bonds are assigned
+by pymatgen's CrystalNN (Pan et al., Inorg. Chem. 60, 1590 (2021),
+doi:10.1021/acs.inorgchem.0c02996), and the dimensionality of the bonded
+network is Larsen's (Larsen, Pandey, Strange and Jacobsen, Phys. Rev.
+Materials 3, 034003 (2019), doi:10.1103/PhysRevMaterials.3.034003), as
+implemented in `pymatgen.analysis.dimensionality.get_dimensionality_larsen`.
+Dimensionality 2 (layers) raises `dispersion.two_dimensional_connectivity`,
+as before. Dimensionality 0 (discrete molecules or atoms: a molecular solid)
+raises `dispersion.zero_dimensional_connectivity`, added in policy v7. Both
+apply the same correction, DFT-D3 (Grimme, Antony, Ehrlich and Krieg,
+J. Chem. Phys. 132, 154104 (2010)) with Becke-Johnson damping (Grimme,
+Ehrlich and Goerigk, J. Comput. Chem. 32, 1456 (2011)), `IVDW = 12`, to the
+same stages. Dense metals, ionic solids and covalent frameworks are
+three-dimensional and do not receive D3, which tends to overbind them.
+
+Known limitations of the published bonding method, accepted as they are
+(BMD adds no exclusion rules of its own):
+
+- CrystalNN does not bond a molecular ion to its counter-ion through
+  hydrogen contacts, so ammonium salts such as NH4Cl are zero-dimensional
+  and receive D3 although they are ionic solids;
+- hydrogen bonds are not bonds here, so ice is zero-dimensional and
+  receives D3;
+- solid noble gases (Ar, Xe) are zero-dimensional and receive D3, as
+  intended for van der Waals solids;
+- a single molecule in a vacuum box is zero-dimensional and receives D3;
+- a molecular crystal under compression can read as two-dimensional (a model of
+  solid I2 does at 5 % isotropic compression); it still receives D3.
 
 If the dimensionality observation returns `analysis_failed`, a managed Desired
 Output fails closed before generated-input preview, preparation or submission.

@@ -16,6 +16,7 @@ from backend.calculations.default_treatments import (
     AUTOMATIC_APPLICATION_APPLIED,
     DIMENSIONALITY_FAILURE_DIAGNOSTIC_CODE,
     DISPERSION_CONSIDERATION_ID,
+    DISPERSION_ZERO_DIMENSIONAL_CONSIDERATION_ID,
     SOC_CONSIDERATION_ID,
     SPIN_CONSIDERATION_ID,
     automatic_default_treatment_policy,
@@ -623,12 +624,14 @@ def test_automatic_default_treatment_policy_is_json_safe_and_contract_focused():
     assert [treatment["consideration_id"] for treatment in policy["treatments"]] == [
         SPIN_CONSIDERATION_ID,
         DISPERSION_CONSIDERATION_ID,
+        DISPERSION_ZERO_DIMENSIONAL_CONSIDERATION_ID,
         SOC_CONSIDERATION_ID,
         "dftu.mp_oxide_fluoride",
     ]
-    assert policy["treatments"][1]["method"] == "dftd3-bj"
-    assert policy["treatments"][1]["incar_effect"] == {"IVDW": 12}
-    assert policy["treatments"][2]["excluded_stage_types"] == ["relax"]
-    assert policy["treatments"][2]["executable"] == "vasp_ncl"
-    assert policy["treatments"][3]["excluded_theories"] == ["hse06"]
+    for dispersion in policy["treatments"][1:3]:
+        assert dispersion["method"] == "dftd3-bj"
+        assert dispersion["incar_effect"] == {"IVDW": 12}
+    assert policy["treatments"][3]["excluded_stage_types"] == ["relax"]
+    assert policy["treatments"][3]["executable"] == "vasp_ncl"
+    assert policy["treatments"][4]["excluded_theories"] == ["hse06"]
     assert policy["advisory_only"] == []

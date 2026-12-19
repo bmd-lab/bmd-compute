@@ -235,15 +235,18 @@ def test_automatic_default_treatment_policy_survives_contract():
     ] == [
         "spin.composition_screen",
         "dispersion.two_dimensional_connectivity",
+        "dispersion.zero_dimensional_connectivity",
         "soc.heavy_elements",
         "dftu.mp_oxide_fluoride",
     ]
-    assert policy["treatments"][1]["method"] == "dftd3-bj"
-    assert policy["treatments"][1]["incar_effect"] == {"IVDW": 12}
-    assert policy["treatments"][2]["modifier"] == "soc"
-    assert policy["treatments"][2]["excluded_stage_types"] == ["relax"]
-    assert policy["treatments"][2]["executable"] == "vasp_ncl"
-    dft_u = policy["treatments"][3]
+    for dispersion in policy["treatments"][1:3]:
+        assert dispersion["method"] == "dftd3-bj"
+        assert dispersion["incar_effect"] == {"IVDW": 12}
+    assert policy["treatments"][1]["application"] == policy["treatments"][2]["application"]
+    assert policy["treatments"][3]["modifier"] == "soc"
+    assert policy["treatments"][3]["excluded_stage_types"] == ["relax"]
+    assert policy["treatments"][3]["executable"] == "vasp_ncl"
+    dft_u = policy["treatments"][4]
     assert dft_u["modifier"] == "dft_u"
     assert dft_u["policy_id"] == "bmd_compute.dft_u"
     assert dft_u["policy_version"] == 1

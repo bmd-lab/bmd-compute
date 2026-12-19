@@ -45,6 +45,12 @@ user-managed and should not be passed through this resolver.
 
 SPIN_CONSIDERATION_ID = "spin.composition_screen"
 DISPERSION_CONSIDERATION_ID = "dispersion.two_dimensional_connectivity"
+DISPERSION_ZERO_DIMENSIONAL_CONSIDERATION_ID = "dispersion.zero_dimensional_connectivity"
+# Either connectivity trigger (2D layered, 0D molecular) applies the same D3.
+DISPERSION_CONSIDERATION_IDS = (
+    DISPERSION_CONSIDERATION_ID,
+    DISPERSION_ZERO_DIMENSIONAL_CONSIDERATION_ID,
+)
 SOC_CONSIDERATION_ID = "soc.heavy_elements"
 AUTOMATIC_APPLICATION_APPLIED = "applied"
 AUTOMATIC_APPLICATION_ADVISORY = "advisory"
@@ -222,8 +228,19 @@ def resolve_default_treatments(
         stages, treatment = _apply_spin_polarisation(stages)
         applied.append(treatment)
 
-    if DISPERSION_CONSIDERATION_ID in consideration_ids:
-        stages, treatment = _apply_dispersion(stages)
+    dispersion_consideration_id = next(
+        (
+            consideration_id
+            for consideration_id in DISPERSION_CONSIDERATION_IDS
+            if consideration_id in consideration_ids
+        ),
+        None,
+    )
+    if dispersion_consideration_id is not None:
+        stages, treatment = _apply_dispersion(
+            stages,
+            consideration_id=dispersion_consideration_id,
+        )
         if treatment is not None:
             applied.append(treatment)
 
@@ -339,6 +356,20 @@ def automatic_default_treatment_policy() -> dict[str, Any]:
                 "support_guard": "backend.calculations.registry.validate_stage_spec",
             },
             {
+                "consideration_id": DISPERSION_ZERO_DIMENSIONAL_CONSIDERATION_ID,
+                "modifier": Modifier.DISPERSION.value,
+                "display_name": modifier_display_name(Modifier.DISPERSION),
+                "trigger_source": "backend.calculations.method_considerations",
+                "method": DEFAULT_DISPERSION_METHOD,
+                "incar_effect": {"IVDW": 12},
+                "application": [
+                    {"stage_type": StageType.RELAX.value, "theory": Theory.PBE.value},
+                    {"stage_type": StageType.STATIC.value, "theory": Theory.PBE.value},
+                    {"stage_type": StageType.PHONON_FORCES.value, "theory": Theory.PBE.value},
+                ],
+                "support_guard": "backend.calculations.registry.validate_stage_spec",
+            },
+            {
                 "consideration_id": SOC_CONSIDERATION_ID,
                 "modifier": Modifier.SOC.value,
                 "display_name": modifier_display_name(Modifier.SOC),
@@ -435,6 +466,8 @@ def _apply_spin_polarisation(
 
 def _apply_dispersion(
     stages: Iterable[StageSpec],
+    *,
+    consideration_id: str = DISPERSION_CONSIDERATION_ID,
 ) -> tuple[tuple[StageSpec, ...], AppliedDefaultTreatment | None]:
     resolved_stages: list[StageSpec] = []
     stage_applications: list[dict[str, Any]] = []
@@ -444,7 +477,7 @@ def _apply_dispersion(
             _validate_automatic_stage(
                 resolved,
                 modifier=Modifier.DISPERSION,
-                consideration_id=DISPERSION_CONSIDERATION_ID,
+                consideration_id=consideration_id,
             )
             stage_applications.append(_stage_application(index, resolved))
         else:
@@ -454,7 +487,7 @@ def _apply_dispersion(
     treatment = None
     if stage_applications:
         treatment = AppliedDefaultTreatment(
-            consideration_id=DISPERSION_CONSIDERATION_ID,
+            consideration_id=consideration_id,
             modifier=Modifier.DISPERSION,
             display_name=modifier_display_name(Modifier.DISPERSION),
             stage_indices=tuple(
@@ -733,6 +766,8 @@ __all__ = [
     "DFT_U_STAGE_TYPES",
     "DIMENSIONALITY_FAILURE_DIAGNOSTIC_CODE",
     "DISPERSION_CONSIDERATION_ID",
+    "DISPERSION_CONSIDERATION_IDS",
+    "DISPERSION_ZERO_DIMENSIONAL_CONSIDERATION_ID",
     "ResolvedDefaultWorkflow",
     "SOC_CONSIDERATION_ID",
     "SOC_EXCLUDED_STAGE_TYPES",
