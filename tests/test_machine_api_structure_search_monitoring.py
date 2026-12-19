@@ -1033,7 +1033,9 @@ def test_the_runtime_package_is_the_reviewed_one():
     policy v7; ``backend/calculations/method_considerations.py`` and ``default_treatments.py``):
     still 80 files, ``ec672b56…``. Then spin polarisation always on (method considerations policy v8;
     ``backend/calculations/method_considerations.py``, ``default_treatments.py`` and the
-    ``backend/structure_search/admission.py`` docstring, and the composition-only resolver for searches): still 80 files, ``fec0b83d…``. Attempts staged with an earlier
+    ``backend/structure_search/admission.py`` docstring, and the composition-only resolver for searches): still 80 files, ``fec0b83d…``. Then automatic spin-orbit coupling stages
+    starting from the pymatgen/Materials Project default moments (``backend/workflows.py`` docstring,
+    ``default_treatments.py`` and ``method_considerations.py``): still 80 files, ``da9c1a60…``. Attempts staged with an earlier
     package are refused with ``runtime_package_changed`` and need a new attempt ID.
     """
 
@@ -1042,7 +1044,7 @@ def test_the_runtime_package_is_the_reviewed_one():
     manifest = build_runtime_package_manifest()
     assert len(manifest) == 80
     assert runtime_package_manifest_digest(manifest) == (
-        "fec0b83d224830c7f2047328e28ca76e291604b96b3801fa0a0f020ede3246f7")
+        "da9c1a60857d773850b192efd1d39e7a0c4fd92dd40a23fda15f29e272b88358")
 
 
 def test_scancel_command_takes_only_a_numeric_job_id():

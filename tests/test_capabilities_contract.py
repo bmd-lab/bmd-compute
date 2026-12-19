@@ -244,7 +244,8 @@ def test_automatic_default_treatment_policy_survives_contract():
     assert spin["incar_effect"] == {"ISPIN": 2}
     assert spin["replaces"] == "spin.composition_screen"
     assert "non-magnetic" in spin["phonon_workflows"]
-    assert "spin screen" in spin["soc_stages"]
+    assert "pymatgen/Materials Project moments" in spin["soc_stages"]
+    assert "spurious moments" in spin["soc_stages"]
     assert "non-magnetic" in policy["phonon_workflows"]["spin"]
     for dispersion in policy["treatments"][1:3]:
         assert dispersion["method"] == "dftd3-bj"

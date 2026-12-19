@@ -48,8 +48,7 @@ The energy-producing choices differ as follows:
   reported total energy is the static's; the reported structure is the
   second relaxation's (the static does not move atoms). All three stages run
   in one allocation (section 8). Automatic treatments follow section 2 per
-  stage: spin on every stage (on the final static only for structures in the
-  spin screen when SOC is on), D3 and DFT+U on all three stages, and SOC on the
+  stage: spin on every stage, D3 and DFT+U on all three stages, and SOC on the
   final static only, so for heavy-element structures the geometry is relaxed
   without SOC and the energy is evaluated with it.
 - **Energy only** (`energy_only`) is the original fixed-geometry single point
@@ -104,7 +103,7 @@ is parsed, so it is accepted as an ordinary structure.
 
 | Treatment | Trigger | Stages that receive it | Settings |
 | --- | --- | --- | --- |
-| Spin polarisation | always (every structure; method considerations policy v8) | every stage, HSE06 included; not phonon workflows, and SOC stages only when the structure is in the spin screen (see below) | `ISPIN = 2` with the starting moments of section 6 |
+| Spin polarisation | always (every structure; method considerations policy v8) | every stage, HSE06 and SOC stages included; not phonon workflows (see below) | `ISPIN = 2` with the starting moments of section 6 |
 | van der Waals correction | pymatgen CrystalNN bonding plus Larsen dimensionality finds zero-dimensional (molecular solid) or two-dimensional (layered) bonded connectivity; one-dimensional (chain) and three-dimensional connectivity do not trigger it | PBE Geometry Optimisation and PBE Static Energy | DFT-D3(BJ), `IVDW = 12` |
 | Spin-orbit coupling | the structure contains a 4d (Y-Cd) or 5d (Hf-Hg) transition metal, a lanthanide (La-Lu), an actinide (Ac-Lr), or Tl, Pb, Bi, Po | every PBE stage except Geometry Optimisation; never HSE06 (omitted with a red warning, see below) | non-collinear, see below |
 | DFT+U | policy `bmd_compute.dft_u` v1: O or F is the most electronegative element and Co, Cr, Fe, Mn, Mo, Ni, V or W is present, unless every charge-balanced pymatgen oxidation-state guess puts every such element at d0 | PBE Geometry Optimisation and PBE Static Energy; never HSE06 | pinned Materials Project/pymatgen GGA+U values unchanged (Dudarev, `LDAUTYPE = 2`, U on d states, J = 0), frozen at preparation and verified at run time |
@@ -127,11 +126,8 @@ elements below, which records of that period keep.
 
 The **spin screen** (Ti, V, Cr, Mn, Fe, Co, Ni, Mo, Tc, Ru, Rh, Re, Os, Ir, a
 lanthanide Ce-Yb, or U, Np, Pu, Am, Cm, Bk, Cf) no longer decides whether spin
-is on. It still decides three things:
+is on. It still decides two things:
 
-- automatic SOC stages are non-collinear and carry Spin Polarised, and so
-  magnetic starting moments (section 6), only when the structure contains a
-  screen element; otherwise they start from zero moments, as before;
 - phonon workflows are non-magnetic (`ISPIN = 1` on the relaxation and the
   forces). Spin is recorded as not applied ("phonons are non-magnetic", code
   `spin_not_applied_phonons_non_magnetic`), and a structure with a screen
@@ -146,7 +142,10 @@ Known limitations of the spin rule:
   Montoya, Liu and Persson, npj Comput. Mater. 5 (2019),
   doi:10.1038/s41524-019-0199-7), for example in alpha-O2;
 - a non-magnetic material can keep a small spurious moment if the
-  self-consistent cycle does not relax it to zero;
+  self-consistent cycle does not relax it to zero. This includes automatic
+  SOC stages of non-magnetic heavy-element compounds (for example PbTe or
+  Bi2Se3), which now start from the default moments rather than zero, break
+  time-reversal symmetry from the first step and may need extra SCF steps;
 - comparability: records made under policy v1-v7 ran with `ISPIN = 1` unless
   the structure contained a screen element. Every record keeps its policy
   version and its stages' spin state; energies are compared only between
@@ -413,11 +412,13 @@ in `submission.json`), so the table itself is not reproduced here.
 Spin-polarised stages start from the pymatgen/Materials Project default moments
 of the pinned input set (`MPRelaxSet`: ferromagnetic, for example 5 uB on Fe,
 Mn and Ni, 0.6 uB for elements without a listed value, so 0.6 uB on Si or O).
-SOC stages use vector moments along `SAXIS`: those same moments when the
-structure contains an element in the spin screen of section 2 or a Custom
-stage is Spin Polarised, otherwise zero. Automatic SOC stages are Spin
-Polarised only for structures in the spin screen, so always-on spin does not
-change their starting moments.
+SOC stages use vector moments along `SAXIS`. Every automatic SOC stage of a
+Desired Output is Spin Polarised (policy v8), so it starts from those same
+moments whatever the spin screen says, PbTe and Bi2Se3 included, and VASP
+lets them evolve under the self-consistent field (lab decision, December
+2026: pymatgen defaults everywhere). A Custom SOC stage keeps the earlier
+rule: those moments when the stage is Spin Polarised or the structure
+contains an element of the spin screen of section 2, otherwise zero.
 
 ## 7. Stage chaining
 

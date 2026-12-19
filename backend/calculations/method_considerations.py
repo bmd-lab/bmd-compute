@@ -193,7 +193,9 @@ _SPIN_ALWAYS_ON_LIMITATIONS = (
     "antiferromagnetic or ferrimagnetic ground state; no other magnetic "
     "orderings are searched.",
     "A non-magnetic material can keep a small spurious moment if the "
-    "self-consistent cycle does not relax it to zero.",
+    "self-consistent cycle does not relax it to zero. Spin-orbit coupling "
+    "stages also start from these moments, so non-magnetic heavy-element "
+    "compounds may keep small spurious moments there and need extra SCF steps.",
     "Records made before policy version 8 ran without spin polarisation unless "
     "the structure contained an element of the former spin screen; compare "
     "energies only between records with the same spin state.",

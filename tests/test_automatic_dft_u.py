@@ -430,17 +430,18 @@ def test_d0_suppression_leaves_every_desired_output_without_u():
 
 
 def test_u_does_not_change_the_spin_decision():
-    # Spin is always on (method considerations policy v8), never switched on by
-    # +U. W is outside the spin screen, so its automatic SOC static stays
-    # non-collinear without Spin Polarised; every other stage is spin-polarised.
+    # Spin is always on (method considerations policy v8), SOC stages included;
+    # it comes from spin.always_on, never from +U.
     for desired_output in ("energy_only", "relaxed_structure", "electronic_dos"):
         resolution = resolve(desired_output, WO2)
         assert any(Modifier.DFT_U in stage.modifiers for stage in resolution.resolved_workflow.stages)
-        for stage in resolution.resolved_workflow.stages:
-            assert (Modifier.SPIN_POLARIZED in stage.modifiers) is (Modifier.SOC not in stage.modifiers)
+        assert all(
+            Modifier.SPIN_POLARIZED in stage.modifiers for stage in resolution.resolved_workflow.stages
+        )
+        assert [t.consideration_id for t in resolution.applied_treatments][0] == SPIN_CONSIDERATION_ID
 
     preview = preview_generated_inputs(WO2, resolve("energy_only", WO2).resolved_workflow)
-    assert "ISPIN = 2" not in preview["incar"]
+    assert "ISPIN =" not in preview["incar"]  # SOC stage: non-collinear, no ISPIN
 
 
 def test_spin_is_decided_independently_and_composes_with_u():
@@ -451,7 +452,7 @@ def test_spin_is_decided_independently_and_composes_with_u():
 
 def test_soc_and_u_coexist_on_the_pbe_static():
     resolution = resolve("energy_only", WO2)
-    assert signature(resolution.resolved_workflow) == [("static", "pbe", ("dft_u", "soc"))]
+    assert signature(resolution.resolved_workflow) == [("static", "pbe", ("dft_u", "soc", "spin_polarized"))]
     preview = preview_generated_inputs(WO2, resolution.resolved_workflow)
     assert preview["vasp_executable"] == "vasp_ncl"
     assert "LSORBIT = True" in preview["incar"]
@@ -468,9 +469,10 @@ def test_soc_u_and_d3_coexist_on_one_pbe_static(monkeypatch):
     )
     resolution = resolve("energy_only", WO2)
     assert signature(resolution.resolved_workflow) == [
-        ("static", "pbe", ("dft_u", "dispersion", "soc")),
+        ("static", "pbe", ("dft_u", "dispersion", "soc", "spin_polarized")),
     ]
     assert [t.consideration_id for t in resolution.applied_treatments] == [
+        SPIN_CONSIDERATION_ID,
         DISPERSION_CONSIDERATION_ID,
         SOC_CONSIDERATION_ID,
         DFT_U_CONSIDERATION_ID,

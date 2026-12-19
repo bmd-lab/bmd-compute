@@ -231,12 +231,11 @@ def test_spin_applies_to_every_stage_for_a_magnetic_metal():
 def test_d3_on_every_stage_and_soc_only_on_the_final_static():
     plan = _plan(BI2SE3_POSCAR)
 
-    # Always-on spin on the relaxations; Bi is outside the spin screen, so the
-    # SOC static stays non-collinear from zero moments without Spin Polarised.
+    # Always-on spin on every stage, the SOC static included (policy v8).
     assert _resolved_modifiers(plan) == [
         ["dispersion", "spin_polarized"],
         ["dispersion", "spin_polarized"],
-        ["dispersion", "soc"],
+        ["dispersion", "soc", "spin_polarized"],
     ]
     executables = [item["executable"] for item in plan.generated_inputs["vasp_executables"]]
     assert executables == ["vasp_std", "vasp_std", "vasp_ncl"]

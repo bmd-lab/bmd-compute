@@ -3,14 +3,14 @@
 Every structure in a BMD-managed Desired Output runs spin-polarised from the
 pymatgen/Materials Project ferromagnetic starting moments, as the Materials
 Project does. The former element screen (SPIN_TRIGGER_CLASSES) is evidence on
-the consideration; it still decides three things, each tested here:
+the consideration; it still decides two things, each tested here:
 
-- automatic SOC stages carry Spin Polarised (magnetic starting moments) only
-  for structures in the screen;
 - phonon workflows stay non-magnetic, and refuse structures in the screen;
 - structure searches stay at ISPIN = 1 and refuse screen elements.
 
-Custom workflows are not changed.
+Automatic SOC stages are Spin Polarised too, so they start from the
+pymatgen/Materials Project moments for every structure (lab decision, Dec
+2026). Custom workflows are not changed.
 """
 
 from __future__ import annotations
@@ -25,7 +25,6 @@ from backend.calculations.default_treatments import (
     SOC_CONSIDERATION_ID,
     SPIN_COMPOSITION_SCREEN_CONSIDERATION_ID,
     SPIN_CONSIDERATION_ID,
-    SPIN_NO_STAGE_REASON,
     SPIN_PHONONS_NOT_APPLIED_CODE,
     SPIN_PHONONS_NOT_APPLIED_REASON,
     automatic_default_treatment_policy,
@@ -220,41 +219,46 @@ def test_generated_incar_is_spin_polarised_from_materials_project_moments():
 
 
 # --------------------------------------------------------------------------
-# SOC starting moments stay tied to the element screen
+# SOC stages start from the pymatgen/Materials Project moments everywhere
 # --------------------------------------------------------------------------
 
 
-def test_soc_stage_outside_spin_screen_is_not_spin_polarised_and_starts_from_zero():
+def _vector_magmom(line):
+    values = [float(value) for value in line.removeprefix("MAGMOM = ").split()]
+    return [values[index:index + 3] for index in range(0, len(values), 3)]
+
+
+def test_soc_stage_outside_spin_screen_is_spin_polarised_and_starts_from_default_moments():
     pbte = rocksalt_pbte()
     result = _resolve(pbte, "energy_only")
 
-    assert _modifiers(result.resolved_workflow) == [("static", "pbe", ["soc"])]
-    assert SPIN_CONSIDERATION_ID not in [
-        treatment.consideration_id for treatment in result.applied_treatments
-    ]
-    assert {
-        "consideration_id": SPIN_CONSIDERATION_ID,
-        "modifier": "spin_polarized",
-        "reason": SPIN_NO_STAGE_REASON,
-    } in [dict(item) for item in result.not_applicable_considerations]
+    assert _modifiers(result.resolved_workflow) == [("static", "pbe", ["soc", "spin_polarized"])]
+    spin = next(
+        treatment
+        for treatment in result.applied_treatments
+        if treatment.consideration_id == SPIN_CONSIDERATION_ID
+    )
+    assert spin.stage_indices == (1,)
     lines = _incar_lines(pbte, result.resolved_workflow, "MAGMOM", "LSORBIT")
-    assert lines == ["LSORBIT = True", "MAGMOM = 0.0 0.0 0.0 0.0 0.0 0.0"]
+    assert lines[0] == "LSORBIT = True"
+    # 0.6 uB (pymatgen's default for unlisted elements) along SAXIS = z.
+    assert _vector_magmom(lines[1]) == [[0.0, 0.0, 0.6], [0.0, 0.0, 0.6]]
 
 
-def test_relaxed_energy_outside_spin_screen_relaxes_spin_polarised_and_soc_static_has_no_spin():
+def test_relaxed_energy_soc_static_is_spin_polarised_for_every_structure():
     result = _resolve(rocksalt_pbte(), "relaxed_energy")
 
     assert _modifiers(result.resolved_workflow) == [
         ("relax", "pbe", ["spin_polarized"]),
         ("relax", "pbe", ["spin_polarized"]),
-        ("static", "pbe", ["soc"]),
+        ("static", "pbe", ["soc", "spin_polarized"]),
     ]
     spin = next(
         treatment
         for treatment in result.applied_treatments
         if treatment.consideration_id == SPIN_CONSIDERATION_ID
     )
-    assert spin.stage_indices == (1, 2)
+    assert spin.stage_indices == (1, 2, 3)
 
 
 def test_soc_stage_inside_spin_screen_keeps_spin_and_magnetic_moments():
@@ -263,7 +267,15 @@ def test_soc_stage_inside_spin_screen_keeps_spin_and_magnetic_moments():
 
     assert _modifiers(result.resolved_workflow) == [("static", "pbe", ["soc", "spin_polarized"])]
     magmom = _incar_lines(ir, result.resolved_workflow, "MAGMOM")
-    assert magmom and magmom != ["MAGMOM = 0.0 0.0 0.0"]
+    assert magmom and any(any(component for component in vector) for vector in _vector_magmom(magmom[0]))
+
+
+def test_custom_soc_stage_outside_spin_screen_still_starts_from_zero():
+    pbte = rocksalt_pbte()
+    custom = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE, {Modifier.SOC})], recipe="custom")
+
+    lines = _incar_lines(pbte, custom, "MAGMOM")
+    assert _vector_magmom(lines[0]) == [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]
 
 
 def test_hse06_stages_outside_spin_screen_keep_spin_when_soc_is_omitted():

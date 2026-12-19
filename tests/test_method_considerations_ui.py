@@ -238,10 +238,9 @@ def test_real_style_bi2se3_renders_independent_dispersion_and_soc_considerations
         "soc.heavy_elements",
     ]
     dispersion, spin, soc = considerations
-    # Bi is outside the spin screen and the only stage is the SOC static, which
-    # stays non-collinear from zero moments: spin is recorded as not applied.
-    assert spin["automatic_application_state"] == "not_applicable"
-    assert spin["browser_display_name"] == "Spin Polarisation not applied"
+    # Always-on spin reaches the SOC static too (policy v8).
+    assert spin["automatic_application_state"] == "applied"
+    assert spin["browser_display_name"] == "Spin Polarisation applied"
     assert dispersion["trigger_elements"] == []
     assert dispersion["trigger_classes"] == ["two_dimensional_bonded_connectivity"]
     assert dispersion["observed_evidence"]["triggers"][0]["dimensionality"] == 2

@@ -367,7 +367,7 @@ def test_heavy_element_energy_only_keeps_automatic_pbe_soc():
     )
 
     assert response.status_code == 200
-    assert response.context["selected_workflow"]["stages"][0]["modifiers"] == ["soc"]
+    assert response.context["selected_workflow"]["stages"][0]["modifiers"] == ["soc", "spin_polarized"]
     assert executables(response.context["submission_spec"]) == ["vasp_ncl"]
     assert "omitted_treatments" in response.context["submission_spec"]["flow_spec"]["automatic_treatments"]
     assert response.context["submission_spec"]["flow_spec"]["automatic_treatments"]["omitted_treatments"] == []

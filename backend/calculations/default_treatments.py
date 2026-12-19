@@ -52,11 +52,6 @@ SPIN_PHONONS_NOT_APPLIED_REASON = (
     "(the relaxation and the force calculations) without spin polarisation, "
     "and refuses structures that contain an element of the spin screen."
 )
-SPIN_NO_STAGE_REASON = (
-    "Every stage of this Desired Output is a spin-orbit coupling stage, which is "
-    "non-collinear; outside the spin screen those stages start from zero "
-    "moments, so Spin Polarised is not added to them."
-)
 DISPERSION_CONSIDERATION_ID = "dispersion.two_dimensional_connectivity"
 DISPERSION_ZERO_DIMENSIONAL_CONSIDERATION_ID = "dispersion.zero_dimensional_connectivity"
 # Either connectivity trigger (2D layered, 0D molecular) applies the same D3.
@@ -291,24 +286,14 @@ def _resolve_from_payload(
                 }
             )
         else:
-            # Automatic SOC stages are non-collinear; their starting moments
-            # stay tied to the element screen (docs/methodology.md section 6),
-            # so outside the screen they do not also receive Spin Polarised.
-            soc_triggered = SOC_CONSIDERATION_ID in consideration_ids
-            stages, treatment = _apply_spin_polarisation(
-                stages,
-                skip_soc_stages=soc_triggered and not spin_screen_elements,
-            )
+            # Every stage, SOC stages included: an automatic SOC stage is then
+            # Spin Polarised and starts from the pymatgen/Materials Project
+            # moments as vector MAGMOM along SAXIS, whatever the element
+            # screen says (lab decision, Dec 2026; docs/methodology.md
+            # section 6). VASP lets the moments evolve from there.
+            stages, treatment = _apply_spin_polarisation(stages)
             if treatment is not None:
                 applied.append(treatment)
-            else:
-                not_applicable.append(
-                    {
-                        "consideration_id": SPIN_CONSIDERATION_ID,
-                        "modifier": Modifier.SPIN_POLARIZED.value,
-                        "reason": SPIN_NO_STAGE_REASON,
-                    }
-                )
     elif SPIN_COMPOSITION_SCREEN_CONSIDERATION_ID in consideration_ids:
         # Composition-level resolution (structure search): the element screen
         # applies spin to every stage, as policy v1-v7 did.
@@ -435,9 +420,10 @@ def automatic_default_treatment_policy() -> dict[str, Any]:
                     "start, 0.6 uB for elements without a listed value"
                 ),
                 "soc_stages": (
-                    "automatic SOC stages are non-collinear and receive Spin "
-                    "Polarised only when the structure contains an element of the "
-                    "spin screen, so their starting moments stay tied to that screen"
+                    "automatic SOC stages are Spin Polarised too, so they start from "
+                    "the pymatgen/Materials Project moments as vector MAGMOM along "
+                    "SAXIS for every structure; non-magnetic heavy-element compounds "
+                    "may keep small spurious moments and need extra SCF steps"
                 ),
                 "phonon_workflows": SPIN_PHONONS_NOT_APPLIED_REASON,
                 "replaces": SPIN_COMPOSITION_SCREEN_CONSIDERATION_ID,
@@ -496,9 +482,11 @@ def automatic_default_treatment_policy() -> dict[str, Any]:
                 },
                 "executable": "vasp_ncl",
                 "initial_magnetic_moments": (
-                    "zero vector MAGMOM unless the structure contains an element in "
-                    "the spin method-consideration screen (automatic SOC stages are "
-                    "Spin Polarised only then) or a Custom stage is Spin Polarised"
+                    "pymatgen/Materials Project moments as vector MAGMOM along SAXIS: "
+                    "automatic SOC stages are always Spin Polarised (method "
+                    "considerations policy v8); a Custom SOC stage starts from zero "
+                    "unless it is Spin Polarised or the structure contains an element "
+                    "of the spin screen"
                 ),
                 "support_guard": "backend.calculations.registry.validate_stage_spec",
             },
@@ -550,15 +538,11 @@ def automatic_default_treatment_policy() -> dict[str, Any]:
 def _apply_spin_polarisation(
     stages: Iterable[StageSpec],
     *,
-    skip_soc_stages: bool = False,
     consideration_id: str = SPIN_CONSIDERATION_ID,
 ) -> tuple[tuple[StageSpec, ...], AppliedDefaultTreatment | None]:
     resolved_stages: list[StageSpec] = []
     stage_applications: list[dict[str, Any]] = []
     for index, stage in enumerate(stages, start=1):
-        if skip_soc_stages and _stage_receives_soc(stage):
-            resolved_stages.append(stage)
-            continue
         resolved = _stage_with_modifier(stage, Modifier.SPIN_POLARIZED)
         _validate_automatic_stage(
             resolved,
@@ -918,7 +902,6 @@ __all__ = [
     "SOC_NOT_APPLICABLE_REASON",
     "SPIN_COMPOSITION_SCREEN_CONSIDERATION_ID",
     "SPIN_CONSIDERATION_ID",
-    "SPIN_NO_STAGE_REASON",
     "SPIN_PHONONS_NOT_APPLIED_CODE",
     "SPIN_PHONONS_NOT_APPLIED_REASON",
     "automatic_default_treatment_policy",

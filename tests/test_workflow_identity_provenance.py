@@ -368,7 +368,7 @@ RECORDS = {
         lambda: _plan_spec(BI2SE3_POSCAR, desired_output="relaxed_energy"),
         "relaxed_energy",
         ["relax", "relax", "static"],
-        [["dispersion", "spin_polarized"], ["dispersion", "spin_polarized"], ["dispersion", "soc"]],
+        [["dispersion", "spin_polarized"], ["dispersion", "spin_polarized"], ["dispersion", "soc", "spin_polarized"]],
     ),
     "custom_resembling_relaxed_structure": (
         lambda: _plan_spec(BI2SE3_POSCAR, custom={"stages": [_stage("relax"), _stage("relax")]}),
