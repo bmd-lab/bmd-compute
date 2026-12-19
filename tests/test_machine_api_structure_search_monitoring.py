@@ -1042,7 +1042,7 @@ def test_the_runtime_package_is_the_reviewed_one():
     from backend.runtime_package import build_runtime_package_manifest, runtime_package_manifest_digest
 
     manifest = build_runtime_package_manifest()
-    assert len(manifest) == 82
+    assert len(manifest) == 83
     assert runtime_package_manifest_digest(manifest) == (
         "3797fd0fbe0a14582b2085c394ab6ec5b2d7b484da0130b6bd0d8313c500e865")
 

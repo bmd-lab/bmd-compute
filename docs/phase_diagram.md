@@ -1,89 +1,129 @@
-# Phase diagram (analysis only)
+# Phase diagram (first release)
 
-The front page's **Phase diagram** choice (`GET/POST /phase-diagram`) builds the
-0 K convex hull of a chemical system (1-4 elements, e.g. `Li-Fe-O` or a formula
-such as `LiFeO2`) from calculations BMD has already finished. It never prepares,
-submits or changes anything. It is not a Desired Output: Desired Outputs are
-workflows for a single structure that end in a submission.
+Places a BMD-relaxed compound on the 0 K convex hull of its chemical system.
+Design approved by Lee Burton, 18 Dec 2026 ("lets do it my way as simply as
+possible as a first release").
 
-Code: `phase_diagram/`.
+## Level of theory
 
-## Where the energies come from
+**Spin-polarised PBE single points on BMD-relaxed (possibly PBE-D3) or
+MP-relaxed geometries.**
 
-There is no results database (see `architecture.md`). The page reads POWER over
-one SSH connection with two bounded, read-only remote Python calls
-(`remote_scan.py`):
+Rationale (Lee Burton): the structures are experimentally reported and were
+relaxed at a comparable level of theory, so relative energy errors should be
+small enough not to change the phase diagram. It builds on the earlier
+workflows rather than replacing them.
 
-1. the BMD job records (`<logs>/job_<ID>.json`, newest first, at most 3000),
-   keeping runs whose submitted structure lies inside the chemical system;
-2. for the Relaxed Energy runs among them (at most 200), the final static's
-   `vasprun.xml` and `KPOINTS`.
+Every hull entry gets one PBE static at BMD settings, the hidden Desired
+Output `phase_diagram_static` (policy `bmd_compute.phase_diagram_static/1`,
+`backend/calculations/phase_diagram_recipe.py`; `methodology.md` section 1):
 
-The recipe and the final result directory of each run are decided locally with
-BMD Compute's own code (`backend.results.results_location_from_submission_spec`,
-`desired_output_from_workflow_spec`). Results are cached in process for 10
-minutes per chemical system; the form can force a re-read.
+- the same automatic treatments as the established static (+U policy, SOC
+  rule, cutoffs, admission) and the static k-point rule
+  `bmd_compute.static_kpoints/1` (Gamma-centred, spacing 0.020 1/A);
+- **always Spin Polarised**, applied by the recipe itself whatever the
+  element-based spin screen says, with BMD's standard starting moments
+  (`methodology.md` section 6). A static that also receives SOC runs
+  noncollinear (`vasp_ncl`): no `ISPIN` is written and the spin polarisation
+  is the non-zero vector starting moments. A molecular oxygen solid starts
+  ferromagnetic and may converge to a ferromagnetic rather than the
+  antiferromagnetic state;
+- **never dispersion-corrected**: every dispersion treatment is removed after
+  the shared resolution, whichever rule triggered it (the 2D connectivity rule,
+  a 0D rule, or a later one); the plan is refused if one remains, and the
+  removed trigger is recorded.
 
-The scan covers every run in the shared guest workspace, consistent with the
-shared-service model in which Resume by job ID is already open to all users.
+No force or stress gating, and no filtering of how the Materials Project
+relaxed a structure (GGA, GGA+U or r2SCAN geometries are all accepted). The
++U in the static is BMD's own +U policy.
 
-## Which runs share the BMD hull (`compatibility.py`)
+## Workflow
 
-Raw BMD-standard energies, with no correction scheme. A run is used only if:
+1. **Unlock.** Phase diagram is locked for a compound until it has a completed
+   BMD calculation whose workflow includes the BMD Standard Geometry
+   Relaxation (for example Relaxed Energy or Relaxed structure). The user
+   starts from that job ID (`/phase-diagram`, or the link on the finished
+   relaxation's results). The final relaxed structure (CONTCAR of the last
+   relaxation, or of the geometry the adaptive convergence accepted) is used
+   as-is, whether or not DFT-D3 was on in that relaxation.
+2. **Competing phases.** Materials Project `summary.search` over every
+   subsystem with `theoretical=False`; MP-relaxed structures as served, as-is.
+   - Duplicates within a composition are merged with `StructureMatcher`
+     (pymatgen defaults); an MP phase matching the BMD compound is replaced by
+     the BMD structure.
+   - Every element must have an experimental phase, otherwise the diagram
+     stops (no substitution).
+   - **Limit:** up to 30 phases with the smallest MP `energy_above_hull`
+     (ties: fewer atoms per cell, then MP ID); fewer than 30 are all taken.
+     If the cut would leave an element with no phase (only possible with more
+     than 30 stable phases), that element's lowest phase is added anyway.
+3. **Review** (`/phase-diagram/<group-id>`): one row per phase with space
+   group, atoms, MP energy above hull, provenance, treatments, "reuse" or
+   "will calculate" and the estimated core-hours (the planner's automatic
+   walltime estimate x CPUs), the total, the cut-off and the phases left out.
+   Nothing is submitted until the user confirms.
+4. **Submit:** each new static goes through the machine-API execution path
+   (`compute_api.execution.execute_attempt`, principal
+   `browser:phase_diagram`) with the plan digest shown at review and a
+   deterministic attempt ID (group ID + structure hash), so a retry never
+   submits twice. A plan is refused unless it uses the static k-point rule, is
+   spin-polarised, has no dispersion and records the recipe policy.
+5. **Track** with the existing attempt lookup ("Refresh status").
+6. **Hull** once every member has finished or failed: the finished statics
+   are read on POWER (read-only), checked for compatibility (recipe policy, no
+   `IVDW`, spin-polarised, PBE with PBE_64, the static k-point rule, converged,
+   one POTCAR and one +U per element) and combined with pymatgen's
+   `PhaseDiagram`. Raw energies, no correction scheme.
 
-- it is a **Relaxed Energy** calculation (the final PBE Static Energy's energy is used);
-- the final static finished (complete `vasprun.xml`) and is electronically converged;
-- the functional is plain PBE (no meta-GGA, no hybrid);
-- the POTCAR set is **PBE_64**;
-- the final static followed a static k-point rule in
-  `HULL_REQUIRED_STATIC_KPOINT_RULES` (now only `bmd_compute.static_kpoints/1`:
-  a Gamma-centred mesh with N_i = ceil(|b_i| / 0.020 1/A); Lee Burton,
-  17 Dec 2026). The evidence is the static's own KPOINTS: the rule named in its
-  comment line, Gamma-centred, with the mesh the rule gives for the structure
-  the static ran on. Runs made before the rule ("static k-mesh predates the
-  0.020 Å⁻¹ standard") and runs where an explicit k-point setting or the
-  Gamma-only modifier overrode it are excluded.
+**Reuse:** a static is reused only from an earlier phase-diagram group, with
+the same recipe policy and resolved settings, on a structure that matches
+under `StructureMatcher`.
 
-Then, for each element, all runs containing it must use the same POTCAR and the
-same +U (no +U counts as 0): GGA and GGA+U energies are not mixed. Where runs
-disagree, the treatment used by most runs is kept and the rest are excluded.
-Every excluded run is listed on the page with its reason(s).
+## Provenance
 
-The k-point rule arrives with the static k-point standard (PR #97). Until runs
-are made with it, no run is eligible and the BMD hull stays empty.
+Each member records, and the review shows: the geometry source (`bmd_run`:
+job ID, Desired Output, whether D3 was on in the relaxation;
+`materials_project`: MP ID, merged duplicate IDs, database version), the
+selection basis (MP `energy_above_hull`, rank, cut-off), MP's calculation type
+of the task the structure came from when the API returns it cheaply
+("not available" otherwise), the spin treatment and any removed dispersion
+trigger. Provenance only; none of it filters.
 
-## What is shown
+## Gas elements
 
-- the hull plot (pymatgen `PDPlotter`, Plotly backend; 2-4 elements);
-- per entry: formula, job ID, atoms, energy per atom, formation energy per atom,
-  energy above hull (meV/atom), stable or not, and decomposition products;
-- the stable phases;
-- the excluded runs and why;
-- if a pure element has no eligible run, the missing endpoints instead of a hull.
+O, N, H, F and Cl are referenced to their experimental low-temperature solids
+at MP-relaxed geometries. Every diagram containing one carries this label:
 
-## Materials Project comparison (optional)
-
-A separate hull of Materials Project's own GGA/GGA+U entries (MP2020 corrections
-applied by Materials Project), never combined with BMD entries: BMD and Materials
-Project energies use different inputs. Available only when the deployment has
-`mp-api` installed and `MP_API_KEY` set; otherwise the page says so.
-
-## Limitations
-
-- The hull is only as complete as the calculations that exist. A competing phase
-  that was never calculated to the same standard is missing, which can make
-  other phases look stable.
-- No corrections: formation energies of oxides, fluorides and other anion
-  compounds carry the uncorrected PBE errors (e.g. the O2 reference).
-  Comparisons between eligible runs are what the page is for.
-- 0 K only: no temperature, pressure or open-element (chemical potential) diagrams.
-- The scan is bounded (3000 job records, 200 results); the page says when it
-  was truncated. A durable energy index would remove the bound.
+> PBE single points, no corrections. Gas-element references are experimental
+> solid phases at MP-relaxed geometries. Formation energies toward these
+> elements are systematically too small in magnitude (PBE O2 overbinding). No
+> dispersion correction is applied, so the binding between molecules or layers
+> is missing from these references.
 
 ## Where it runs
 
-`phase_diagram/` is a web-service package outside `backend/` (like
-`publication_methods/`), so it is not part of the runtime package staged to
-POWER: the runtime manifest and every prepared attempt are unchanged. Its
-`remote_scan.py` is sent as source to the remote Python for each scan, the same
-way `backend/remote_result_parser.py` is for Load Results.
+- `backend/calculations/phase_diagram_recipe.py` (and the registry and
+  resolver entries) ship to POWER in the runtime package; POWER runs the static
+  with existing generators and modifiers.
+- Everything else is in the top-level `phase_diagram/` package (service side):
+  `source_run` (unlock), `mp_source` (Materials Project), `selection`,
+  `planning` (plan and guard), `groups` (records), `service` (review, submit,
+  track, hull), `remote_read` (read-only script run by the remote Python),
+  `compatibility` and `hull`.
+- Group records: `BMD_API_STATE_DIR/phase_diagram/groups/<uuid>.json`, with
+  the ledger's lock and atomic writes.
+
+## Configuration
+
+- `MP_API_KEY` in the service environment and `mp-api` installed. The key is
+  never logged, shown or stored; a missing key or package makes the feature
+  say plainly that the Materials Project connection is not configured, and
+  nothing is submitted. A failed request is reported by kind only.
+- `BMD_API_STATE_DIR` (the machine-execution state root) must be configured.
+
+## Limitations
+
+A 0 K hull of the phases calculated: a competing phase that is not
+experimentally reported, or that falls outside the 30, is missing and can make
+other phases look stable. No temperature, pressure or chemical-potential
+effects.

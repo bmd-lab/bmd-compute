@@ -1,15 +1,19 @@
-"""Which finished BMD runs may share one convex hull.
+"""Which phase-diagram statics may share one convex hull.
 
-The BMD hull combines raw BMD-standard energies with no correction scheme
-(decision of 17 Dec 2026). Energies are only comparable when they were made the
-same way, so every run must pass the per-run checks below, and the runs on one
-hull must then agree element by element on POTCAR and +U.
+The BMD hull combines raw energies with no correction scheme. Energies are only
+comparable when they were made the same way, so every static must pass the
+per-run checks below, and the statics on one hull must then agree element by
+element on POTCAR and +U.
 
 Per-run requirements (a missing value is a mismatch, never a match):
 
-- recipe: the Relaxed Energy Desired Output (the BMD relaxation followed by the
-  final PBE Static Energy, whose energy is used);
-- finished: the final static's vasprun.xml is complete and electronically
+- recipe: the phase-diagram static, policy ``REQUIRED_RECIPE`` (one
+  spin-polarised PBE static, no dispersion correction);
+- no dispersion: no ``IVDW`` in the static's parameters;
+- spin-polarised: ``ISPIN = 2``, or noncollinear (SOC statics run
+  ``vasp_ncl``, where the plan's non-zero vector starting moments carry the
+  spin polarisation);
+- finished: the static's vasprun.xml is complete and electronically
   converged;
 - functional: plain PBE (no meta-GGA, no hybrid);
 - POTCAR set: ``REQUIRED_POTCAR_FUNCTIONAL``;
@@ -35,7 +39,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
-REQUIRED_RECIPE = "relaxed_energy"
+from backend.calculations.phase_diagram_recipe import POLICY as REQUIRED_RECIPE
 REQUIRED_POTCAR_FUNCTIONAL = "PBE_64"
 
 # The static k-point rules a run may follow to go on the BMD hull, with each
@@ -48,7 +52,9 @@ HULL_REQUIRED_STATIC_KPOINT_RULES: dict[str, float] = {
 _CEIL_TOLERANCE = 1e-9
 _U_TOLERANCE = 1e-6
 
-REASON_RECIPE = "not a Relaxed Energy calculation"
+REASON_RECIPE = "not a phase-diagram static of the current recipe policy"
+REASON_DISPERSION = "the static used a dispersion correction (IVDW)"
+REASON_SPIN = "the static was not spin-polarised (neither ISPIN = 2 nor noncollinear)"
 REASON_UNFINISHED = "final static did not finish"
 REASON_SCF = "final static is not electronically converged"
 REASON_FUNCTIONAL = "functional is not plain PBE"
@@ -60,7 +66,7 @@ REASON_NO_ENERGY = "no final energy"
 
 @dataclass
 class RunRecord:
-    """One finished (or attempted) BMD run inside the chemical system."""
+    """One finished (or attempted) phase-diagram static."""
 
     job_id: str
     run_dir: str
@@ -187,6 +193,16 @@ def per_run_reasons(record: RunRecord) -> list[str]:
     metagga = str(parameters.get("METAGGA") or "").strip().upper()
     if gga not in ("PE", "--") or metagga not in ("", "NONE", "--") or parameters.get("LHFCALC") is True:
         reasons.append(REASON_FUNCTIONAL)
+    if parameters.get("IVDW") not in (None, 0):
+        reasons.append(REASON_DISPERSION)
+    try:
+        spin = int(parameters.get("ISPIN") or 1)
+    except (TypeError, ValueError):
+        spin = 1
+    # SOC statics run noncollinear (vasp_ncl), where ISPIN does not apply.
+    noncollinear = parameters.get("LNONCOLLINEAR") is True or parameters.get("LSORBIT") is True
+    if spin != 2 and not noncollinear:
+        reasons.append(REASON_SPIN)
     if record.potcar_functional != REQUIRED_POTCAR_FUNCTIONAL:
         reasons.append(REASON_POTCAR_SET)
     kpoint_reason = static_kpoint_rule_reason(outputs.get("kpoints_text"), outputs.get("initial_lattice"))

@@ -1,153 +1,141 @@
-"""The Phase diagram page: chemical-system input and the page payload.
-
-Analysis only. The page reads finished BMD calculations (and optionally
-Materials Project entries); it never prepares, submits or changes anything.
-"""
+"""Template contexts for the Phase diagram pages (no remote work here)."""
 
 from __future__ import annotations
 
-import re
-from typing import Callable
+from typing import Any
 
-from phase_diagram import collector as collector_module
-from phase_diagram.compatibility import (
-    HULL_REQUIRED_STATIC_KPOINT_RULES,
-    REQUIRED_POTCAR_FUNCTIONAL,
-    select_hull_runs,
-)
-from phase_diagram.hull import HullEntry, build_hull
-from phase_diagram.mp_reference import (
-    MaterialsProjectUnavailable,
-    availability as mp_availability,
-    materials_project_entries,
-)
+from phase_diagram import service
+from phase_diagram.groups import GroupStoreUnavailable
+from phase_diagram.mp_source import NOT_CONFIGURED_MESSAGE, NOT_CONFIGURED_SUGGESTION, configuration_problem
 
 PHASE_DIAGRAM_OUTPUT = "phase_diagram"
-MAX_ELEMENTS = 4
 
-_SEPARATED = re.compile(r"[\s,;/\-]+")
-_FORMULA_TOKEN = re.compile(r"([A-Z][a-z]?)(\d*\.?\d*)")
-
-
-class ChemicalSystemError(ValueError):
-    def __init__(self, message: str, suggestion: str = ""):
-        super().__init__(message)
-        self.message = message
-        self.suggestion = suggestion
-
-
-def parse_chemical_system(text: str | None) -> tuple[str, ...]:
-    """``Li-Fe-O``, ``Li Fe O``, ``Li,Fe,O`` or a formula such as ``LiFeO2``."""
-
-    from pymatgen.core import Element
-
-    value = (text or "").strip()
-    if not value:
-        raise ChemicalSystemError(
-            "Enter a chemical system.", "For example Li-Fe-O, or a formula such as LiFeO2."
-        )
-    if _SEPARATED.search(value):
-        tokens = [token for token in _SEPARATED.split(value) if token]
-    else:
-        if _FORMULA_TOKEN.sub("", value):
-            raise ChemicalSystemError(
-                f"'{value}' is not a chemical system or formula.",
-                "Separate element symbols with hyphens, for example Li-Fe-O.",
-            )
-        tokens = [symbol for symbol, _ in _FORMULA_TOKEN.findall(value)]
-    elements = []
-    for token in tokens:
-        symbol = token[:1].upper() + token[1:].lower()
-        if not Element.is_valid_symbol(symbol):
-            raise ChemicalSystemError(f"'{token}' is not an element symbol.")
-        if symbol not in elements:
-            elements.append(symbol)
-    if len(elements) > MAX_ELEMENTS:
-        raise ChemicalSystemError(
-            f"{len(elements)} elements entered; the phase diagram supports up to {MAX_ELEMENTS}.",
-        )
-    return tuple(sorted(elements, key=lambda symbol: Element(symbol).X))
+STATE_LABELS = {
+    service.MEMBER_CANNOT_PLAN: "Cannot be planned",
+    service.MEMBER_TO_CALCULATE: "Will calculate",
+    service.MEMBER_REUSE: "Reuse",
+    service.MEMBER_SUBMITTED: "Submitted",
+    service.MEMBER_SUBMIT_FAILED: "Submission failed",
+    service.MEMBER_SUCCESS: "Finished",
+    service.MEMBER_FAILURE: "Failed",
+}
 
 
-def _record_row(record) -> dict:
+def mp_status(environ=None) -> dict:
+    problem = configuration_problem(environ)
     return {
-        "job_id": record.job_id,
-        "formula": record.formula if record.composition else "",
-        "run_name": record.run_dir.rstrip("/").rsplit("/", 1)[-1] if record.run_dir else "",
-        "reasons": list(record.reasons),
+        "configured": problem is None,
+        "message": NOT_CONFIGURED_MESSAGE if problem else "",
+        "suggestion": NOT_CONFIGURED_SUGGESTION if problem else "",
     }
 
 
-def _bmd_section(elements: tuple[str, ...], collected: dict) -> dict:
-    on_hull, excluded = select_hull_runs(list(collected["records"]))
-    entries = [
-        HullEntry(
-            entry_id=f"bmd-{record.job_id}",
-            composition=record.composition,
-            energy_ev=float(record.final_energy_ev),
-            label=f"job {record.job_id}",
-            data={"job_id": record.job_id, "source": "BMD"},
-        )
-        for record in on_hull
-    ]
-    hull = build_hull(elements, entries)
-    return {
-        **hull,
-        "excluded": [_record_row(record) for record in excluded],
-        "scan": collected.get("scan") or {},
-        "eligible_count": len(on_hull),
-    }
-
-
-def build_phase_diagram_page(
-    chemical_system: str,
-    *,
-    include_mp: bool = True,
-    refresh: bool = False,
-    collect: Callable[..., dict] | None = None,
-    mp_fetch: Callable | None = None,
-) -> dict:
-    """Payload for the template. Raises ChemicalSystemError for bad input."""
-
-    elements = parse_chemical_system(chemical_system)
-    collect = collect or collector_module.collect_runs
+def start_context(*, job_id: str = "", error: dict | None = None, environ=None) -> dict:
     try:
-        collected = collect(elements, use_cache=not refresh)
-        bmd = _bmd_section(elements, collected)
-    except Exception as exc:  # remote trouble is shown on the page, not raised
-        bmd = {
-            "status": "error",
-            "elements": list(elements),
-            "message": f"BMD calculations could not be read from POWER ({type(exc).__name__}: {exc}).",
-            "rows": [],
-            "stable": [],
-            "excluded": [],
-            "scan": {},
-            "eligible_count": 0,
-        }
-
-    mp = None
-    if include_mp:
-        try:
-            mp_entries = materials_project_entries(elements, fetch=mp_fetch)
-            mp = build_hull(elements, mp_entries)
-        except MaterialsProjectUnavailable as exc:
-            mp = {"status": "unavailable", "message": str(exc), "rows": [], "stable": []}
-
+        recent = service.list_groups()
+    except (service.PhaseDiagramError, GroupStoreUnavailable):
+        recent = []
     return {
-        "chemical_system": "-".join(elements),
-        "entered": chemical_system,
-        "elements": list(elements),
-        "bmd": bmd,
-        "mp": mp,
-        "standard": {
-            "recipe": "Relaxed Energy",
-            "potcar_functional": REQUIRED_POTCAR_FUNCTIONAL,
-            "static_kpoint_rules": sorted(HULL_REQUIRED_STATIC_KPOINT_RULES),
-        },
+        "view": "start",
+        "job_id": job_id,
+        "error": error,
+        "mp": mp_status(environ),
+        "recent": [
+            {
+                "group_id": record["group_id"],
+                "formula": (record.get("source_run") or {}).get("formula"),
+                "system": "-".join(record.get("elements") or []),
+                "status": record.get("status"),
+                "created_at": record.get("created_at"),
+            }
+            for record in recent
+        ],
+        "methods": service.methods_text(),
     }
 
 
-def phase_diagram_form_defaults() -> dict:
-    available, reason = mp_availability()
-    return {"mp_available": available, "mp_unavailable_reason": reason}
+def dispersion_text(applied: bool) -> str:
+    return "with DFT-D3" if applied else "without DFT-D3"
+
+
+def _provenance(member: dict) -> str:
+    source = member.get("source") or {}
+    if source.get("kind") == "bmd_run":
+        d3 = dispersion_text(bool(source.get("d3_in_relaxation")))
+        return f"BMD job {source.get('job_id')} ({source.get('desired_output')}), relaxed {d3}; geometry used as-is"
+    parts = [
+        f"{source.get('material_id')}",
+        f"MP database {source.get('database_version') or 'version not reported'}",
+        f"MP geometry calc type: {source.get('calc_type') or 'not available'}",
+    ]
+    if source.get("merged_ids"):
+        parts.append("duplicates merged: " + ", ".join(source["merged_ids"]))
+    if source.get("added_by_safeguard"):
+        parts.append("added so the element has a reference")
+    return "; ".join(parts)
+
+
+def _member_row(member: dict) -> dict[str, Any]:
+    plan = member.get("plan") or {}
+    source = member.get("source") or {}
+    removed = plan.get("removed_dispersion_triggers") or []
+    treatments = ["Spin Polarised (recipe)"]
+    if plan.get("dft_u"):
+        treatments.append("+U")
+    if "soc" in (plan.get("modifiers") or []):
+        treatments.append("SOC")
+    scheduler = member.get("scheduler") or {}
+    return {
+        "key": member["key"],
+        "formula": member["formula"],
+        "spacegroup": source.get("spacegroup") or "",
+        "natoms": member["natoms"],
+        "source_kind": source.get("kind"),
+        "e_above_hull": source.get("energy_above_hull_ev_per_atom"),
+        "rank": source.get("rank"),
+        "provenance": _provenance(member),
+        "treatments": ", ".join(treatments),
+        "d3_text": f"DFT-D3 trigger removed ({', '.join(removed)})" if removed else "",
+        "state": member["state"],
+        "state_label": STATE_LABELS.get(member["state"], member["state"]),
+        "reused_from": member.get("reused_from"),
+        "core_hours": plan.get("core_hours") if member["state"] == service.MEMBER_TO_CALCULATE else None,
+        "message": member.get("message") or "",
+        "job_id": member.get("job_id"),
+        "scheduler_state": scheduler.get("state") or "",
+    }
+
+
+def group_context(record: dict, *, error: dict | None = None) -> dict:
+    rows = [_member_row(member) for member in record["members"]]
+    new_hours = [row["core_hours"] for row in rows if row["core_hours"] is not None]
+    to_calculate = sum(1 for row in rows if row["state"] == service.MEMBER_TO_CALCULATE)
+    hull = None
+    if record["status"] == service.STATUS_COMPLETE:
+        hull = service.hull_for_group(record)
+    mp = record.get("materials_project") or {}
+    return {
+        "view": "group",
+        "error": error,
+        "group_id": record["group_id"],
+        "status": record["status"],
+        "elements": record["elements"],
+        "system": "-".join(record["elements"]),
+        "source_run": record["source_run"],
+        "source_dispersion_text": dispersion_text(bool(record["source_run"].get("d3_in_relaxation"))),
+        "rows": rows,
+        "to_calculate": to_calculate,
+        "reused": sum(1 for row in rows if row["state"] == service.MEMBER_REUSE),
+        "cannot_plan": sum(1 for row in rows if row["state"] == service.MEMBER_CANNOT_PLAN),
+        "total_core_hours": round(sum(new_hours), 1) if new_hours else None,
+        "mp": mp,
+        "hull": hull,
+        "methods": service.methods_text(),
+        "gas_label": service.has_gas_element(record["elements"]),
+        "submission_running": service.submission_running(record["group_id"]),
+        "created_at": record.get("created_at"),
+        "updated_at": record.get("updated_at"),
+    }
+
+
+__all__ = ["PHASE_DIAGRAM_OUTPUT", "group_context", "mp_status", "start_context"]

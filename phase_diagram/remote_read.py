@@ -1,0 +1,90 @@
+"""Read-only reader of phase-diagram statics, executed on POWER by the remote Python.
+
+This module is sent as source to the remote interpreter (like
+``backend/remote_result_parser.py``) and must stay self-contained: standard
+library plus pymatgen, imported lazily. It only reads files. It never writes,
+submits or changes anything on POWER.
+
+``read_static_outputs`` reads, for each requested result directory, the
+static's ``vasprun.xml`` and ``KPOINTS`` and returns the energy, the
+composition, the parameters needed for the hull compatibility check and the
+KPOINTS text.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+
+MAX_KPOINTS_BYTES = 64 * 1024
+
+
+def _finite(value):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _read_one(output_dir):
+    record = {"output_dir": output_dir}
+    vasprun_path = os.path.join(output_dir, "vasprun.xml")
+    kpoints_path = os.path.join(output_dir, "KPOINTS")
+    if not os.path.isfile(vasprun_path):
+        record["error"] = "no vasprun.xml"
+        return record
+    try:
+        if os.path.isfile(kpoints_path) and os.path.getsize(kpoints_path) <= MAX_KPOINTS_BYTES:
+            with open(kpoints_path, encoding="utf-8", errors="replace") as handle:
+                record["kpoints_text"] = handle.read()
+    except OSError:
+        pass
+    try:
+        from pymatgen.io.vasp import Vasprun
+
+        vasprun = Vasprun(
+            vasprun_path,
+            parse_dos=False,
+            parse_eigen=False,
+            parse_projected_eigen=False,
+            parse_potcar_file=False,
+            exception_on_bad_xml=True,
+        )
+    except Exception as exc:
+        record["error"] = "vasprun.xml incomplete or unreadable: " + type(exc).__name__
+        return record
+    final = vasprun.final_structure
+    initial = vasprun.initial_structure
+    parameters = vasprun.parameters or {}
+    incar = vasprun.incar or {}
+
+    def parameter(name):
+        value = incar.get(name, parameters.get(name))
+        if isinstance(value, (list, tuple)):
+            return [v if isinstance(v, (str, bool, int)) else _finite(v) for v in value]
+        if isinstance(value, (str, bool, int)) or value is None:
+            return value
+        return _finite(value)
+
+    record.update(
+        {
+            "final_energy_ev": _finite(vasprun.final_energy),
+            "natoms": len(final),
+            "composition": {el.symbol: float(amt) for el, amt in final.composition.items()},
+            "electronic_converged": bool(vasprun.converged_electronic),
+            "ionic_steps": len(vasprun.ionic_steps),
+            "initial_lattice": [list(map(float, row)) for row in initial.lattice.matrix],
+            "atomic_symbols": list(vasprun.atomic_symbols),
+            "potcar_symbols": list(vasprun.potcar_symbols or []),
+            "parameters": {
+                name: parameter(name)
+                for name in ("GGA", "METAGGA", "LHFCALC", "LDAU", "LDAUU", "LDAUL", "ISPIN", "ENCUT", "IVDW", "LNONCOLLINEAR", "LSORBIT")
+            },
+        }
+    )
+    return record
+
+
+def read_static_outputs(output_dirs):
+    return {"outputs": [_read_one(output_dir) for output_dir in output_dirs]}
