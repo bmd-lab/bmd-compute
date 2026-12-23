@@ -513,6 +513,7 @@ def job_main(request: Mapping[str, Any], *, loaded_modules: str = "", environ: M
         NodeMemoryUnavailable,
         _slurm_memory_mb,
         allocated_node_memory,
+        dispersion_launch_settings,
         install_stop_signal_handlers,
         run_search,
         treatment_launch_settings,
@@ -606,7 +607,9 @@ def job_main(request: Mapping[str, Any], *, loaded_modules: str = "", environ: M
         if node_memory is not None and planned_mb and node_memory.mb != planned_mb:
             raise ValueError(f"SLURM allocated {node_memory.mb} MB of memory; the plan requests {planned_mb} MB")
         # BMD's automatic treatments of the composition (vasp_ncl steps, start moments), from the frozen plan.
-        treatment_launch = treatment_launch_settings(plan.record["screening_and_ranking"].get("bmd_treatments"))
+        screening = plan.record["screening_and_ranking"]
+        treatment_launch = {**treatment_launch_settings(screening.get("bmd_treatments")),
+                            **dispersion_launch_settings(screening)}
         launcher_settings = LauncherSettings(
             spool_dir=spool,
             search_dir=search_dir,
@@ -643,6 +646,8 @@ def job_main(request: Mapping[str, Any], *, loaded_modules: str = "", environ: M
             "step_validity": True,
             **({"noncollinear_steps": sorted(launcher_settings.noncollinear_steps)}
                if launcher_settings.noncollinear_steps else {}),
+            **({"per_candidate_dispersion_step": int(launcher_settings.dispersion["step"])}
+               if launcher_settings.dispersion else {}),
             "master_argv": list(master.argv),
         },
     )

@@ -443,6 +443,14 @@ class LauncherSettings:
     moment for each of its atoms in the candidate POSCAR
     (:func:`complete_candidate_incar`).
 
+    ``dispersion`` is the plan's ``per_candidate_dispersion`` rule (INCAR
+    policy v5) or None. Before a candidate's step ``dispersion["step"]`` the
+    launcher runs ``dispersion_check_command`` (default: the job's own Python
+    with ``-m backend.structure_search.bridge.dispersion_check``) on the
+    candidate's POSCAR and appends the method's INCAR effect (``IVDW = 12``)
+    when the candidate's connectivity triggers DFT-D3 as in an ordinary
+    Relaxed Structure (:func:`complete_candidate_dispersion`).
+
     ``step_validity`` (default on) applies the post-step validity check of
     ``backend.structure_search.step_validity``. Turn it off only for
     transport-only pilots; a search whose fitness values must be trusted
@@ -473,6 +481,9 @@ class LauncherSettings:
     step_validity: bool = True
     noncollinear_steps: frozenset[int] = frozenset()
     start_moments: Mapping[int, Sequence] = field(default_factory=dict)
+    dispersion: Mapping | None = None
+    dispersion_check_command: Sequence[str] | None = None
+    dispersion_check_timeout_seconds: float = 600.0
     step_mem: str | None = field(init=False)
     slot_first_cores: tuple[int, ...] | None = field(init=False)
 
@@ -704,6 +715,81 @@ def complete_candidate_incar(calcfold: Path, pairs, *, noncollinear: bool) -> st
     return line
 
 
+DISPERSION_CHECK_MODULE = "backend.structure_search.bridge.dispersion_check"
+DISPERSION_DECISION_SCHEMA_VERSION = 1
+
+
+def _package_root() -> Path:
+    return Path(__file__).resolve().parents[3]
+
+
+def complete_candidate_dispersion(calcfold: Path, rule: Mapping, *, command: Sequence[str] | None = None,
+                                  timeout: float = 600.0) -> dict:
+    """Decide DFT-D3 for this candidate's step and append the INCAR effect if it applies.
+
+    ``rule`` is the plan's ``per_candidate_dispersion`` record. The candidate's
+    POSCAR (the structure this step starts from) is observed by
+    ``dispersion_check`` in a child process; its trigger must be the one the
+    rule names for the observed dimensionality. Returns the
+    ``dispersion_decision`` recorded with the launch and the step's evidence.
+    Refuses (:class:`CandidateIncarError`) when the INCAR already sets
+    ``IVDW``, when the observation fails or cannot be read, or when the
+    check's trigger disagrees with the plan's rule.
+    """
+
+    incar_path, poscar_path = Path(calcfold) / "INCAR", Path(calcfold) / "POSCAR"
+    try:
+        incar = incar_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise CandidateIncarError(f"cannot read the step's INCAR: {exc}") from None
+    if "IVDW" in _incar_keys(incar):
+        raise CandidateIncarError("INCAR of the step already sets IVDW; DFT-D3 is decided per candidate only")
+    argv = list(command) if command else [sys.executable, "-m", DISPERSION_CHECK_MODULE]
+    environment = {key: value for key, value in os.environ.items()
+                   if key not in ("PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP")}
+    environment["PYTHONPATH"] = str(_package_root())
+    try:
+        completed = subprocess.run([*argv, str(poscar_path)], capture_output=True, text=True, timeout=timeout,
+                                   env=environment, cwd=str(calcfold), stdin=subprocess.DEVNULL, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise CandidateIncarError(f"the dimensionality check could not run: {type(exc).__name__}: {exc}") from None
+    try:
+        observation = json.loads(completed.stdout.strip().splitlines()[-1]) if completed.returncode == 0 else None
+    except (ValueError, IndexError):
+        observation = None
+    if not isinstance(observation, dict):
+        raise CandidateIncarError(f"the dimensionality check failed (exit {completed.returncode}): "
+                                  f"{completed.stderr.strip()[-400:]}")
+    if observation.get("status") != "observed":
+        raise CandidateIncarError(f"the candidate's dimensionality could not be observed ({observation.get('status')}); "
+                                  "DFT-D3 cannot be decided, so the step is not run")
+    triggers = {str(key): value for key, value in dict(rule.get("trigger_by_dimensionality") or {}).items()}
+    expected = triggers.get(str(observation.get("dimensionality")))
+    if observation.get("trigger") != expected:
+        raise CandidateIncarError(f"the dimensionality check's trigger {observation.get('trigger')!r} is not the "
+                                  f"plan's {expected!r} for dimensionality {observation.get('dimensionality')}")
+    effect = {str(key): value for key, value in dict(rule.get("incar_effect") or {}).items()} if expected else {}
+    if expected:
+        if set(effect) != {"IVDW"}:
+            raise CandidateIncarError(f"the plan's dispersion INCAR effect {effect} is not a single IVDW tag")
+        line = f"IVDW = {int(effect['IVDW'])}"
+        try:
+            with open(incar_path, "a", encoding="utf-8") as handle:
+                if incar and not incar.endswith("\n"):
+                    handle.write("\n")
+                handle.write(line + "\n")
+        except OSError as exc:
+            raise CandidateIncarError(f"cannot write INCAR: {exc}") from None
+    return {
+        "schema_version": DISPERSION_DECISION_SCHEMA_VERSION,
+        "observation": {key: observation.get(key) for key in ("status", "dimensionality", "method_id", "pymatgen_version")},
+        "trigger": expected or "none",
+        "applied": bool(expected),
+        "method": rule.get("method") if expected else None,
+        "incar_effect": effect,
+    }
+
+
 @dataclass
 class _RunningStep:
     request: StepRequest
@@ -721,6 +807,7 @@ class _RunningStep:
     input_incar: dict | None = None
     incar_bytes: bytes | None = None
     incar_appended: str | None = None
+    dispersion_decision: dict | None = None
     stop_status: int | None = None
     stop_reason: str = ""
     kill_at: float | None = None
@@ -1087,6 +1174,7 @@ class Launcher:
                 reason=reason, validity=validity, validity_record_line=validity_line, step_log=step_log,
                 input_structure=running.input_structure, output_structure=output,
                 input_incar=running.input_incar, incar_appended=running.incar_appended,
+                dispersion_decision=running.dispersion_decision,
             )
             files = {}
             if running.input_bytes is not None:
@@ -1184,26 +1272,36 @@ class Launcher:
         log_path = self.spool / protocol.LOGS_DIR / f"{request.request_id}.log"
         started = time.time()
         incar_appended = None
-        if request.step in self.settings.start_moments:
-            try:
-                incar_appended = complete_candidate_incar(
+        dispersion_decision = None
+        dispersion = self.settings.dispersion
+        try:
+            if dispersion and request.step == int(dispersion["step"]):
+                dispersion_decision = complete_candidate_dispersion(
+                    calcfold, dispersion, command=self.settings.dispersion_check_command,
+                    timeout=self.settings.dispersion_check_timeout_seconds,
+                )
+                if dispersion_decision["applied"]:
+                    incar_appended = f"IVDW = {int(dispersion_decision['incar_effect']['IVDW'])}"
+            if request.step in self.settings.start_moments:
+                magmom = complete_candidate_incar(
                     calcfold, self.settings.start_moments[request.step],
                     noncollinear=request.step in self.settings.noncollinear_steps,
                 )
-            except CandidateIncarError as exc:
-                self._write_done(
-                    request.request_id,
-                    CANDIDATE_INCAR_REFUSED,
-                    request=request,
-                    argv=argv,
-                    started=started,
-                    reason=f"step not started, its INCAR cannot be completed for this candidate: {exc}",
-                )
-                (self.spool / protocol.CLAIMED_DIR / f"{request.request_id}{protocol.REQUEST_SUFFIX}").unlink(
-                    missing_ok=True
-                )
-                self.journal("candidate_incar_refused", id=request.request_id, error=str(exc))
-                return False
+                incar_appended = magmom if incar_appended is None else f"{incar_appended}\n{magmom}"
+        except CandidateIncarError as exc:
+            self._write_done(
+                request.request_id,
+                CANDIDATE_INCAR_REFUSED,
+                request=request,
+                argv=argv,
+                started=started,
+                reason=f"step not started, its INCAR cannot be completed for this candidate: {exc}",
+            )
+            (self.spool / protocol.CLAIMED_DIR / f"{request.request_id}{protocol.REQUEST_SUFFIX}").unlink(
+                missing_ok=True
+            )
+            self.journal("candidate_incar_refused", id=request.request_id, error=str(exc))
+            return False
         launch_record = {
             "time": round(started, 3),
             "id": request.request_id,
@@ -1216,6 +1314,7 @@ class Launcher:
             "environment_removed": self._removed_environment,
             "output_log": str(log_path),
             **({"incar_appended": incar_appended} if incar_appended else {}),
+            **({"dispersion_decision": dispersion_decision} if dispersion_decision else {}),
         }
         try:
             _append_line(calcfold / LAUNCH_RECORD_FILE, json.dumps(launch_record, sort_keys=True))
@@ -1270,6 +1369,7 @@ class Launcher:
             input_incar=input_incar,
             incar_bytes=incar_bytes,
             incar_appended=incar_appended,
+            dispersion_decision=dispersion_decision,
         )
         self.journal(
             "started_step",
@@ -1483,12 +1583,20 @@ def treatment_launch_settings(treatments: Mapping | None) -> dict:
     }
 
 
+def dispersion_launch_settings(screening_and_ranking: Mapping | None) -> dict:
+    """``dispersion`` from a plan's ``screening_and_ranking`` record (INCAR policy v5), or None for older plans."""
+
+    rule = (screening_and_ranking or {}).get("per_candidate_dispersion")
+    return {"dispersion": dict(rule) if rule else None}
+
+
 def _treatment_settings_from_plan(path: Path | None, noncollinear_steps: Sequence[int]) -> dict:
     if path is None:
         return {"noncollinear_steps": frozenset(noncollinear_steps)}
     record = json.loads(Path(path).read_text(encoding="utf-8"))
     record = record.get("record", record)
-    return treatment_launch_settings(record["screening_and_ranking"].get("bmd_treatments"))
+    screening = record["screening_and_ranking"]
+    return {**treatment_launch_settings(screening.get("bmd_treatments")), **dispersion_launch_settings(screening)}
 
 
 def main(argv: Sequence[str] | None = None) -> int:
