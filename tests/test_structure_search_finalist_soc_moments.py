@@ -58,6 +58,21 @@ def test_the_check_reads_a_finished_run(tmp_path):
     (tmp_path / "OSZICAR").write_text(OSZICAR.format(mx="0.0000", my="0.0000", mz="0.0010"))
     record = finalists.soc_moment_check_from_run(str(tmp_path), natoms=2)
     assert record["status"] == "collapsed" and record["max_site_moment_mub"] is None
+    assert record["start_moments"]["status"] == "not_recorded"
+
+
+@pytest.mark.parametrize("incar, outcar_echo, expected", [
+    ("MAGMOM = 0.0 0.0 0.6 0.0 0.0 0.6\n", None, ("INCAR", [0.0, 0.0, 0.6, 0.0, 0.0, 0.6])),   # Au rerun 24415707
+    ("MAGMOM = 6*0.0\n", None, ("INCAR", [0.0] * 6)),                                          # Au V5 24176016_3
+    (None, "   MAGMOM = 0.0 0.0 0.6 0.0 0.0 0.6\n", ("OUTCAR", [0.0, 0.0, 0.6, 0.0, 0.0, 0.6])),
+])
+def test_the_start_moments_are_read_from_the_run(tmp_path, incar, outcar_echo, expected):
+    (tmp_path / "OSZICAR").write_text(OSZICAR.format(mx="0.0000", my="0.0000", mz="-0.0002"))
+    if incar is not None:
+        (tmp_path / "INCAR").write_text(incar)
+    (tmp_path / "OUTCAR").write_text((outcar_echo or "") + _outcar([[0, 0], [0, 0], [0, 0]]))
+    record = finalists.soc_moment_check_from_run(str(tmp_path), natoms=2)
+    assert (record["start_moments"]["source"], record["start_moments"]["magmom"]) == expected
 
 
 def test_the_final_evaluation_record_names_the_check():

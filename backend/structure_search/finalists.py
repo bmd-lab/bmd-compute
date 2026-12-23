@@ -364,7 +364,24 @@ def _final_site_moments(outcar_text: str) -> list[list[float]] | None:
     return [list(site) for site in zip(*(components[axis] for axis in axes))]
 
 
-def soc_moment_check(oszicar_text: str, outcar_text: str | None, *, natoms: int) -> dict[str, Any]:
+def _start_magmom(text: str | None) -> list[float] | None:
+    """The ``MAGMOM`` a run started from, from its INCAR or OUTCAR's INCAR echo (``n*value`` expanded)."""
+
+    import re
+
+    for line in (text or "").splitlines():
+        match = re.match(r"\s*MAGMOM\s*=\s*([^#!]*)", line)
+        if match:
+            values: list[float] = []
+            for word in match.group(1).split():
+                count, _, value = word.rpartition("*")
+                values.extend([float(value)] * (int(count) if count else 1))
+            return values
+    return None
+
+
+def soc_moment_check(oszicar_text: str, outcar_text: str | None, *, natoms: int,
+                     incar_text: str | None = None) -> dict[str, Any]:
     """Whether a finalist's SOC static ended with its start moments collapsed to about zero.
 
     Under method considerations v8 an automatic SOC static starts from
@@ -374,7 +391,8 @@ def soc_moment_check(oszicar_text: str, outcar_text: str | None, *, natoms: int)
     magnetism or a spurious SCF solution, and is flagged for review, never
     silently accepted. The record keeps the final total moment (OSZICAR) and
     the largest site moment (OUTCAR). Evidence only: the energy is not
-    changed or rejected here.
+    changed or rejected here. ``start_moments`` is the ``MAGMOM`` the run
+    actually started from (INCAR, else OUTCAR's echo), not the policy.
     """
 
     total = _final_total_moment(oszicar_text)
@@ -395,8 +413,16 @@ def soc_moment_check(oszicar_text: str, outcar_text: str | None, *, natoms: int)
         "max_site_moment_mub": site_max,
         "tolerances": {"total_mub_per_atom": SOC_MOMENT_TOTAL_TOLERANCE_MUB_PER_ATOM,
                        "site_mub": SOC_MOMENT_SITE_TOLERANCE_MUB, "status": "provisional"},
-        "start_moments": "pymatgen defaults (method considerations policy v8)",
+        "start_moments": _start_moments_record(incar_text, outcar_text),
     }
+
+
+def _start_moments_record(incar_text: str | None, outcar_text: str | None) -> dict[str, Any]:
+    for source, text in (("INCAR", incar_text), ("OUTCAR", outcar_text)):
+        magmom = _start_magmom(text)
+        if magmom is not None:
+            return {"source": source, "magmom": magmom}
+    return {"source": None, "magmom": None, "status": "not_recorded"}
 
 
 def soc_moment_check_from_run(run_dir: str, *, natoms: int) -> dict[str, Any]:
@@ -408,7 +434,9 @@ def soc_moment_check_from_run(run_dir: str, *, natoms: int) -> dict[str, Any]:
     oszicar = (root / "OSZICAR").read_text(encoding="utf-8", errors="replace")
     outcar_path = root / "OUTCAR"
     outcar = outcar_path.read_text(encoding="utf-8", errors="replace") if outcar_path.exists() else None
-    return soc_moment_check(oszicar, outcar, natoms=natoms)
+    incar_path = root / "INCAR"
+    incar = incar_path.read_text(encoding="utf-8", errors="replace") if incar_path.exists() else None
+    return soc_moment_check(oszicar, outcar, natoms=natoms, incar_text=incar)
 
 
 __all__ = [
