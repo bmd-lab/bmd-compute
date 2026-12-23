@@ -349,6 +349,7 @@ follows previous-stage band-gap evidence.
 | Electronic algorithm | `ALGO = Normal` |
 | Smearing | tetrahedron with Bloechl corrections, `ISMEAR = -5` (`SIGMA = 0.05`) |
 | DOS sampling | `NEDOS = 4001`, `LORBIT = 11` |
+| K-points | Gamma-centred, spacing 0.020 Å⁻¹, ceil rule (section 4) |
 
 ### PBE Density of States and Band Structure (Custom only)
 
@@ -382,16 +383,33 @@ structure, starting moments and `NBANDS` context described in section 7.
 
 ## 4. K-points
 
-All meshes are Gamma-centred automatic meshes defined by a density per
-reciprocal-lattice volume (pymatgen `automatic_density_by_vol`):
+All meshes are Gamma-centred.
+
+The PBE Static Energy uses BMD's static k-point standard (`bmd_compute.static_kpoints` v1):
+
+- The mesh is `N_i = ceil(|b_i| / 0.020 Å⁻¹)`, where `|b_i|` is the length of reciprocal-lattice vector *i* without the factor 2π.
+- This is the rule USPEX applies to `KresolStart`, and the one VASP applies to `KSPACING = 0.1257` with `KGAMMA = .TRUE.`.
+- It is computed for the structure the stage runs on, for example the relaxed structure of a preceding Geometry Optimisation.
+
+The other meshes are defined by a density per reciprocal-lattice volume (pymatgen `automatic_density_by_vol`):
 
 | Stage | Sampling |
 | --- | --- |
-| Geometry Optimisation, Static Energy (PBE and HSE06) | reciprocal density 64 (adopted) |
+| PBE Static Energy (final and preparatory) | spacing 0.020 Å⁻¹, ceil rule (decided 16 Dec 2026) |
+| Geometry Optimisation (PBE and HSE06), HSE06 Static Energy | reciprocal density 64 (adopted) |
 | PBE Density of States | reciprocal density 100 (adopted) |
 | PBE Band Structure | high-symmetry path, line density 40 |
 | HSE06 Density of States | reciprocal density 100 |
 | HSE06 Band Structure | uniform reciprocal density 64 plus a zero-weight high-symmetry path at line density 40 |
+
+**Why the static mesh is denser** (lab decision, Lee Burton, 16 Dec 2026)
+
+- BMD standards are meant to be definitive, so the same crystal must give the same energy per atom whatever cell it is described in.
+- At reciprocal density 64, 1-atom and 2-atom cells of the same crystal differed by 4.2 meV/atom for Cu. For Au the difference was 5.5 meV/atom at spacing 0.04 Å⁻¹, which was enough to mis-rank an Au structure search.
+- At spacing 0.020 Å⁻¹, Au, Cu, Si and MgO all agree to within 0.52 meV/atom, and identical Au cells agree to within 0.125 meV/atom (POWER, Dec 2026).
+- The rule is uniform for all materials, with no band-gap-dependent choice.
+- It costs about 5× per static for small metallic cells, and less for insulators with larger cells.
+- The rule was validated on PBE statics; HSE06 statics keep reciprocal density 64.
 
 For historical HSE06 + SOC records (no longer accepted for new calculations),
 HSE06 Band Structure lists every point of its uniform mesh with equal weight
@@ -520,20 +538,30 @@ the plan records. The values here are implemented in
 golden files in `tests/fixtures/structure_search/`.
 
 Scope (`backend/structure_search/admission.py`, policy
-`bmd_compute.structure_search_admission` v2): fixed-composition,
-ambient-pressure (`ExternalPressure = 0`), non-magnetic, plain-PBE searches.
-Compositions are refused by BMD's own composition screens of section 2: the
-spin-polarisation screen, the DFT+U rule and the heavy-element SOC screen.
+`bmd_compute.structure_search_admission` v4): fixed-composition,
+ambient-pressure (`ExternalPressure = 0`) PBE searches. No composition is
+refused for BMD's automatic treatments. The treatments section 2 decides from
+the composition alone (spin polarisation, DFT+U, SOC) are taken from BMD's
+resolver and generators and applied as BMD applies them (INCAR policy v3):
+the relaxation steps 1-4 carry what they set in Geometry Optimisation
+(for example `ISPIN = 2`, the `LDAU*` tags, `LMAXMIX`), the ranking single
+point (step 5) what they set in the Static Energy (for SOC: `LSORBIT`,
+`LNONCOLLINEAR`, `ISYM = 0`, `SAXIS`, `GGA_COMPAT`, run with `vasp_ncl`).
+BMD's start moments, one per element, are written as `MAGMOM` for each
+candidate's atoms by the launch bridge.
 From method considerations policy v8 a structure's own BMD calculation is
 always spin-polarised, but searches keep the element screen for spin (lab
-decision, December 2026): a search's shared INCARs may carry only
-composition-level treatments, taken from
-`default_treatments.resolve_composition_treatments` (element-screen spin,
-DFT+U, SOC; never the connectivity DFT-D3 or always-on spin). Searches of
-compositions outside the screen run `ISPIN = 1`; for them the spin-polarised
-result is expected to equal the non-magnetic one, and finalists are
-spin-polarised through their ordinary BMD calculation.
-DFT-D3 depends on bonded connectivity and cannot be screened before a search.
+decision, December 2026): the search takes only composition-level treatments,
+from `default_treatments.resolve_composition_treatments` (element-screen spin,
+DFT+U, SOC; never always-on spin or the connectivity DFT-D3). Searches of
+compositions outside the spin screen therefore run `ISPIN = 1`; for them the
+spin-polarised result is expected to equal the non-magnetic one, and finalists
+are spin-polarised through their ordinary BMD calculation.
+DFT-D3 depends on bonded connectivity and is not part of a search's fitness. Final energies of
+search finalists are not search-specific: each finalist is planned as an ordinary BMD Compute
+Relaxed Energy calculation of its structure (`backend/structure_search/finalists.py`,
+`main.plan_calculation_request`), so it receives every treatment, DFT-D3 included, exactly as
+a known structure submitted directly does.
 
 Role of the ladder: **search-grade screening and ranking only.** It is not
 the BMD Standard Geometry Relaxation of section 3 and its energies are never

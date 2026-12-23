@@ -508,7 +508,7 @@ def build_search_plan(
 
 def _build(spec, *, request, provenance_request, runtime_settings, generator, excluded_nodes=None) -> StructureSearchPlan:
     from backend.calculations.resources import structure_search_resources
-    from backend.structure_search import admission, incar_policy, input_writer, potcar
+    from backend.structure_search import admission, finalists, incar_policy, input_writer, potcar
     from backend.structure_search import spec as spec_module
     from backend.structure_search import step_validity
     from backend.structure_search.prediction_plan import formula_text, reduce_composition
@@ -519,8 +519,17 @@ def _build(spec, *, request, provenance_request, runtime_settings, generator, ex
 
     ranks = settings.ranks_per_relaxation
     cutoff_record = incar_policy.search_cutoff_record(spec.elements)
-    ladder_record = incar_policy.incar_policy_record(cutoff_record, ranks)
-    incar_files = incar_policy.incar_texts(cutoff_record, ranks)
+    # Atoms per element in one formula unit: BMD's compositional treatments (DFT+U) depend on them.
+    unit = math.gcd(*spec.counts)
+    unit_counts = [count // unit for count in spec.counts]
+    # INCAR per-species tags (LDAU*) and the bridge's MAGMOM follow this order, which is
+    # INPUT.txt's atomType order and so the species order of every candidate POSCAR.
+    if [row["symbol"].split("_", 1)[0] for row in cutoff_record["potcars"]] != list(spec.elements):
+        raise SearchPlanError("The cutoff record's POTCAR order differs from the search's element order.",
+                              code=INVALID_PLAN_CODE)
+    ladder_record = incar_policy.incar_policy_record(cutoff_record, ranks, counts=unit_counts)
+    incar_files = incar_policy.incar_texts(cutoff_record, ranks, counts=unit_counts)
+    treatments = ladder_record.get("bmd_treatments")
     potcar_symbols = potcar.bmd_potcar_symbols(spec.elements)
     identities = {str(row["symbol"]): row for row in cutoff_record["potcars"]}
     potcar_spec_text = "".join(f"{potcar_symbols[element]}\n" for element in spec.elements)
@@ -564,7 +573,12 @@ def _build(spec, *, request, provenance_request, runtime_settings, generator, ex
             "defaults": defaults,
             "defaults_applied": from_defaults,
             "method": "USPEX 25.0 evolutionary search, fixed composition (calculationType 300)",
-            "theory": "plain PBE, non-magnetic",
+            "theory": (
+                "PBE with BMD's automatic treatments: "
+                + ", ".join(t["name"] for t in treatments["applied"])
+                + " (relaxation steps as BMD Geometry Optimisation, ranking step as BMD Static Energy)"
+                if treatments else "plain PBE, non-magnetic"
+            ),
             "cell_sizes": cell_sizes,
             "formula_units": [n // formula_atoms for n in cell_sizes],
             "energy_grade": incar_policy.SEARCH_ENERGY_GRADE,
@@ -654,11 +668,10 @@ def _build(spec, *, request, provenance_request, runtime_settings, generator, ex
             "status": "planned, not yet available",
             "candidates": spec_module.PLANNED_FINALIST_COUNT,
             "selection": "lowest search-grade energy per atom, structurally distinct",
-            "method": "BMD adaptive geometry relaxation, then a plain-PBE static energy",
-            "protocols": ["bmd_compute.geometry_relaxation/1", "bmd_compute.geometry_convergence/1"],
+            **finalists.final_evaluation_record(),
         },
         "not_implemented": [
-            "SLURM submission", "search monitoring", "finalist selection", "adaptive finalist relaxation",
+            "SLURM submission", "search monitoring", "finalist selection", "automatic finalist submission",
         ],
     }
     provenance = {
@@ -793,10 +806,11 @@ def _require_bridge_path(bridge_path: str) -> str:
     return path
 
 
-def _incar_lines_match(text: str, settings: Mapping[str, Any]) -> bool:
+def _incar_lines_match(text: str, settings: Mapping[str, Any], *, treatment_keys=()) -> bool:
     from backend.structure_search.incar_policy import render_incar
 
-    return sorted(text.splitlines()) == sorted(render_incar(dict(settings)).splitlines())
+    return sorted(text.splitlines()) == sorted(
+        render_incar(dict(settings), treatment_keys=treatment_keys).splitlines())
 
 
 def _require_consistent_record(record: Mapping[str, Any]) -> None:
@@ -806,9 +820,15 @@ def _require_consistent_record(record: Mapping[str, Any]) -> None:
     files = record["incar_files"]
     if sorted(files) != [f"INCAR_{row['step']}" for row in steps]:
         raise SearchPlanError("The plan's INCAR files do not match its ladder.", code=INVALID_PLAN_CODE)
+    treated = {
+        row["step"]: set(row.get("treatment_settings") or {})
+        for row in (record["screening_and_ranking"].get("bmd_treatments") or {}).get("steps", [])
+    }
     for row in steps:
         entry = files[f"INCAR_{row['step']}"]
-        if entry["sha256"] != _sha256_text(entry["text"]) or not _incar_lines_match(entry["text"], row["incar"]):
+        if entry["sha256"] != _sha256_text(entry["text"]) or not _incar_lines_match(
+            entry["text"], row["incar"], treatment_keys=treated.get(row["step"], ())
+        ):
             raise SearchPlanError(
                 f"The plan's INCAR_{row['step']} text does not match its step {row['step']} settings.",
                 code=INVALID_PLAN_CODE,

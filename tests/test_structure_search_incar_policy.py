@@ -323,7 +323,9 @@ def test_policy_record(si_record):
     decisions = {decision["topic"]: decision for decision in record["lab_decisions"]}
     assert set(decisions) == {
         "INCAR ladder", "KPAR", "Role of the ladder", "Validity of a search step", "KPAR and NCORE",
+        "Methodology of searches and of finalist energies",
     }
+    assert "origin must not change the methodology" in decisions["Methodology of searches and of finalist energies"]["rule"]
     assert decisions["INCAR ladder"]["date"] == decisions["KPAR"]["date"] == "2026-11-05"
     for topic in ("Role of the ladder", "Validity of a search step", "KPAR and NCORE"):
         assert decisions[topic]["date"] == "2026-11-06"

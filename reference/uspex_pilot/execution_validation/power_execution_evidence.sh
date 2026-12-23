@@ -165,7 +165,7 @@ for record in listing("search/bmd_step_validity"):
     if "validity.json" in listing(f"search/bmd_step_validity/{record}"):
         copy(f"search/bmd_step_validity/{record}/validity.json", cap=4 * MIB)
 
-# The launcher's scientific evidence archive (record, input POSCAR, output CONTCAR per step; text, small).
+# The launcher's scientific evidence archive (record, input POSCAR and INCAR, output CONTCAR per step; text, small).
 EVIDENCE = "search/bmd_evidence"
 copy(f"{EVIDENCE}/index.jsonl", cap=16 * MIB)
 for area in ("steps", "conflicts", "interrupted"):
@@ -174,7 +174,7 @@ for area in ("steps", "conflicts", "interrupted"):
             manifest["refused"].append(f"{EVIDENCE}/{area}/{entry}")
             continue
         present = listing(f"{EVIDENCE}/{area}/{entry}")
-        for name in ("record.json", "POSCAR", "CONTCAR"):
+        for name in ("record.json", "POSCAR", "CONTCAR", "INCAR"):
             if name in present:
                 copy(f"{EVIDENCE}/{area}/{entry}/{name}", cap=1 * MIB)
 manifest["evidence_staging"] = listing(f"{EVIDENCE}/.staging")

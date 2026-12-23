@@ -1306,7 +1306,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                         <h2>New Structure</h2>
                     </div>
                     <div class="summary-line">Search for low-energy crystal structures of a composition. Only the formula is needed.</div>
-                    <div class="summary-line" data-prediction-scope>Ambient pressure, non-magnetic, plain PBE. Compositions BMD would treat with spin polarisation, DFT+U or spin-orbit coupling are not supported yet.</div>
+                    <div class="summary-line" data-prediction-scope>Ambient pressure, PBE, with the automatic treatments BMD applies to the composition (spin polarisation, DFT+U, spin-orbit coupling).</div>
                 </div>
                 <div class="stage-status">
                     {% if prediction.error %}<span class="pill failed">Failed</span>{% elif prediction.plan %}<span class="pill ready">Planned</span>{% else %}<span class="pill">Pending</span>{% endif %}
@@ -1394,7 +1394,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
 
             <ol class="prediction-steps">
                 <li data-prediction-step="search"><strong>Search (search-grade).</strong> {{ plan.search.method }}, {{ plan.search.theory }}. Each candidate is screened by a five-step relaxation ladder, and USPEX ranks candidates by a search-grade single-point energy. This ladder is not BMD's geometry relaxation, and its energies are used only to rank candidates within the search.</li>
-                <li data-prediction-step="refinement"><strong>Finalist refinement (planned, not yet available).</strong> The {{ plan.refinement.candidates }} lowest-energy structurally distinct candidates will be relaxed with BMD's adaptive geometry relaxation and given a plain-PBE static energy.</li>
+                <li data-prediction-step="refinement"><strong>Finalist refinement (planned, not yet available).</strong> The {{ plan.refinement.candidates }} lowest-energy structurally distinct candidates will each get the ordinary BMD Compute Relaxed Energy calculation (BMD's adaptive geometry relaxation, then a static energy), with the same automatic treatments as any structure submitted directly.</li>
                 <li data-prediction-step="result"><strong>Result.</strong> The finalist with the lowest final static energy per atom, alongside the other ranked structures. A search cannot guarantee the global minimum.</li>
             </ol>
 

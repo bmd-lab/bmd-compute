@@ -102,7 +102,7 @@ def test_the_pinned_digest_is_the_planners_for_the_approved_search(kit):
     result = subprocess.run([sys.executable, "-W", "ignore", "-c", code], capture_output=True, text=True,
                             cwd=Path(kit.REPO), env=environment)
     digest, directives, launch, spec = json.loads(result.stdout.strip().splitlines()[-1])
-    assert digest == kit.EXECUTION_PLAN_DIGEST == "sha256:833779a03233b0f84c87ce989f23cee363d5443c63f91bed2b512dc949c27518"
+    assert digest == kit.EXECUTION_PLAN_DIGEST == "sha256:584b810d4b9b8b711f57dab87b3b17d3fe5ad4b0632001bac83b1c691b50f3ad"
     assert tuple(directives) == kit.EXECUTION_DIRECTIVES
     assert {key: launch[key] for key in kit.EXECUTION_LAUNCH} == kit.EXECUTION_LAUNCH
     assert {key: spec[key] for key in kit.EXECUTION_SPEC} == kit.EXECUTION_SPEC
@@ -332,7 +332,7 @@ def test_the_pinned_shared_digest_is_the_planners_for_the_approved_settings(kit)
     result = subprocess.run([sys.executable, "-W", "ignore", "-c", code], capture_output=True, text=True,
                             cwd=Path(kit.REPO), env=environment)
     digest, resources_sha256, directives, request, launch = json.loads(result.stdout.strip().splitlines()[-1])
-    assert digest == definition["plan_digest"] == "sha256:e80a947ca3311a5aeaf7ffeba0b8c5d9d915677cbbed3b5ce49b456e16fd5e47"
+    assert digest == definition["plan_digest"] == "sha256:e6837de7e1615bfdd6a9766ec3e3b8bcd9c262eeac865e52862a5f92d70bddfd"
     assert resources_sha256 == definition["resources_sha256"]
     assert tuple(directives) == definition["directives"] and "#SBATCH --exclusive" not in directives
     assert {key: request[key] for key in definition["request"]} == definition["request"]
@@ -341,6 +341,33 @@ def test_the_pinned_shared_digest_is_the_planners_for_the_approved_settings(kit)
         "STRUCTURE_SEARCH_LAUNCH_MODE": "srun_steps", "STRUCTURE_SEARCH_PARALLEL_RELAXATIONS": 3,
         "STRUCTURE_SEARCH_RANKS_PER_RELAXATION": 16, "STRUCTURE_SEARCH_EXCLUSIVE_NODE": False,
         "STRUCTURE_SEARCH_JOB_MEMORY": "32G"}
+
+
+def test_the_pinned_au_digest_is_the_planners_and_carries_bmds_soc_treatment(kit, tmp_path):
+    """The Au profile: the same search and allocation as the shared Si profile, for Au; step 5 is vasp_ncl."""
+
+    definition = kit.EXECUTION_PROFILES["execution_au_shared"]
+    shared = kit.EXECUTION_PROFILES["execution_shared"]
+    assert definition["formula"] == "Au"
+    for key in ("resources_sha256", "directives", "request", "launch", "configuration"):
+        assert definition[key] == shared[key], key
+    code = ("from backend.structure_search.planning import StructureSearchPlanRequest as R, plan_structure_search as p;"
+            "from backend.structure_search.job import resource_request_sha256 as h;"
+            "import json; r = p(R(formula='Au', min_atoms=2, max_atoms=2, num_generations=2, walltime='04:00:00'));"
+            "print(json.dumps([r.digest, h(r.plan), r.plan.record['screening_and_ranking']['bmd_treatments']]))")
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("BMD_")}
+    environment.update({"BMD_SEARCH_PARALLEL_RELAXATIONS": "3", "BMD_SEARCH_RANKS_PER_RELAXATION": "16",
+                        "BMD_SEARCH_EXCLUSIVE_NODE": "false", "BMD_SEARCH_JOB_MEMORY": "32G"})
+    result = subprocess.run([sys.executable, "-W", "ignore", "-c", code], capture_output=True, text=True,
+                            cwd=Path(kit.REPO), env=environment)
+    digest, resources_sha256, treatments = json.loads(result.stdout.strip().splitlines()[-1])
+    assert digest == definition["plan_digest"]
+    assert resources_sha256 == definition["resources_sha256"]
+    assert [row["executable"] for row in treatments["steps"]] == ["vasp_std"] * 4 + ["vasp_ncl"]
+    assert treatments["steps"][4]["start_moments"] == {"Au": [0.0, 0.0, 0.0]}
+    kit.setup(tmp_path / "root", execution="execution_au_shared")
+    assert kit.root_formula(tmp_path / "root") == "Au"
+    assert kit.search_body(tmp_path / "root")["formula"] == "Au"
 
 
 def test_setup_records_the_shared_profile_and_refuses_a_tampered_one(kit, tmp_path, shared_digest):
@@ -353,7 +380,7 @@ def test_setup_records_the_shared_profile_and_refuses_a_tampered_one(kit, tmp_pa
     (tmp_path / "root" / "VALIDATION_ROOT.json").write_text(json.dumps(marker))
     with pytest.raises(SystemExit, match="not the approved one"):
         kit.acceptance_profile(tmp_path / "root")
-    with pytest.raises(SystemExit, match="choose --execution or --execution-shared"):
+    with pytest.raises(SystemExit, match="choose one of --execution, --execution-shared and --execution-au-shared"):
         kit.main(["setup", str(tmp_path / "both"), "--execution", "--execution-shared"])
     assert not (tmp_path / "both").exists()
 

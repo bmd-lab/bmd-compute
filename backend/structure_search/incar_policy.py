@@ -5,8 +5,11 @@ provisionally as the *screening and ranking* methodology of the USPEX search.
 Its energies are search-grade. It is **not** BMD's geometry relaxation: the
 five lowest-energy distinct candidates are to be refined afterwards with BMD's
 adaptive geometry relaxation (``bmd_compute.geometry_relaxation/1`` with
-``bmd_compute.geometry_convergence/1``) and ranked by consistent plain-PBE
-static energies. That finalist stage is not implemented yet.
+``bmd_compute.geometry_convergence/1``) and a static energy: the ordinary
+BMD Compute Relaxed Energy calculation of their structures, with BMD's
+methodology for that structure (lab decision of 9 Dec 2026;
+``backend.structure_search.finalists``). Automatic finalist submission is
+not implemented yet.
 
 USPEX copies ``Specific/INCAR_1 .. INCAR_N`` unchanged into every candidate's
 calculation, one file per relaxation step. One INCAR set therefore has to work
@@ -82,10 +85,37 @@ Cutoffs, from the search's POTCARs (:func:`search_cutoff_record`):
 Examples: Si gives 250 / 350 / 620 eV (early / relaxation / ranking); Li2O
 (Li_sv, ENMAX 499.034 eV) gives 500 / 650 / 650 eV.
 
-Search-wide tags on every step (``search_wide_settings``): ``ISPIN = 1``,
-``NCORE = 4``, ``KPAR`` from ``KPAR_BY_STEP``, ``LWAVE`` and ``LCHARG`` off. No step sets ``PSTRESS`` (pressure comes from ``ExternalPressure`` in
-INPUT.txt, manual section 4.1), ``MAGMOM``, ``NBANDS``, ``NPAR``, ``LDAU``,
-``LSORBIT`` or ``IVDW``.
+Search-wide tags on every step (``search_wide_settings``): ``ISPIN = 1``
+(unless BMD's treatments set it, below), ``NCORE = 4``, ``KPAR`` from
+``KPAR_BY_STEP``, ``LWAVE`` and ``LCHARG`` off. No shared INCAR sets
+``PSTRESS`` (pressure comes from ``ExternalPressure`` in INPUT.txt, manual
+section 4.1), ``MAGMOM``, ``NBANDS`` or ``NPAR``; ``LDAU`` and ``LSORBIT``
+appear only where BMD's treatments set them, and ``IVDW`` never.
+
+BMD's automatic treatments (version 3). A search uses the same automatic
+treatments an ordinary BMD Desired Output calculation of its composition
+gets (``docs/methodology.md`` section 2), taken from BMD's own resolver
+(``default_treatments.resolve_composition_treatments``) and generators, never
+from a list here. Those that depend on the composition alone are carried by
+the ladder: spin polarisation, DFT+U and SOC. Each step receives what the
+treatments set in the BMD stage it corresponds to:
+
+- steps 1-4 (relaxations) receive what they set in BMD Geometry
+  Optimisation (for example ``ISPIN = 2``, the ``LDAU*`` tags and
+  ``LMAXMIX``; never SOC, which BMD does not apply to relaxations);
+- step 5 (ranking single point, from BMD's Static Energy) receives what they
+  set in the Static Energy (for SOC: ``LSORBIT``, ``LNONCOLLINEAR``,
+  ``ISYM = 0``, ``SAXIS``, ``GGA_COMPAT``, no ``ISPIN``).
+
+The composition is fixed, so every candidate of a search is ranked with the
+same Hamiltonian. Two parts of BMD's inputs depend on the candidate and are
+provided by the launch bridge (``treatments_record``): a non-collinear step
+runs ``vasp_ncl``, and the start moments BMD's generator gives each element
+are written as ``MAGMOM`` for each candidate's atoms. The DFT-D3 trigger
+depends on a structure's connectivity, so it is not part of a search's
+fitness; finalists receive it, with every other treatment, from the ordinary
+BMD calculation of their structure (``backend.structure_search.finalists``).
+A composition BMD applies no treatment to gets exactly the version-1 ladder.
 
 No value of the ladder is awaiting a lab decision
 (:data:`VALUES_NEEDING_LAB_DECISION` is empty).
@@ -116,7 +146,12 @@ from backend.structure_search.step_validity import STEP_VALIDITY, policy_record 
 
 
 INCAR_POLICY_ID = "bmd_compute.structure_search_incar"
-INCAR_POLICY_VERSION = 1
+# Version 2: the ranking step of a composition in BMD's SOC screen carries
+# BMD's SOC treatment. Version 3: every composition-level automatic
+# treatment BMD applies (spin polarisation, DFT+U, SOC) reaches the steps
+# as it reaches the corresponding BMD stages (see the module docstring).
+# Compositions BMD applies no treatment to get exactly the version-1 INCARs.
+INCAR_POLICY_VERSION = 3
 
 LAB_DECISIONS = (
     {
@@ -166,6 +201,18 @@ LAB_DECISIONS = (
         "decided_by": "Lee Burton",
         "recorded_in": "USPEX integration step 1 (this branch)",
         "rule": "Retain KPAR_BY_STEP and NCORE = 4 provisionally, subject to POWER validation.",
+    },
+    {
+        "topic": "Methodology of searches and of finalist energies",
+        "date": "2026-12-09",
+        "decided_by": "Lee Burton",
+        "recorded_in": "USPEX integration task: complete USPEX integration with BMD Compute's VASP methodology",
+        "rule": (
+            "BMD Compute's automatic VASP methodology is authoritative and unchanged. A structure's "
+            "origin must not change the methodology of its final energy: finalists get the ordinary "
+            "BMD Compute calculation (this supersedes 'plain-PBE static energies' above). Search "
+            "fitness uses consistent energies within a search, from BMD's treatments of the composition."
+        ),
     },
 )
 
@@ -236,12 +283,27 @@ RANKING_IONIC: Mapping[str, Any] = {"ISIF": 2, "IBRION": -1, "NSW": 0}
 # drops (docs/methodology.md section 9: not part of the declared methodology).
 OUTPUT_ONLY_STATIC_KEYS = frozenset({"NEDOS", "LORBIT", "LVTOT", "LAECHG", "LELF", "LVHAR"})
 
-# Keys that must never appear: pressure belongs in INPUT.txt; MAGMOM and
-# NBANDS depend on the structure and cannot be shared by every candidate; and
-# DFT+U, SOC and dispersion corrections are not part of v1 searches.
-# NPAR is forbidden because NCORE already sets the band parallelisation and
-# the two must not be combined.
+# Keys that must never appear in a shared INCAR: pressure belongs in
+# INPUT.txt; MAGMOM and NBANDS depend on the structure (MAGMOM is written for
+# each candidate by the launch bridge); NPAR is forbidden because NCORE
+# already sets the band parallelisation. LDAU, LSORBIT and IVDW appear only
+# when BMD's own automatic treatment of the composition sets them on that
+# step (``LadderStep.treatment_keys``); IVDW never does (DFT-D3 depends on a
+# structure's connectivity and is applied to finalists, not in the search).
 FORBIDDEN_KEYS = frozenset({"PSTRESS", "MAGMOM", "NBANDS", "LDAU", "LSORBIT", "IVDW", "NPAR"})
+
+# The composition-level treatments a search carries: BMD's spin-polarisation
+# screen, DFT+U rule and heavy-element SOC screen (docs/methodology.md
+# section 2). They are taken from BMD's resolver, never listed per element here.
+COMPOSITION_TREATMENTS = ("spin.composition_screen", "dftu.mp_oxide_fluoride", "soc.heavy_elements")
+TREATMENT_SOURCE = (
+    "backend.calculations.default_treatments.resolve_composition_treatments and BMD's input generators "
+    "(docs/methodology.md section 2)"
+)
+TREATMENT_UNSUPPORTED_CODE = "treatment_not_reproducible"
+# Executables (backend.workflows.VASP_STANDARD_EXECUTABLE / VASP_NCL_EXECUTABLE).
+STANDARD_EXECUTABLE = "vasp_std"
+NONCOLLINEAR_EXECUTABLE = "vasp_ncl"
 
 # BMD k-point policy: Gamma-centred meshes of reciprocal density 64 points per
 # reciprocal volume (pymatgen automatic_density_by_vol, which includes the 2 pi
@@ -314,6 +376,13 @@ class LadderStep:
     number: int
     source: str
     settings: Mapping[str, Any]
+    treatment_keys: frozenset = frozenset()
+    start_moments: Mapping[str, Any] | None = None
+    noncollinear: bool = False
+
+    @property
+    def spin_orbit(self) -> bool:
+        return bool(self.settings.get("LSORBIT"))
 
 
 class IncarPolicyError(CalculationValidationError):
@@ -425,6 +494,10 @@ def _element_of(symbol: str) -> str:
     return str(symbol).split("_", 1)[0]
 
 
+def _cutoff_elements(cutoff_record: Mapping[str, Any]) -> list[str]:
+    return [_element_of(row["symbol"]) for row in _require_cutoff_record(cutoff_record)["potcars"]]
+
+
 def _plain(value):
     # pymatgen returns ENCUT as a float (350.0); INCARs here write whole numbers.
     if isinstance(value, float) and value.is_integer() and abs(value) >= 1:
@@ -432,21 +505,91 @@ def _plain(value):
     return value
 
 
-@lru_cache(maxsize=32)
-def _bmd_stage_incars(symbols: tuple[str, ...], functional: str, metadata_digest: str) -> tuple[dict, dict]:
-    """BMD's generated INCARs for pass 1 and the static after it, for these POTCARs.
+@dataclass(frozen=True)
+class BmdStageInputs:
+    """BMD's generated INCARs for one search composition, with and without its automatic treatments.
 
-    Builds a placeholder cell with one atom of each element and asks BMD's
-    own input generators (POTCAR.spec mode, no POTCAR file is read) for the
-    INCARs of a BMD Standard Geometry Relaxation followed by a PBE Static
-    Energy. Only composition-level settings are used from them: every key
-    that depends on a structure is either absent for a non-magnetic PBE
-    stage or forbidden by FORBIDDEN_KEYS. ``metadata_digest`` only keys the
-    cache, so a change of ENMAX metadata regenerates the INCARs.
+    ``pass_1`` and ``static`` are the INCARs of BMD Geometry Optimisation
+    pass 1 and of the Static Energy after it, as an ordinary BMD calculation
+    of this composition gets them (automatic treatments applied).
+    ``plain_pass_1`` and ``plain_static`` are the same stages without
+    treatments; their difference is what the treatments set. ``MAGMOM`` is
+    taken out of every INCAR (it lists one value per atom) and kept per
+    element in ``pass_1_moments`` / ``static_moments`` (None when the stage
+    is neither spin-polarised nor non-collinear).
     """
 
+    elements: tuple[str, ...]
+    applied: tuple[Mapping[str, Any], ...]
+    pass_1: Mapping[str, Any]
+    static: Mapping[str, Any]
+    plain_pass_1: Mapping[str, Any]
+    plain_static: Mapping[str, Any]
+    pass_1_moments: tuple | None
+    static_moments: tuple | None
+
+
+def _placeholder_structure(elements: tuple[str, ...], counts: tuple[int, ...]):
     from pymatgen.core import Lattice, Structure
 
+    species = [element for element, count in zip(elements, counts) for _ in range(count)]
+    total = len(species)
+    coords = [[i / total] * 3 for i in range(total)]
+    return Structure(Lattice.cubic(4.0 * total), species, coords)
+
+
+def _moments_by_element(incar: Mapping[str, Any], structure, elements: tuple[str, ...]):
+    """``MAGMOM`` of a generated INCAR, one value per element, or None if the stage has no moments.
+
+    Refuses a MAGMOM that differs between atoms of one element: the launch
+    bridge writes one value per element for every candidate.
+    """
+
+    magmom = incar.get("MAGMOM")
+    noncollinear = bool(incar.get("LNONCOLLINEAR") or incar.get("LSORBIT"))
+    if not (noncollinear or incar.get("ISPIN") == 2):
+        return None  # VASP ignores MAGMOM in a non-spin-polarised collinear run
+    if magmom is None or len(magmom) != len(structure):
+        raise IncarPolicyError(
+            f"BMD's generator wrote MAGMOM {magmom!r} for {len(structure)} atoms.",
+            code=TREATMENT_UNSUPPORTED_CODE,
+        )
+    per_element: dict[str, Any] = {}
+    for site, value in zip(structure, magmom):
+        value = [float(x) for x in value] if noncollinear else float(value)
+        if noncollinear and len(value) != 3:
+            raise IncarPolicyError(f"BMD's non-collinear MAGMOM {magmom!r} is not three per atom.",
+                                   code=TREATMENT_UNSUPPORTED_CODE)
+        element = site.specie.symbol
+        if per_element.setdefault(element, value) != value:
+            raise IncarPolicyError(
+                f"BMD's generator gives the atoms of {element} different start moments ({magmom!r}); "
+                "the launch bridge writes one moment per element.",
+                code=TREATMENT_UNSUPPORTED_CODE,
+            )
+    return tuple(per_element[element] for element in elements)
+
+
+@lru_cache(maxsize=64)
+def _bmd_stage_incars(
+    symbols: tuple[str, ...], counts: tuple[int, ...], functional: str, metadata_digest: str
+) -> BmdStageInputs:
+    """BMD's generated INCARs for pass 1 and the static after it, for this composition.
+
+    Builds a placeholder cell with the composition's formula unit and runs it
+    through BMD's own path for a Desired Output: the composition-level
+    automatic treatments (``default_treatments.resolve_composition_treatments``:
+    element-screen spin, DFT+U, SOC; never always-on spin or the
+    connectivity DFT-D3, which a placeholder cell would misjudge), the frozen cutoffs
+    and BMD's input generators (POTCAR.spec mode, no POTCAR file is read).
+    Only composition-level settings are used: the treatments that depend on
+    composition alone (spin polarisation, DFT+U, SOC) and the INCARs. A
+    treatment that depends on the structure (DFT-D3, from bonded
+    connectivity) is refused here; finalists get it from the ordinary BMD
+    calculation (``finalists``). ``metadata_digest`` only keys the cache.
+    """
+
+    from backend.calculations.default_treatments import resolve_composition_treatments
     from backend.calculations.geometry_relaxation import (
         freeze_plane_wave_cutoffs,
         protocol_relaxation_stages,
@@ -455,46 +598,104 @@ def _bmd_stage_incars(symbols: tuple[str, ...], functional: str, metadata_digest
     from backend.calculations.potcar_record import input_set_potcar_symbols
     from backend.generated_inputs import generated_input_stage_previews
 
-    elements = [_element_of(symbol) for symbol in symbols]
-    coords = [[i / len(elements)] * 3 for i in range(len(elements))]
-    structure = Structure(Lattice.cubic(4.0 * len(elements)), elements, coords)
-    workflow = WorkflowSpec(stages=(
+    elements = tuple(_element_of(symbol) for symbol in symbols)
+    structure = _placeholder_structure(elements, counts)
+    base = WorkflowSpec(stages=(
         *protocol_relaxation_stages(),
         StageSpec(stage_type=StageType.STATIC, theory=Theory.PBE),
     ))
-    workflow = freeze_plane_wave_cutoffs(structure, workflow, potcar_functional=functional)
-    previews = generated_input_stage_previews(structure, workflow, potcar_functional=functional)
-    generated_symbols = tuple(input_set_potcar_symbols(previews[0]["input_set"]))
+    resolution = resolve_composition_treatments(structure, base)
+    applied = tuple(
+        {"consideration_id": t.consideration_id, "name": t.display_name, "stages": list(t.stage_indices)}
+        for t in resolution.applied_treatments
+    )
+    unexpected = sorted({t["consideration_id"] for t in applied} - set(COMPOSITION_TREATMENTS))
+    if unexpected or resolution.omitted_treatments:
+        raise IncarPolicyError(
+            "BMD applies a treatment to this composition that a search's shared INCARs cannot carry: "
+            f"{', '.join(unexpected) or 'an omitted treatment'}.",
+            code=TREATMENT_UNSUPPORTED_CODE,
+        )
+
+    def previews(workflow):
+        frozen = freeze_plane_wave_cutoffs(structure, workflow, potcar_functional=functional)
+        return generated_input_stage_previews(structure, frozen, potcar_functional=functional)
+
+    treated = previews(resolution.resolved_workflow)
+    plain = previews(base) if applied else treated
+    generated_symbols = tuple(input_set_potcar_symbols(treated[0]["input_set"]))
     if generated_symbols != symbols:
         raise IncarPolicyError(
             f"BMD's generator selected POTCARs {list(generated_symbols)}, but the search's "
             f"cutoff record has {list(symbols)}.",
             code=BMD_STAGE_MISMATCH_CODE,
         )
-    pass_1 = {key: _plain(value) for key, value in dict(previews[0]["input_set"].incar).items()}
-    static = {key: _plain(value) for key, value in dict(previews[2]["input_set"].incar).items()}
-    return pass_1, static
+
+    def incar(preview):
+        return {key: _plain(value) for key, value in dict(preview["input_set"].incar).items()}
+
+    pass_1, static = incar(treated[0]), incar(treated[2])
+    pass_1_moments = _moments_by_element(pass_1, structure, elements)
+    static_moments = _moments_by_element(static, structure, elements)
+    stripped = [
+        {key: value for key, value in settings.items() if key != "MAGMOM"}
+        for settings in (pass_1, static, incar(plain[0]), incar(plain[2]))
+    ]
+    return BmdStageInputs(
+        elements=elements, applied=applied,
+        pass_1=stripped[0], static=stripped[1], plain_pass_1=stripped[2], plain_static=stripped[3],
+        pass_1_moments=pass_1_moments, static_moments=static_moments,
+    )
 
 
-def bmd_stage_settings(cutoff_record: Mapping[str, Any]) -> tuple[dict, dict]:
-    """(pass-1 INCAR, static-after-relaxation INCAR) BMD writes for this search's POTCARs.
+def bmd_stage_inputs(cutoff_record: Mapping[str, Any], *, counts: Iterable[int] | None = None) -> BmdStageInputs:
+    """BMD's stage INCARs for this search's POTCARs and composition (:class:`BmdStageInputs`).
 
-    The pass-1 INCAR must use exactly the search's resolved relaxation cutoff;
-    otherwise the two were resolved from different metadata and the search is
-    refused (``BMD_STAGE_MISMATCH_CODE``).
+    ``counts`` are the atoms of each element in one formula unit, in the
+    cutoff record's element order (default: one of each). Compositional
+    treatments such as DFT+U depend on them, so a search plan always passes
+    them. The pass-1 INCAR must use exactly the search's resolved relaxation
+    cutoff; otherwise the two were resolved from different metadata and the
+    search is refused (``BMD_STAGE_MISMATCH_CODE``).
     """
 
     record = _require_cutoff_record(cutoff_record)
     symbols = tuple(str(row["symbol"]) for row in record["potcars"])
+    counts = tuple(int(n) for n in counts) if counts is not None else (1,) * len(symbols)
+    if len(counts) != len(symbols) or any(n < 1 for n in counts):
+        raise ValueError(f"counts {counts} do not match the elements of the cutoff record")
     digest = str((record.get("metadata") or {}).get("digest", ""))
-    pass_1, static = _bmd_stage_incars(symbols, str(record["functional"]), digest)
-    if int(pass_1.get("ENCUT", -1)) != int(record["ENCUT"]):
+    inputs = _bmd_stage_incars(symbols, counts, str(record["functional"]), digest)
+    if int(inputs.pass_1.get("ENCUT", -1)) != int(record["ENCUT"]):
         raise IncarPolicyError(
-            f"BMD's Geometry Optimisation resolved ENCUT {pass_1.get('ENCUT')} eV for these "
+            f"BMD's Geometry Optimisation resolved ENCUT {inputs.pass_1.get('ENCUT')} eV for these "
             f"POTCARs, but the search's cutoff record has {record['ENCUT']} eV.",
             code=BMD_STAGE_MISMATCH_CODE,
         )
-    return dict(pass_1), dict(static)
+    return inputs
+
+
+def bmd_stage_settings(cutoff_record: Mapping[str, Any], *, counts: Iterable[int] | None = None) -> tuple[dict, dict]:
+    """(pass-1 INCAR, static-after-relaxation INCAR) BMD writes for this search (without MAGMOM)."""
+
+    inputs = bmd_stage_inputs(cutoff_record, counts=counts)
+    return dict(inputs.pass_1), dict(inputs.static)
+
+
+def _treatment_settings(treated: Mapping[str, Any], plain: Mapping[str, Any]) -> dict[str, Any]:
+    """What BMD's treatments set in one stage: keys added or changed relative to the plain stage."""
+
+    # ISPIN: BMD's SOC stages omit it (handled per step); output-only flags are not part of the ladder.
+    removed = sorted(set(plain) - set(treated) - {"ISPIN"} - OUTPUT_ONLY_STATIC_KEYS)
+    if removed:
+        raise IncarPolicyError(
+            f"BMD's treatments remove {', '.join(removed)} from a stage; the ladder cannot follow that.",
+            code=TREATMENT_UNSUPPORTED_CODE,
+        )
+    return {key: value for key, value in treated.items() if plain.get(key, _MISSING) != value}
+
+
+_MISSING = object()
 
 
 def _sorted(settings: Mapping[str, Any]) -> dict[str, Any]:
@@ -504,37 +705,70 @@ def _sorted(settings: Mapping[str, Any]) -> dict[str, Any]:
 def incar_ladder(
     cutoff_record: Mapping[str, Any],
     ranks: int = DEFAULT_RANKS_PER_RELAXATION,
+    *,
+    counts: Iterable[int] | None = None,
 ) -> tuple[LadderStep, ...]:
     """The five-step INCAR ladder for one search (see the module docstring).
 
     ``cutoff_record`` is the search's resolved cutoff record
-    (:func:`search_cutoff_record`). ``ranks`` is the MPI rank count of one
-    relaxation; it does not change the INCARs and only checks that every
-    step's KPAR and NCORE are valid for it.
+    (:func:`search_cutoff_record`); ``counts`` the atoms per element of one
+    formula unit (:func:`bmd_stage_inputs`). ``ranks`` is the MPI rank count
+    of one relaxation; it does not change the INCARs and only checks that
+    every step's KPAR and NCORE are valid for it.
+
+    BMD's automatic treatments of the composition reach every step as they
+    reach the BMD stage the step corresponds to: the relaxation steps 1-4
+    get what BMD's treatments set in Geometry Optimisation, the ranking step
+    5 what they set in the Static Energy.
     """
 
     for step in range(1, NUM_STEPS + 1):
         wide = search_wide_settings(step)
         validate_parallel_tags(wide["KPAR"], wide["NCORE"], ranks)
     cutoffs = ladder_cutoffs(cutoff_record)
-    pass_1, static = bmd_stage_settings(cutoff_record)
+    inputs = bmd_stage_inputs(cutoff_record, counts=counts)
+    relaxation_treatment = _treatment_settings(inputs.pass_1, inputs.plain_pass_1)
+    static_treatment = _treatment_settings(inputs.static, inputs.plain_static)
 
-    manual = [
-        {key: (cutoffs[value] if key == "ENCUT" else value) for key, value in step.items()}
-        for step in MANUAL_STEPS
-    ]
-    ranking = {key: value for key, value in static.items() if key not in OUTPUT_ONLY_STATIC_KEYS}
+    manual = []
+    for step in MANUAL_STEPS:
+        settings = {key: (cutoffs[value] if key == "ENCUT" else value) for key, value in step.items()}
+        clash = sorted(key for key in relaxation_treatment if key in settings)
+        if clash:
+            raise IncarPolicyError(
+                f"BMD's relaxation treatment sets {', '.join(clash)}, which the manual steps also set.",
+                code=TREATMENT_UNSUPPORTED_CODE,
+            )
+        settings.update(_sorted(relaxation_treatment))
+        manual.append(settings)
+    ranking = {key: value for key, value in inputs.static.items() if key not in OUTPUT_ONLY_STATIC_KEYS}
     ranking.update(RANKING_IONIC)
     ranking.update(RANKING_SMEARING)
     ranking["ENCUT"] = cutoffs["ranking"]
-    rows = (*manual, _sorted(pass_1), _sorted(ranking))
+    rows = (*manual, _sorted(inputs.pass_1), _sorted(ranking))
+    treatments = (*[relaxation_treatment] * 4, static_treatment)
+    moments = (*[inputs.pass_1_moments] * 4, inputs.static_moments)
 
     steps = []
     for index, (source, settings) in enumerate(zip(STEP_SOURCES, rows), start=1):
+        noncollinear = bool(settings.get("LNONCOLLINEAR") or settings.get("LSORBIT"))
         wide = search_wide_settings(index)
+        if noncollinear:
+            wide.pop("ISPIN")  # BMD's SOC stages omit ISPIN (backend/workflows.py)
+        elif "ISPIN" in settings:
+            wide["ISPIN"] = settings["ISPIN"]  # BMD's spin treatment decides ISPIN
         merged = {key: value for key, value in settings.items() if key not in wide}
         merged.update(wide)
-        steps.append(LadderStep(number=index, source=source, settings=merged))
+        step_moments = moments[index - 1]
+        if (step_moments is not None) != (noncollinear or merged.get("ISPIN") == 2):
+            raise IncarPolicyError(f"Step {index} has no start moments for its spin treatment.",
+                                   code=TREATMENT_UNSUPPORTED_CODE)
+        steps.append(LadderStep(
+            number=index, source=source, settings=merged,
+            treatment_keys=frozenset(treatments[index - 1]),
+            start_moments=None if step_moments is None else dict(zip(inputs.elements, step_moments)),
+            noncollinear=noncollinear,
+        ))
     return tuple(steps)
 
 
@@ -638,10 +872,16 @@ def require_potcars_match_cutoff_record(
         )
 
 
-def render_incar(settings: Mapping[str, Any]) -> str:
-    """INCAR text with one ``KEY = value`` line per setting, in the given order."""
+def render_incar(settings: Mapping[str, Any], *, treatment_keys: Iterable[str] = ()) -> str:
+    """INCAR text with one ``KEY = value`` line per setting, in the given order.
 
-    forbidden = sorted(FORBIDDEN_KEYS & set(settings))
+    ``treatment_keys`` admits otherwise forbidden keys that BMD's automatic
+    treatments set on this step (``LDAU``, ``LSORBIT``); ``MAGMOM`` is never
+    admitted (the launch bridge writes it per candidate).
+    """
+
+    allowed = frozenset(treatment_keys) - {"MAGMOM"}
+    forbidden = sorted((FORBIDDEN_KEYS - allowed) & set(settings))
     if forbidden:
         raise ValueError(f"Structure-search INCARs must not set {', '.join(forbidden)}")
     return "".join(f"{key} = {_incar_value(value)}\n" for key, value in settings.items())
@@ -650,12 +890,14 @@ def render_incar(settings: Mapping[str, Any]) -> str:
 def incar_texts(
     cutoff_record: Mapping[str, Any],
     ranks: int = DEFAULT_RANKS_PER_RELAXATION,
+    *,
+    counts: Iterable[int] | None = None,
 ) -> dict[str, str]:
     """``{"INCAR_1": text, ...}`` for every ladder step of one search."""
 
     return {
-        f"INCAR_{step.number}": render_incar(step.settings)
-        for step in incar_ladder(cutoff_record, ranks)
+        f"INCAR_{step.number}": render_incar(step.settings, treatment_keys=step.treatment_keys)
+        for step in incar_ladder(cutoff_record, ranks, counts=counts)
     }
 
 
@@ -663,20 +905,61 @@ def write_incar_files(
     specific_dir: str | Path,
     cutoff_record: Mapping[str, Any],
     ranks: int = DEFAULT_RANKS_PER_RELAXATION,
+    *,
+    counts: Iterable[int] | None = None,
 ) -> list[Path]:
     """Write ``INCAR_1 .. INCAR_N`` for one search into ``specific_dir`` (which must exist)."""
 
     paths = []
-    for name, text in incar_texts(cutoff_record, ranks).items():
+    for name, text in incar_texts(cutoff_record, ranks, counts=counts).items():
         path = Path(specific_dir) / name
         path.write_text(text, encoding="utf-8")
         paths.append(path)
     return paths
 
 
+def treatments_record(
+    cutoff_record: Mapping[str, Any], *, counts: Iterable[int] | None = None
+) -> dict[str, Any] | None:
+    """BMD's automatic treatments of this search's composition and how each step carries them.
+
+    None when BMD applies none (the search's INCARs are then the plain
+    ladder). Per step: the INCAR keys the treatments set, the executable
+    (``vasp_ncl`` for a non-collinear step) and the start moments per element
+    that the launch bridge writes as ``MAGMOM`` for each candidate.
+    """
+
+    inputs = bmd_stage_inputs(cutoff_record, counts=counts)
+    if not inputs.applied:
+        return None
+    ladder = incar_ladder(cutoff_record, counts=counts)
+    return {
+        "source": TREATMENT_SOURCE,
+        "applied": [dict(t) for t in inputs.applied],
+        "elements": list(inputs.elements),
+        "formula_unit_counts": None if counts is None else [int(n) for n in counts],
+        "rule": "steps 1-4 carry BMD's Geometry Optimisation treatments; step 5 BMD's Static Energy treatments",
+        "steps": [
+            {
+                "step": step.number,
+                "treatment_settings": {key: step.settings.get(key) for key in sorted(step.treatment_keys)},
+                "executable": NONCOLLINEAR_EXECUTABLE if step.noncollinear else STANDARD_EXECUTABLE,
+                "noncollinear": step.noncollinear,
+                "start_moments": None if step.start_moments is None else dict(step.start_moments),
+            }
+            for step in ladder
+        ],
+        "per_candidate_incar": "MAGMOM: each element's start moment for each of its atoms, in the "
+                               "candidate POSCAR's order, appended by the launch bridge",
+        "verified_on_power": False,
+    }
+
+
 def incar_policy_record(
     cutoff_record: Mapping[str, Any],
     ranks: int = DEFAULT_RANKS_PER_RELAXATION,
+    *,
+    counts: Iterable[int] | None = None,
 ) -> dict[str, Any]:
     """JSON-safe record of one search's ladder, for provenance.
 
@@ -687,13 +970,15 @@ def incar_policy_record(
     search adds to or changes in BMD's generated pass-1 INCAR (KPAR).
     ``energy_grade`` and ``equivalent_to_bmd_adaptive_relaxation`` mark every
     energy of the ladder as search-grade; ``step_validity`` is the lab's
-    validity policy and whether it is enforced yet.
+    validity policy and whether it is enforced yet. ``bmd_treatments``
+    (only when BMD applies any) is :func:`treatments_record`.
     """
 
-    ladder = incar_ladder(cutoff_record, ranks)
-    pass_1, _ = bmd_stage_settings(cutoff_record)
+    ladder = incar_ladder(cutoff_record, ranks, counts=counts)
+    pass_1, _ = bmd_stage_settings(cutoff_record, counts=counts)
     step_4 = ladder[3].settings
     additions = {key: value for key, value in step_4.items() if pass_1.get(key, object()) != value}
+    treatments = treatments_record(cutoff_record, counts=counts)
     return {
         "policy_id": INCAR_POLICY_ID,
         "policy_version": INCAR_POLICY_VERSION,
@@ -729,6 +1014,7 @@ def incar_policy_record(
         "bmd_standard_steps": list(BMD_STANDARD_STEPS),
         "bmd_standard_max_kresol": BMD_STANDARD_MAX_KRESOL,
         "values_needing_lab_decision": dict(VALUES_NEEDING_LAB_DECISION),
+        **({"bmd_treatments": treatments} if treatments else {}),
     }
 
 
@@ -737,6 +1023,9 @@ def _incar_value(value) -> str:
         return ".TRUE." if value else ".FALSE."
     if isinstance(value, float):
         return repr(value)
+    if isinstance(value, (list, tuple)):
+        # A vector tag such as SAXIS is written as VASP reads it: "0 0 1".
+        return " ".join(_incar_value(item) for item in value)
     return str(value)
 
 
@@ -757,6 +1046,7 @@ __all__ = [
     "LAB_DECISIONS",
     "LadderStep",
     "MANUAL_STEPS",
+    "NONCOLLINEAR_EXECUTABLE",
     "NUM_STEPS",
     "OUTPUT_ONLY_STATIC_KEYS",
     "POTCAR_ENMAX_MISMATCH_CODE",
@@ -764,6 +1054,11 @@ __all__ = [
     "RANKING_SMEARING",
     "EQUIVALENT_TO_BMD_ADAPTIVE_RELAXATION",
     "SEARCH_ENERGY_GRADE",
+    "COMPOSITION_TREATMENTS",
+    "STANDARD_EXECUTABLE",
+    "TREATMENT_UNSUPPORTED_CODE",
+    "BmdStageInputs",
+    "bmd_stage_inputs",
     "STEP_ROLES",
     "STEP_SOURCES",
     "STEP_VALIDITY",
@@ -783,6 +1078,7 @@ __all__ = [
     "require_spec_matches_ladder",
     "search_cutoff_record",
     "search_wide_settings",
+    "treatments_record",
     "validate_parallel_tags",
     "write_incar_files",
 ]

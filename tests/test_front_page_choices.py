@@ -155,9 +155,6 @@ def test_bad_formula_is_explained_and_redisplayed(client):
 @pytest.mark.parametrize(
     ("formula", "code"),
     [
-        ("Fe2O3", "structure_search_spin_screen_element"),
-        ("Bi2Se3", "structure_search_soc_screen_element"),
-        ("WO3", "structure_search_soc_screen_element"),
         ("LiNaKRbCs", "structure_search_too_many_elements"),
     ],
 )
@@ -166,6 +163,13 @@ def test_out_of_scope_compositions_are_refused_by_the_spec(client, formula, code
     assert response.status_code == 400
     assert response.context["prediction"]["error"]["diagnostic"]["code"] == code
     assert response.context["prediction"]["plan"] is None
+
+
+@pytest.mark.parametrize("formula", ["Au", "Fe2O3", "WO2", "Bi2Se3"])
+def test_compositions_bmd_treats_automatically_are_planned(client, formula):
+    response = client.post("/predict", data={"formula": formula})
+    assert response.status_code == 200
+    assert "BMD's automatic treatments" in response.context["prediction"]["plan"]["search"]["theory"]
 
 
 def test_preview_offers_no_pressure_and_ignores_a_posted_one(client):

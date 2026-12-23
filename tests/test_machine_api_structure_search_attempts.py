@@ -139,7 +139,7 @@ def test_scope_attempt_id_and_formula_are_checked_before_any_write(client, token
     body = search_body(client, tokens)
     assert put_search(client, tokens["planner"], new_id(), body).status_code == 403  # no prepare scope
     assert put_search(client, tokens["preparer"], "NOT-A-UUID", body).status_code == 422
-    unsupported = {"formula": "Fe2O3", "expected_plan_digest": "sha256:" + "0" * 64}
+    unsupported = {"formula": "LiNaKRbCs", "expected_plan_digest": "sha256:" + "0" * 64}
     response = put_search(client, tokens["preparer"], new_id(), unsupported)
     assert response.status_code == 422 and response.json()["error"]["code"] == "calculation_invalid"
     assert everything(state_dir) == []

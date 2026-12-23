@@ -3,11 +3,11 @@
 ``spec.StructureSearchSpec`` checks that a search request is well formed.
 This module decides the narrower question of whether bmd-compute *supports*
 it. The scope is the lab decision of 6 Nov 2026: fixed-composition,
-ambient-pressure, non-magnetic, plain-PBE searches. Version 2 accepts only:
+ambient-pressure PBE searches. Version 4 accepts only:
 
 - ``calculationType = 300`` (fixed-composition 3D bulk crystal search);
-- PBE;
-- non-magnetic calculations (``ISPIN = 1`` on every step);
+- PBE, without a user-requested spin setting (``spin_polarized`` stays
+  false: spin is BMD's automatic decision, as in a Desired Output);
 - zero external pressure (``ExternalPressure = 0``);
 - at most ``MAX_ELEMENTS`` elements, ``MAX_CELL_ATOMS`` atoms per cell and
   ``MAX_GENERATIONS`` generations (provisional v1 support limits);
@@ -15,29 +15,17 @@ ambient-pressure, non-magnetic, plain-PBE searches. Version 2 accepts only:
   steps 4 and 5 at BMD's k-point density (``incar_policy.require_spec_matches_ladder``);
 - elements that have a BMD POTCAR mapping (``potcar.bmd_potcar_symbol``).
 
-Non-magnetic is checked against the same composition screens the rest of
-bmd-compute uses for automatic treatments (``docs/methodology.md``
-section 2), because a search's INCARs are fixed for every candidate and
-cannot switch treatments on per structure:
-
-- an element in BMD's spin-polarisation screen
-  (``SPIN_TRIGGER_ELEMENT_CLASSES``) is rejected: an ordinary BMD
-  calculation of the same material would be spin-polarised and may be
-  magnetic, so a non-magnetic search would rank candidates with a different
-  Hamiltonian from the one used afterwards. (From method-considerations
-  policy v8 every structure's own BMD calculation is spin-polarised, but
-  searches keep this element screen for spin: lab decision, Dec 2026;
-  ``default_treatments.resolve_composition_treatments``);
-- a composition for which BMD's automatic DFT+U rule
-  (``dft_u_policy.evaluate_dft_u``) decides "apply" is rejected for the same
-  reason;
-- an element in BMD's heavy-element spin-orbit screen
-  (``SOC_TRIGGER_ELEMENT_CLASSES``) is rejected: BMD evaluates the static
-  energy of such a material with SOC, which a plain-PBE search and its
-  plain-PBE finalist ranking cannot reproduce.
-
-These are BMD's own composition screens, the ones its automatic treatments
-use; admission adds no element list of its own.
+No composition is refused for the automatic treatments BMD would apply to
+it. BMD's composition-level treatments (spin polarisation, DFT+U, SOC;
+``docs/methodology.md`` section 2) are carried by the search's INCARs and
+launch bridge exactly as BMD applies them (``incar_policy``, version 3);
+version 2 refused all three and version 3 refused spin and DFT+U. If BMD's
+treatment of a composition cannot be reproduced in shared INCARs, the plan
+is refused by ``incar_policy`` with code ``treatment_not_reproducible``
+instead of being searched with a different Hamiltonian.
+The treatments come from ``default_treatments.resolve_composition_treatments``
+(composition level only: element-screen spin, DFT+U, SOC; never always-on
+spin or the connectivity DFT-D3).
 
 The DFT-D3 dispersion trigger depends on a structure's bonded
 connectivity, which a search does not have in advance; it is not evaluated
@@ -49,7 +37,6 @@ that names the reason, and a ``diagnostic["code"]`` from this module.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 
 from backend.calculations.registry import CalculationValidationError
 from backend.structure_search.potcar import unmapped_elements
@@ -63,7 +50,11 @@ from backend.structure_search.spec import (
 ADMISSION_POLICY_ID = "bmd_compute.structure_search_admission"
 # Version 2 (6 Nov 2026): adds the ambient-pressure, spin-orbit, size and
 # ladder checks. Version 1 was never used to run a search.
-ADMISSION_POLICY_VERSION = 2
+# Version 3: compositions in BMD's SOC screen are accepted and carry BMD's
+# SOC treatment (incar_policy version 2) instead of being rejected.
+# Version 4: compositions BMD spin-polarises or applies DFT+U to are accepted
+# too and carry those treatments (incar_policy version 3).
+ADMISSION_POLICY_VERSION = 4
 
 # Provisional v1 support limits (bmd-compute proposals, not lab decisions).
 MAX_ELEMENTS = 4
@@ -73,6 +64,7 @@ MAX_GENERATIONS = 200
 UNSUPPORTED_CALCULATION_TYPE_CODE = "structure_search_calculation_type_not_supported"
 UNSUPPORTED_THEORY_CODE = "structure_search_theory_not_supported"
 SPIN_POLARIZED_NOT_SUPPORTED_CODE = "structure_search_spin_not_supported"
+# Retired codes (versions 2-3 refused these compositions), kept for reading old diagnostics.
 SPIN_SCREEN_ELEMENT_CODE = "structure_search_spin_screen_element"
 DFT_U_COMPOSITION_CODE = "structure_search_dft_u_composition"
 UNKNOWN_ELEMENT_CODE = "structure_search_unknown_element"
@@ -126,7 +118,8 @@ def require_admissible_search(spec: StructureSearchSpec) -> StructureSearchSpec:
         )
     if spec.spin_polarized:
         raise StructureSearchAdmissionError(
-            "Spin-polarised structure searches are not supported yet; searches run non-magnetic (ISPIN = 1).",
+            "A structure search cannot request spin polarisation: BMD decides it from the composition, "
+            "as for any Desired Output, and the search applies BMD's decision.",
             code=SPIN_POLARIZED_NOT_SUPPORTED_CODE,
         )
 
@@ -179,37 +172,8 @@ def require_admissible_search(spec: StructureSearchSpec) -> StructureSearchSpec:
             elements=unmapped,
         )
 
-    spin_elements = _spin_screen_elements(spec.elements)
-    if spin_elements:
-        raise StructureSearchAdmissionError(
-            "Structure searches run non-magnetic, but BMD treats "
-            f"{', '.join(spin_elements)} as spin-polarised in its other calculations. "
-            "Searches containing these elements are not supported yet.",
-            code=SPIN_SCREEN_ELEMENT_CODE,
-            suggestion="Spin-polarised searches are planned after the non-magnetic version works.",
-            elements=spin_elements,
-        )
-
-    dft_u = _dft_u_record(spec)
-    if dft_u.get("decision") == "apply":
-        triggering = list(dft_u.get("triggering_elements") or [])
-        raise StructureSearchAdmissionError(
-            "BMD applies DFT+U to this composition in its other calculations "
-            f"({', '.join(triggering)} with {dft_u.get('deciding_anion')}); "
-            "DFT+U structure searches are not supported yet.",
-            code=DFT_U_COMPOSITION_CODE,
-            elements=triggering,
-            gate=dft_u.get("gate"),
-        )
-    soc_elements = _soc_screen_elements(spec.elements)
-    if soc_elements:
-        raise StructureSearchAdmissionError(
-            "Structure searches are plain PBE, but BMD evaluates the energy of materials "
-            f"containing {', '.join(soc_elements)} with spin-orbit coupling. "
-            "Searches containing these elements are not supported yet.",
-            code=SOC_SCREEN_ELEMENT_CODE,
-            elements=soc_elements,
-        )
+    # Compositions BMD treats automatically (spin polarisation, DFT+U, SOC) are admitted:
+    # the INCAR ladder and the launch bridge apply BMD's treatments (incar_policy.treatments_record).
 
     return spec
 
@@ -226,18 +190,6 @@ def _unknown_elements(elements) -> list[str]:
     return unknown
 
 
-def _spin_screen_elements(elements) -> list[str]:
-    from backend.calculations.method_considerations import SPIN_TRIGGER_ELEMENT_CLASSES
-
-    return [symbol for symbol in elements if symbol in SPIN_TRIGGER_ELEMENT_CLASSES]
-
-
-def _soc_screen_elements(elements) -> list[str]:
-    from backend.calculations.method_considerations import SOC_TRIGGER_ELEMENT_CLASSES
-
-    return [symbol for symbol in elements if symbol in SOC_TRIGGER_ELEMENT_CLASSES]
-
-
 def admission_scope_record() -> dict:
     """JSON-safe description of what this admission policy accepts."""
 
@@ -248,10 +200,11 @@ def admission_scope_record() -> dict:
         "theory": THEORY_PBE,
         "spin_polarized": False,
         "external_pressure_gpa": 0.0,
-        "composition_screens": [
-            "bmd_compute spin-polarisation screen (method_considerations.SPIN_TRIGGER_ELEMENT_CLASSES)",
-            "bmd_compute heavy-element SOC screen (method_considerations.SOC_TRIGGER_ELEMENT_CLASSES)",
-            "bmd_compute.dft_u policy (dft_u_policy.evaluate_dft_u)",
+        "composition_screens": [],
+        "applied_treatments": [
+            "BMD's automatic treatments of the composition (spin polarisation, DFT+U, SOC), from "
+            "default_treatments.resolve_composition_treatments, on the steps BMD applies them to "
+            "(incar_policy.treatments_record)",
         ],
         "not_screened": ["DFT-D3 dispersion (depends on a structure's bonded connectivity)"],
         "limits": {
@@ -261,16 +214,6 @@ def admission_scope_record() -> dict:
             "status": "provisional",
         },
     }
-
-
-def _dft_u_record(spec: StructureSearchSpec) -> dict:
-    from pymatgen.core import Composition
-
-    from backend.calculations.dft_u_policy import evaluate_dft_u
-
-    composition = Composition(dict(zip(spec.elements, spec.counts)))
-    # evaluate_dft_u reads only ``.composition`` from its argument.
-    return evaluate_dft_u(SimpleNamespace(composition=composition))
 
 
 __all__ = [

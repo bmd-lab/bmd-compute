@@ -43,12 +43,8 @@ from backend.calculations.registry import (
 )
 from backend.generated_inputs import preview_generated_inputs
 from backend.phonons.workflow import PHONON_FORCE_AUTO_ISPIN, PHONON_FORCE_BMD_INCAR_AMENDMENTS
-from backend.structure_search import admission as search_admission
-from backend.structure_search.admission import (
-    StructureSearchAdmissionError,
-    require_admissible_search,
-)
-from backend.structure_search.incar_policy import search_wide_settings
+from backend.structure_search.admission import require_admissible_search
+from backend.structure_search.incar_policy import incar_ladder, search_cutoff_record, search_wide_settings
 from backend.structure_search.spec import StructureSearchSpec
 
 
@@ -343,18 +339,25 @@ def _search_spec(elements, counts):
         max_atoms=4 * sum(counts),
         num_generations=10,
         stop_criterion=5,
-        kresol_start=(0.12, 0.10, 0.08, 0.04, 0.04),
+        kresol_start=(0.12, 0.10, 0.08, 0.04, 0.02),
         walltime="24:00:00",
     )
 
 
-def test_structure_search_stays_ispin_1_and_refuses_spin_screen_elements():
+def test_structure_search_keeps_the_element_screen_for_spin():
+    """Searches keep element-screen spin (lab decision, Dec 2026), never always-on spin.
+
+    On the USPEX stack (structure-search admission v4) spin-screen compositions
+    are admitted and searched spin-polarised by the element screen; every other
+    composition stays ``ISPIN = 1`` on every step.
+    """
+
     for step in range(1, 6):
         assert search_wide_settings(step)["ISPIN"] == 1
     require_admissible_search(_search_spec(("Si", "O"), (1, 2)))
-    with pytest.raises(StructureSearchAdmissionError) as excinfo:
-        require_admissible_search(_search_spec(("Fe", "O"), (2, 3)))
-    assert excinfo.value.code == search_admission.SPIN_SCREEN_ELEMENT_CODE
+    require_admissible_search(_search_spec(("Fe", "O"), (2, 3)))
+    assert {step.settings["ISPIN"] for step in incar_ladder(search_cutoff_record(("Si", "O")), counts=(1, 2))} == {1}
+    assert {step.settings["ISPIN"] for step in incar_ladder(search_cutoff_record(("Fe", "O")), counts=(2, 3))} == {2}
 
 
 # --------------------------------------------------------------------------

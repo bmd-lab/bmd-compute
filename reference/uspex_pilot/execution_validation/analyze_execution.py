@@ -760,7 +760,7 @@ def verify_archive(files: Path, manifest: dict, steps: list[dict], chains: dict[
             unverifiable.append(folder.name)
             continue
         own = []
-        for name, key in (("POSCAR", "input_structure"), ("CONTCAR", "output_structure")):
+        for name, key in (("POSCAR", "input_structure"), ("CONTCAR", "output_structure"), ("INCAR", "input_incar")):
             facts = record.get(key) or {}
             path = folder / name
             if facts.get("archived"):
@@ -965,6 +965,82 @@ DOCUMENTED_IMPORTS = {
                 "cannot use different POTCARs; the job reaches it while checking its prepared inputs "
                 "(verify_execution_binding -> render_input_text -> admission)",
 }
+
+
+def _expected_magmom(moments: dict, poscar: str | None) -> str | None:
+    """MAGMOM for a candidate, computed here independently: each element's moment for each of its atoms."""
+
+    lines = (poscar or "").splitlines()
+    if len(lines) < 7:
+        return None
+    species, counts = lines[5].split(), lines[6].split()
+    if not all(c.isdigit() for c in counts) or species != list(moments) or len(species) != len(counts):
+        return None
+    values: list[float] = []
+    for element, count in zip(species, counts):
+        moment = moments[element]
+        values += ([float(x) for x in moment] if isinstance(moment, list) else [float(moment)]) * int(count)
+    words, i = [], 0
+    while i < len(values):
+        j = i
+        while j < len(values) and values[j] == values[i]:
+            j += 1
+        text = f"{values[i]:.12g}"
+        words.append(text if j - i == 1 else f"{j - i}*{text}")
+        i = j
+    return "MAGMOM = " + " ".join(words)
+
+
+def treatment_execution(files: Path, expected: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """(status, detail): every archived step ran the executable and the INCAR the frozen plan prescribes.
+
+    From the plan (``expected``): the five shared INCAR texts and BMD's treatments (executables and start
+    moments per step; None when BMD applies none, as for Si). From the evidence: each step record's argv, the
+    INCAR it archived (as VASP ran it) and its input POSCAR. A step with start moments must have exactly the
+    plan's INCAR plus the MAGMOM line computed here from its POSCAR; a step without must have exactly the
+    plan's INCAR. Records written before INCARs were archived are ``missing``.
+    """
+
+    texts = expected["incar_texts"]
+    rows = {row["step"]: row for row in ((expected.get("treatments") or {}).get("steps") or [])}
+    root = files / "search" / "bmd_evidence" / "steps"
+    checked, problems, without_incar = 0, [], []
+    executables: dict[str, dict[str, int]] = {}
+    for folder in sorted(root.glob("*")) if root.is_dir() else []:
+        record = _json(folder / "record.json")
+        if not isinstance(record, dict) or (record.get("launch") or {}).get("argv") is None:
+            continue
+        step, launch = record.get("step"), record["launch"]
+        row = rows.get(step) or {}
+        want = row.get("executable", "vasp_std")
+        ran = launch["argv"][-1]
+        executables.setdefault(str(step), {}).setdefault(ran, 0)
+        executables[str(step)][ran] += 1
+        if ran != want:
+            problems.append(f"{folder.name}: step {step} ran {ran}, the plan prescribes {want}")
+        incar = _text(folder / "INCAR")
+        if incar is None:
+            without_incar.append(folder.name)
+            continue
+        line = _expected_magmom(row["start_moments"], _text(folder / "POSCAR")) if row.get("start_moments") else None
+        if row.get("start_moments") and line is None:
+            problems.append(f"{folder.name}: no MAGMOM can be computed from its POSCAR")
+            continue
+        if launch.get("incar_appended") != line:
+            problems.append(f"{folder.name}: appended {launch.get('incar_appended')!r}, expected {line!r}")
+        plan_text = texts.get(f"INCAR_{step}")
+        if incar != (plan_text or "") + (f"{line}\n" if line else ""):
+            problems.append(f"{folder.name}: the INCAR VASP ran is not the plan's INCAR_{step}"
+                            + (" plus the candidate's MAGMOM" if line else ""))
+        checked += 1
+    detail = {"checked": checked, "without_archived_incar": without_incar, "executables_by_step": executables,
+              "treatments": [t.get("consideration_id") for t in (expected.get("treatments") or {}).get("applied", [])],
+              "problems": problems}
+    if problems:
+        return FAILED, detail
+    if not checked or without_incar:
+        return MISSING, detail
+    return VERIFIED, detail
 
 
 def isolation_check(status: dict | None) -> tuple[str, dict[str, Any]]:
@@ -1879,6 +1955,11 @@ def analyse(evidence: Path, expected: dict[str, Any], *, pinning_supplement: dic
     }
     report.add("identities", "the job, job script, acknowledgement and INCAR ladder are the frozen ones",
                VERIFIED if all(identity.values()) else FAILED, identity)
+    if "incar_texts" in expected:  # roots made before INCARs were archived are analysed as before
+        treatment_status, treatment_detail = treatment_execution(files, expected)
+        report.add("treatments", "every step ran the plan's executable and INCAR (with BMD's per-candidate MAGMOM "
+                   "where the plan's treatments prescribe it), as archived when VASP started",
+                   treatment_status, treatment_detail)
 
     # Classification of the ending, from several sources (never SLURM's COMPLETED alone).
     generations_ok = any(c["check"] == "generations" and c["status"] == VERIFIED for c in report.checks)
