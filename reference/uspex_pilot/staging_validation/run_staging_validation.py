@@ -124,7 +124,9 @@ EXECUTION_WALLTIME = "04:00:00"
 # Structure-search admission v4 and INCAR policy v3 (compositions searched with BMD's automatic treatments:
 # spin, DFT+U, SOC) and the finalist record changed the recorded policies and so the digests again; Si's
 # inputs and resource request are unchanged.
-EXECUTION_PLAN_DIGEST = "sha256:584b810d4b9b8b711f57dab87b3b17d3fe5ad4b0632001bac83b1c691b50f3ad"
+# INCAR policy v4 and search-defaults policy v3 (16 Dec 2026: step 5 is the BMD Static standard, tetrahedron and
+# KresolStart 0.020, without SOC) changed the digests, INPUT.txt and INCAR_5; the resource requests are unchanged.
+EXECUTION_PLAN_DIGEST = "sha256:52131317deb97ca93efcc5f33031a9037c5bc933c4fe957a2a6f2af500479bd1"
 EXECUTION_DIRECTIVES = (
     "#SBATCH -p leeburton-pool", "#SBATCH --account=power-leeburton-users_v2", "#SBATCH --qos=owner100d",
     "#SBATCH --time=04:00:00", "#SBATCH --nodes=1", "#SBATCH --ntasks=192", "#SBATCH --exclusive",
@@ -154,10 +156,10 @@ EXECUTION_PROFILES = {
     "execution_au_shared": {
         "flag": "--execution-au-shared",
         "formula": "Au",
-        "note": "SOC execution acceptance: a 2-atom, two-generation Au search (relaxation steps 1-4 without SOC, "
-                "ranking step 5 non-collinear with BMD's SOC static settings and zero MAGMOM per candidate) on 48 "
-                "cores of a shared node (3 x 16 ranks)",
-        "plan_digest": "sha256:3b93a15fac54f3e32750353509952ceff45ba12dd9db9f2371faee93461038bc",
+        "note": "Au execution acceptance: a 2-atom, two-generation Au search (every step collinear; SOC reaches "
+                "Au's finalists, not the search ranking, INCAR policy v4) on 48 cores of a shared node "
+                "(3 x 16 ranks)",
+        "plan_digest": "sha256:d56bd8238a4be79b7996bd7d9666f552de74b3ce237eaff651de80af11e94d6a",
         "resources_sha256": "sha256:d4eaedfd95cdb2c797dbf637c7abb1264c82a0185ad6652051a413c3b6bea56f",
         "directives": (
             "#SBATCH -p leeburton-pool", "#SBATCH --account=power-leeburton-users_v2", "#SBATCH --qos=owner100d",
@@ -173,7 +175,7 @@ EXECUTION_PROFILES = {
     "execution_shared": {
         "flag": "--execution-shared",
         "note": "scientific execution acceptance: the same Si search on 48 cores of a shared node (3 x 16 ranks)",
-        "plan_digest": "sha256:e6837de7e1615bfdd6a9766ec3e3b8bcd9c262eeac865e52862a5f92d70bddfd",
+        "plan_digest": "sha256:7cff081f3a2bc8fc1e0668fe72e55bc92e76dfe40b4e21d18ca53388d00dc5ee",
         "resources_sha256": "sha256:d4eaedfd95cdb2c797dbf637c7abb1264c82a0185ad6652051a413c3b6bea56f",
         "directives": (
             "#SBATCH -p leeburton-pool", "#SBATCH --account=power-leeburton-users_v2", "#SBATCH --qos=owner100d",

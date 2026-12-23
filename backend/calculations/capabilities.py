@@ -61,7 +61,7 @@ COMBINATION_LEGACY_RECORD_ONLY = "legacy_record_only"
 # this producer read; see docs/calculation_architecture.md.
 STRUCTURE_SEARCH_DEFAULTS_POLICY = {
     "policy_id": "bmd_compute.structure_search_defaults",
-    "policy_version": 2,
+    "policy_version": 3,
     "status": "provisional",
 }
 STRUCTURE_SEARCH_ADMISSION_SCOPE = {
@@ -75,7 +75,7 @@ STRUCTURE_SEARCH_ADMISSION_SCOPE = {
     "applied_treatments": [
         "BMD's automatic treatments of the composition (spin polarisation, DFT+U, SOC), from "
         "default_treatments.resolve_composition_treatments, on the steps BMD applies them to "
-        "(incar_policy.treatments_record)",
+        "(incar_policy.treatments_record); SOC reaches finalists only, not the search ranking",
     ],
     "not_screened": ["DFT-D3 dispersion (depends on a structure's bonded connectivity)"],
     "limits": {

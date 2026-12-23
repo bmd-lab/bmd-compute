@@ -576,7 +576,10 @@ def _build(spec, *, request, provenance_request, runtime_settings, generator, ex
             "theory": (
                 "PBE with BMD's automatic treatments: "
                 + ", ".join(t["name"] for t in treatments["applied"])
-                + " (relaxation steps as BMD Geometry Optimisation, ranking step as BMD Static Energy)"
+                + " (relaxation steps as BMD Geometry Optimisation, ranking step as BMD Static Energy"
+                + (", SOC on finalists only" if any(t["consideration_id"] == "soc.heavy_elements"
+                                                   for t in treatments["applied"]) else "")
+                + ")"
                 if treatments else "plain PBE, non-magnetic"
             ),
             "cell_sizes": cell_sizes,
