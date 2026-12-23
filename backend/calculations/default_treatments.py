@@ -206,7 +206,6 @@ def resolve_default_treatments(
     """
 
     normalized_base = validate_workflow_spec(base_workflow)
-    phase_diagram = phase_diagram_recipe.is_phase_diagram_recipe(normalized_base.recipe)
     payload = _method_consideration_payload(structure, workflow=normalized_base)
     return _resolve_from_payload(normalized_base, payload, desired_output=desired_output)
 
@@ -247,6 +246,7 @@ def _resolve_from_payload(
     *,
     desired_output: str | None,
 ) -> ResolvedDefaultWorkflow:
+    phase_diagram = phase_diagram_recipe.is_phase_diagram_recipe(normalized_base.recipe)
     dimensionality = dict(
         ((payload.get("structure_observations") or {}).get("dimensionality") or {})
     )
@@ -377,7 +377,6 @@ def _resolve_from_payload(
             stages,
             applied,
             consideration_ids,
-            make_treatment=_recipe_treatment,
         )
         # A dispersion trigger the recipe removed is not applicable here (and
         # never shown as an advisory to add it).
@@ -419,26 +418,6 @@ def _resolve_from_payload(
         dft_u=dft_u_evaluation,
         omitted_treatments=tuple(omitted),
         recipe_policy=recipe_policy,
-    )
-
-
-def _recipe_treatment(
-    consideration_id: str,
-    modifier: Modifier,
-    stages: Iterable[StageSpec],
-) -> AppliedDefaultTreatment:
-    """A treatment a recipe applies itself to every stage (phase-diagram spin)."""
-
-    resolved = []
-    for index, stage in enumerate(stages, start=1):
-        _validate_automatic_stage(stage, modifier=modifier, consideration_id=consideration_id)
-        resolved.append(_stage_application(index, stage))
-    return AppliedDefaultTreatment(
-        consideration_id=consideration_id,
-        modifier=modifier,
-        display_name=modifier_display_name(modifier),
-        stage_indices=tuple(application["stage_index"] for application in resolved),
-        stage_applications=tuple(resolved),
     )
 
 

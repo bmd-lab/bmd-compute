@@ -79,7 +79,7 @@ def _member_row(member: dict) -> dict[str, Any]:
     plan = member.get("plan") or {}
     source = member.get("source") or {}
     removed = plan.get("removed_dispersion_triggers") or []
-    treatments = ["Spin Polarised (recipe)"]
+    treatments = ["Spin Polarised"]
     if plan.get("dft_u"):
         treatments.append("+U")
     if "soc" in (plan.get("modifiers") or []):

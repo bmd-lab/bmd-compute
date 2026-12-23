@@ -8,15 +8,16 @@ spin-polarised PBE single points on BMD-relaxed (possibly PBE-D3) or
 MP-relaxed geometries.
 
 The recipe is the ``energy_only`` stage shape resolved with BMD's ordinary
-automatic treatments (+U policy, SOC rule, cutoffs, admission, the static
-k-point rule) with two differences, both applied here after the shared
-resolution so that they hold whatever the general rules become:
+automatic treatments (always-on spin, +U policy, SOC rule, cutoffs,
+admission, the static k-point rule), checked and changed here after the
+shared resolution so that it holds whatever the general rules become:
 
-* **Always spin-polarised.** The existing Spin Polarised modifier is put on
-  every stage, whatever the element-based spin screen says. Starting moments
-  follow the existing BMD rule for Spin Polarised stages (pymatgen/Materials
-  Project defaults; ``docs/methodology.md`` section 6). This does not rely on
-  any BMD-wide always-on spin change.
+* **Always spin-polarised (checked).** BMD's always-on spin rule
+  (``spin.always_on``, method considerations policy v8) already puts the Spin
+  Polarised modifier on every stage, SOC stages included, with the
+  pymatgen/Materials Project default starting moments (``docs/methodology.md``
+  section 6; Lee Burton, 19 Dec 2026). The recipe no longer applies spin
+  itself; it refuses a plan with a stage that is not Spin Polarised.
 * **Never dispersion-corrected.** Every dispersion treatment is removed from
   every stage, whichever rule triggered it (the 2D connectivity rule, a 0D
   rule, or any later one). If a dispersion setting is still present after
@@ -39,11 +40,10 @@ POLICY_ID = "bmd_compute.phase_diagram_static"
 POLICY_VERSION = 1
 POLICY = f"{POLICY_ID}/{POLICY_VERSION}"
 
-# The consideration under which the recipe itself applies Spin Polarised.
-ALWAYS_SPIN_CONSIDERATION_ID = "phase_diagram.always_spin_polarised"
 # Every BMD dispersion trigger is a Method Consideration with this prefix.
 DISPERSION_CONSIDERATION_PREFIX = "dispersion."
 DISPERSION_REFUSED_CODE = "phase_diagram_static_dispersion_present"
+SPIN_REFUSED_CODE = "phase_diagram_static_not_spin_polarised"
 DISPERSION_NOT_APPLICABLE_REASON = (
     "The phase-diagram static never applies a dispersion correction "
     "(plain PBE across the whole hull)."
@@ -95,29 +95,15 @@ def _without_dispersion(stage: StageSpec) -> StageSpec:
     )
 
 
-def _with_spin(stage: StageSpec) -> StageSpec:
-    return StageSpec(
-        stage_type=stage.stage_type,
-        theory=stage.theory,
-        modifiers=frozenset({*stage.modifiers, Modifier.SPIN_POLARIZED}),
-        label=stage.label,
-        options=stage.options,
-    )
-
-
 def apply_phase_diagram_recipe(
     stages: Iterable[StageSpec],
     applied: Iterable[Any],
     consideration_ids: Iterable[str],
-    *,
-    make_treatment,
 ) -> tuple[tuple[StageSpec, ...], list[Any], dict[str, Any]]:
-    """Apply the recipe's two differences after the shared resolution.
+    """Remove dispersion and check spin after the shared resolution.
 
     ``applied`` are the shared resolution's ``AppliedDefaultTreatment``
-    objects; ``make_treatment(consideration_id, modifier, stages)`` builds one
-    (kept in ``default_treatments`` to avoid an import cycle). Returns the
-    stages, the applied treatments and the recipe record.
+    objects. Returns the stages, the applied treatments and the recipe record.
     """
 
     stages = tuple(stages)
@@ -140,16 +126,17 @@ def apply_phase_diagram_recipe(
     stages = tuple(_without_dispersion(stage) for stage in stages)
     applied = [treatment for treatment in applied if treatment.modifier is not Modifier.DISPERSION]
 
-    spin_by_screen = any(treatment.modifier is Modifier.SPIN_POLARIZED for treatment in applied)
-    stages = tuple(_with_spin(stage) for stage in stages)
-    if not spin_by_screen:
-        applied.append(make_treatment(ALWAYS_SPIN_CONSIDERATION_ID, Modifier.SPIN_POLARIZED, stages))
-
+    require_spin_polarised(stages)
     require_no_dispersion(stages)
+    spin_consideration_ids = sorted(
+        str(treatment.consideration_id)
+        for treatment in applied
+        if treatment.modifier is Modifier.SPIN_POLARIZED
+    )
     record = recipe_record(
         removed_dispersion_triggers=triggered,
         dispersion_removed_from_stages=stripped_stage_indices,
-        spin_also_triggered_by_screen=spin_by_screen,
+        spin_consideration_ids=spin_consideration_ids,
     )
     return stages, applied, record
 
@@ -166,11 +153,26 @@ def require_no_dispersion(stages: Iterable[StageSpec]) -> None:
         )
 
 
+def require_spin_polarised(stages: Iterable[StageSpec]) -> None:
+    """Refuse a phase-diagram plan with a stage that is not Spin Polarised."""
+
+    missing = [
+        index for index, stage in enumerate(stages, start=1)
+        if Modifier.SPIN_POLARIZED not in stage.modifiers
+    ]
+    if missing:
+        raise CalculationValidationError(
+            "A phase-diagram static must be spin-polarised; the plan is refused.",
+            suggestion="This is a BMD Compute fault; report it rather than retrying.",
+            diagnostic={"code": SPIN_REFUSED_CODE, "stage_indices": missing},
+        )
+
+
 def recipe_record(
     *,
     removed_dispersion_triggers: Iterable[str] = (),
     dispersion_removed_from_stages: Iterable[int] = (),
-    spin_also_triggered_by_screen: bool = False,
+    spin_consideration_ids: Iterable[str] = (),
 ) -> dict[str, Any]:
     return {
         "recipe": RECIPE,
@@ -179,13 +181,13 @@ def recipe_record(
         "level_of_theory": LEVEL_OF_THEORY,
         "spin": {
             "modifier": Modifier.SPIN_POLARIZED.value,
-            "applied_by": "recipe",
-            "consideration_id": ALWAYS_SPIN_CONSIDERATION_ID,
-            "also_triggered_by_spin_screen": bool(spin_also_triggered_by_screen),
+            "applied_by": "BMD-wide always-on spin rule (checked by the recipe)",
+            "consideration_ids": list(spin_consideration_ids),
             "initial_magnetic_moments": (
-                "BMD rule for Spin Polarised stages: pymatgen/Materials Project "
-                "default moments (docs/methodology.md section 6)"
+                "pymatgen/Materials Project default moments on every stage, SOC "
+                "stages included (docs/methodology.md section 6)"
             ),
+            "refusal": "the plan is refused if a stage is not Spin Polarised",
         },
         "dispersion": {
             "applied": False,
@@ -204,7 +206,6 @@ def recipe_record_from_flow_spec(flow_spec: Mapping[str, Any] | None) -> dict[st
 
 
 __all__ = [
-    "ALWAYS_SPIN_CONSIDERATION_ID",
     "DISPERSION_CONSIDERATION_PREFIX",
     "DISPERSION_NOT_APPLICABLE_REASON",
     "DISPERSION_REFUSED_CODE",
@@ -214,10 +215,12 @@ __all__ = [
     "POLICY_ID",
     "POLICY_VERSION",
     "RECIPE",
+    "SPIN_REFUSED_CODE",
     "apply_phase_diagram_recipe",
     "is_phase_diagram_recipe",
     "recipe_record",
     "recipe_record_from_flow_spec",
     "require_no_dispersion",
+    "require_spin_polarised",
     "stage_has_dispersion",
 ]

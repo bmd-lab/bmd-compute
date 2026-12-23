@@ -21,9 +21,11 @@ Output `phase_diagram_static` (policy `bmd_compute.phase_diagram_static/1`,
 - the same automatic treatments as the established static (+U policy, SOC
   rule, cutoffs, admission) and the static k-point rule
   `bmd_compute.static_kpoints/1` (Gamma-centred, spacing 0.020 1/A);
-- **always Spin Polarised**, applied by the recipe itself whatever the
-  element-based spin screen says, with BMD's standard starting moments
-  (`methodology.md` section 6). A static that also receives SOC runs
+- **always Spin Polarised**, by BMD's always-on spin rule (`spin.always_on`),
+  with the pymatgen/Materials Project default starting moments on every
+  stage, SOC stages included (`methodology.md` section 6; Lee Burton,
+  19 Dec 2026). The recipe checks it and refuses a plan with a stage that is
+  not Spin Polarised. A static that also receives SOC runs
   noncollinear (`vasp_ncl`): no `ISPIN` is written and the spin polarisation
   is the non-zero vector starting moments. A molecular oxygen solid starts
   ferromagnetic and may converge to a ferromagnetic rather than the

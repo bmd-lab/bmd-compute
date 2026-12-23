@@ -1,9 +1,10 @@
 """The phase-diagram static recipe: always spin-polarised, never dispersion-corrected.
 
 These tests plan through BMD Compute's own planner (``main.plan_calculation_request``)
-and read the generated INCAR. The no-dispersion tests run three ways: with the
-2D connectivity rule as it is, with a 0D-connectivity trigger added (as draft
-PR #101 does), and with every dispersion trigger forced on for every structure.
+and read the generated INCAR. Spin comes from BMD's always-on spin rule and is
+checked by the recipe. The no-dispersion tests run with the 2D and 0D (#101)
+connectivity rules as they are, and with every dispersion trigger forced on
+for every structure.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ from compute_api.projection import plan_stage_previews
 from phase_diagram import planning
 
 RECIPE = phase_diagram_recipe.RECIPE
-ZERO_D = "dispersion.zero_dimensional_connectivity"
+ZERO_D = default_treatments.DISPERSION_ZERO_DIMENSIONAL_CONSIDERATION_ID
 TWO_D = default_treatments.DISPERSION_CONSIDERATION_ID
 
 
@@ -143,7 +144,7 @@ def test_every_phase_diagram_static_is_spin_polarised(name, structure):
     else:
         assert int(incar["ISPIN"]) == 2
     policy = plan.submission_spec["flow_spec"]["automatic_treatments"]["recipe_policy"]
-    assert policy["spin"]["applied_by"] == "recipe"
+    assert policy["spin"]["consideration_ids"] == [default_treatments.SPIN_CONSIDERATION_ID]
     assert policy["policy_id"] == phase_diagram_recipe.POLICY_ID
     assert policy["policy_version"] == phase_diagram_recipe.POLICY_VERSION
 
@@ -152,9 +153,9 @@ def test_every_phase_diagram_static_is_spin_polarised(name, structure):
 def test_soc_statics_outside_the_spin_screen_start_from_magnetic_moments(name, structure):
     """Lee, 19 Dec 2026: pymatgen-initialised default moments everywhere, SOC included.
 
-    Outside the element spin screen the recipe still makes the SOC static Spin
-    Polarised, so it starts from the non-zero pymatgen/MP vector moments and
-    may relax to zero within VASP.
+    Outside the element spin screen BMD's always-on spin rule still makes the
+    SOC static Spin Polarised, so it starts from the non-zero pymatgen/MP vector
+    moments and may relax to zero within VASP.
     """
 
     assert not structure_triggers_spin_screen(structure)
@@ -166,18 +167,32 @@ def test_soc_statics_outside_the_spin_screen_start_from_magnetic_moments(name, s
     assert any(abs(component) > 0 for moment in incar["MAGMOM"] for component in moment)
     record = plan.submission_spec["flow_spec"]["automatic_treatments"]
     spin_ids = [t["consideration_id"] for t in record["applied_treatments"] if t["modifier"] == Modifier.SPIN_POLARIZED.value]
-    assert spin_ids == [phase_diagram_recipe.ALWAYS_SPIN_CONSIDERATION_ID]
+    assert spin_ids == [default_treatments.SPIN_CONSIDERATION_ID]
     planning.check_plan(plan)
 
 
-def test_spin_is_applied_by_the_recipe_not_the_spin_screen():
-    plan = _plan(_fcc("Cu", 3.61))
-    treatments = plan.submission_spec["flow_spec"]["automatic_treatments"]["applied_treatments"]
-    spin = [t for t in treatments if t["modifier"] == Modifier.SPIN_POLARIZED.value]
-    assert [t["consideration_id"] for t in spin] == [phase_diagram_recipe.ALWAYS_SPIN_CONSIDERATION_ID]
-    # The ordinary Relaxed Energy of the same structure stays non-spin-polarised.
-    ordinary = _plan(_fcc("Cu", 3.61), "relaxed_energy")
-    assert all(Modifier.SPIN_POLARIZED not in stage.modifiers for stage in ordinary.workflow_spec.stages)
+def test_spin_comes_from_the_bmd_wide_rule_and_matches_energy_only():
+    """The recipe applies no spin of its own: the static equals energy_only's spin."""
+
+    for structure in (_fcc("Cu", 3.61), _pbte()):
+        plan = _plan(structure)
+        treatments = plan.submission_spec["flow_spec"]["automatic_treatments"]["applied_treatments"]
+        spin = [t for t in treatments if t["modifier"] == Modifier.SPIN_POLARIZED.value]
+        assert [t["consideration_id"] for t in spin] == [default_treatments.SPIN_CONSIDERATION_ID]
+        ordinary = _plan(structure, "energy_only")
+        assert plan.workflow_spec.stages[-1].modifiers == ordinary.workflow_spec.stages[-1].modifiers
+        recipe_incar, ordinary_incar = _final_incar(plan), _final_incar(ordinary)
+        for key in ("ISPIN", "MAGMOM", "LNONCOLLINEAR", "LSORBIT"):
+            assert recipe_incar.get(key) == ordinary_incar.get(key), key
+
+
+def test_a_stage_that_is_not_spin_polarised_is_refused():
+    from backend.calculations.models import StageSpec, StageType, Theory
+
+    stage = StageSpec(stage_type=StageType.STATIC, theory=Theory.PBE, modifiers=frozenset())
+    with pytest.raises(CalculationValidationError) as raised:
+        phase_diagram_recipe.require_spin_polarised([stage])
+    assert raised.value.diagnostic["code"] == phase_diagram_recipe.SPIN_REFUSED_CODE
 
 
 def test_phase_diagram_static_uses_the_static_kpoint_rule():
@@ -243,36 +258,16 @@ def test_no_dispersion_even_when_every_trigger_fires(forced_triggers, name, buil
     assert set(policy["dispersion"]["removed_triggers"]) == {TWO_D, ZERO_D}
 
 
-def test_a_zero_dimensional_trigger_alone_is_also_removed(monkeypatch):
-    """#101 adds D3 for 0D structures under its own consideration ID."""
+def test_the_zero_dimensional_trigger_is_removed_and_recorded():
+    """#101 (now on main) adds D3 for 0D structures under its own consideration ID."""
 
-    original_payload = default_treatments._method_consideration_payload
-    original_apply = default_treatments._apply_dispersion
-
-    def payload(structure, *, workflow):
-        result = dict(original_payload(structure, workflow=workflow))
-        result["considerations"] = [*result.get("considerations", ()), {"id": ZERO_D}]
-        return result
-
-    def apply(stages):
-        stages, treatment = original_apply(stages)
-        if treatment is not None:
-            treatment = default_treatments.AppliedDefaultTreatment(
-                consideration_id=ZERO_D,
-                modifier=treatment.modifier,
-                display_name=treatment.display_name,
-                stage_indices=treatment.stage_indices,
-                stage_applications=treatment.stage_applications,
-            )
-        return stages, treatment
-
-    monkeypatch.setattr(default_treatments, "_method_consideration_payload", payload)
-    monkeypatch.setattr(default_treatments, "DISPERSION_CONSIDERATION_ID", ZERO_D)
-    monkeypatch.setattr(default_treatments, "_apply_dispersion", apply)
     ordinary = _plan(_molecular_o2(), "relaxed_energy")
+    applied = ordinary.submission_spec["flow_spec"]["automatic_treatments"]["applied_treatments"]
+    assert ZERO_D in [t["consideration_id"] for t in applied]
     assert any(Modifier.DISPERSION in stage.modifiers for stage in ordinary.workflow_spec.stages)
     policy = _assert_no_dispersion(_plan(_molecular_o2()))
     assert policy["dispersion"]["removed_triggers"] == [ZERO_D]
+    assert policy["dispersion"]["removed_from_stages"] == [1]
 
 
 def test_a_dispersion_setting_that_survives_is_refused(monkeypatch):

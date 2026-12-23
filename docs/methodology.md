@@ -63,12 +63,12 @@ The energy-producing choices differ as follows:
   `bmd_compute.phase_diagram_static/1`) is planned only by the Phase diagram
   feature (`phase_diagram.md`). It is the Energy only stage on an already
   relaxed geometry, resolved with the automatic treatments of section 2 and
-  the static k-point rule of section 4, with two differences applied after
-  that resolution (`backend/calculations/phase_diagram_recipe.py`): the Spin
-  Polarised modifier is put on the stage whatever the spin screen says
-  (starting moments as in section 6), and every dispersion treatment is
-  removed whichever rule triggered it; a plan that still carries one is
-  refused. Level of theory: spin-polarised PBE single points on BMD-relaxed
+  the static k-point rule of section 4, checked and changed after that
+  resolution (`backend/calculations/phase_diagram_recipe.py`): the stage must
+  be Spin Polarised, which the always-on spin rule of section 2 already makes
+  it (starting moments as in section 6), and every dispersion treatment is
+  removed whichever rule triggered it; a plan that is not spin-polarised, or
+  still carries a dispersion setting, is refused. Level of theory: spin-polarised PBE single points on BMD-relaxed
   (possibly PBE-D3) or MP-relaxed geometries (Lee Burton, 18 Dec 2026).
 - **Custom** runs exactly the stages and Advanced Options the user chooses
   (below).

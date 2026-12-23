@@ -1642,7 +1642,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
         {% endif %}
 
         <section class="stage">
-            <div class="summary-line" data-phase-diagram-methods>Methods: {{ pd.methods.level_of_theory }}. Rationale ({{ pd.methods.decided_by }}): {{ pd.methods.justification }} Spin Polarised is applied to every phase by this recipe, starting from BMD's standard moments, so a molecular oxygen solid starts ferromagnetic and may converge to a ferromagnetic rather than the antiferromagnetic state. Limitations: a 0 K hull of the phases calculated; no temperature, pressure or chemical-potential effects.</div>
+            <div class="summary-line" data-phase-diagram-methods>Methods: {{ pd.methods.level_of_theory }}. Rationale ({{ pd.methods.decided_by }}): {{ pd.methods.justification }} Every phase is Spin Polarised, by BMD's always-on spin rule, starting from BMD's standard moments, so a molecular oxygen solid starts ferromagnetic and may converge to a ferromagnetic rather than the antiferromagnetic state. Limitations: a 0 K hull of the phases calculated; no temperature, pressure or chemical-potential effects.</div>
             {% if pd.view == "group" and pd.gas_label %}
             <div class="summary-line" data-phase-diagram-gas-label>{{ pd.methods.gas_label }}</div>
             {% endif %}

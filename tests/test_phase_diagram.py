@@ -722,7 +722,7 @@ def test_review_page_shows_members_cost_and_confirmation(client, store):
     assert html.count("data-phase-diagram-member=") == 4
     assert "BMD job 4242 (relaxed_energy), relaxed without DFT-D3" in html
     assert "MP geometry calc type: r2SCAN Structure Optimization" in html
-    assert "Spin Polarised (recipe)" in html
+    assert "Spin Polarised" in html
     assert "data-phase-diagram-cost" in html and "4 new statics" in html
     assert f'action="/phase-diagram/{group_id}/confirm"' in html
     assert "data-phase-diagram-gas-label" not in html
