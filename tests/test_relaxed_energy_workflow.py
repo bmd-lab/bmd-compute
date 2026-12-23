@@ -513,7 +513,9 @@ def test_relaxed_energy_is_the_only_new_identifier():
     from backend.calculations.registry import _desired_output_workflows
 
     identifiers = {value for value, _, _, _ in _desired_output_workflows()}
-    assert identifiers - set(PRE_EXISTING_DESIRED_OUTPUTS) == {"relaxed_energy", "custom"}
+    # ``phase_diagram_static`` is the Phase diagram feature's own hidden recipe
+    # (backend.calculations.phase_diagram_recipe), not offered in the menu.
+    assert identifiers - set(PRE_EXISTING_DESIRED_OUTPUTS) == {"relaxed_energy", "custom", "phase_diagram_static"}
 
 
 # ------------------------------------------ 10. existing workflows unchanged

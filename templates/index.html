@@ -1459,6 +1459,211 @@ button.hardware-custom-toggle[aria-expanded="true"] {
         </section>
         {% endif %}
 
+        {% elif page_mode == "phase_diagram" %}
+        {% set pd = phase_diagram %}
+        <section class="stage" data-phase-diagram-page="{{ pd.view }}">
+            <div class="entry-label">
+                <a class="back-link" href="{{ '/phase-diagram' if pd.view == 'group' else '/' }}">&larr; {{ "Phase diagram" if pd.view == "group" else "What would you like to calculate?" }}</a>
+            </div>
+            <div class="stage-header">
+                <div>
+                    <div class="stage-title">
+                        <span class="stage-number">1</span>
+                        <h2>Phase Diagram{% if pd.view == "group" %}: {{ pd.system }}{% endif %}</h2>
+                    </div>
+                    <div class="summary-line" data-phase-diagram-level>{{ pd.methods.level_of_theory }}.</div>
+                </div>
+                <div class="stage-status">
+                    {% if pd.error %}<span class="pill failed">Failed</span>
+                    {% elif pd.view == "group" %}<span class="pill {{ 'ready' if pd.status == 'complete' else '' }}" data-phase-diagram-status="{{ pd.status }}">{{ {"review": "Review", "submitting": "Submitting", "running": "Running", "complete": "Complete", "cancelled": "Cancelled"}.get(pd.status, pd.status) }}</span>
+                    {% else %}<span class="pill">Pending</span>{% endif %}
+                </div>
+            </div>
+
+            {% if pd.error %}
+            <div class="table-wrap">
+                <table class="compact-table failure-table" data-phase-diagram-error>
+                    <tr><td>Problem</td><td>{{ pd.error.message }}</td></tr>
+                    {% if pd.error.suggestion %}<tr><td>Suggestion</td><td>{{ pd.error.suggestion }}</td></tr>{% endif %}
+                </table>
+            </div>
+            {% endif %}
+
+            {% if pd.view == "start" %}
+            <p class="summary-line">Phase diagram is locked for a compound until it has a completed BMD calculation that includes the BMD Standard Geometry Relaxation (for example Relaxed Energy). Its relaxed structure is used as-is. The competing phases are the Materials Project's experimentally reported phases (up to 30, those with the smallest Materials Project energy above hull) at their MP-relaxed geometries. Every phase then gets one spin-polarised PBE static at BMD settings with no dispersion correction. You review the list and the cost before anything is submitted.</p>
+            {% if not pd.mp.configured %}
+            <div class="table-wrap">
+                <table class="compact-table failure-table" data-phase-diagram-mp-unavailable>
+                    <tr><td>Unavailable</td><td>{{ pd.mp.message }}</td></tr>
+                    <tr><td>Suggestion</td><td>{{ pd.mp.suggestion }}</td></tr>
+                </table>
+            </div>
+            {% endif %}
+            <form action="/phase-diagram" method="post">
+                <div class="form-row">
+                    <label for="phase-diagram-job-id">Job ID of the finished BMD relaxation</label>
+                    <input id="phase-diagram-job-id" name="job_id" inputmode="numeric" autocomplete="off" placeholder="e.g. 1234567" value="{{ pd.job_id }}">
+                </div>
+                <button type="submit" {% if not pd.mp.configured %}disabled{% endif %}>Review Phase Diagram</button>
+            </form>
+            {% if pd.recent %}
+            <details class="disclosure details-wide" data-phase-diagram-recent>
+                <summary>Recent phase diagrams</summary>
+                <div class="table-wrap">
+                    <table class="compact-table">
+                        <thead><tr><th>System</th><th>Compound</th><th>Status</th><th>Created</th></tr></thead>
+                        <tbody>
+                        {% for row in pd.recent %}
+                        <tr><td><a href="/phase-diagram/{{ row.group_id }}">{{ row.system }}</a></td><td>{{ row.formula }}</td><td>{{ row.status }}</td><td>{{ row.created_at }}</td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+            {% endif %}
+            {% endif %}
+
+            {% if pd.view == "group" %}
+            <p class="summary-line" data-phase-diagram-source>Compound: {{ pd.source_run.formula }} from BMD job {{ pd.source_run.job_id }} ({{ pd.source_run.desired_output }}, relaxed {{ pd.source_dispersion_text }}). Materials Project database {{ pd.mp.database_version or "version not reported" }}: {{ pd.mp.candidates_returned }} experimental entries, {{ pd.mp.candidates_after_dedup }} after removing duplicates{% if pd.mp.dropped_as_target %}; {{ pd.mp.dropped_as_target | join(", ") }} matched the BMD compound and {{ "was" if pd.mp.dropped_as_target|length == 1 else "were" }} replaced by it{% endif %}.</p>
+            {% if pd.mp.left_out %}
+            <p class="summary-line" data-phase-diagram-cutoff>Limit: the {{ pd.mp.limit }} phases with the smallest Materials Project energy above hull are used; the cut-off is {{ "%.3f"|format(pd.mp.cutoff_ev_per_atom) }} eV/atom. {{ pd.mp.left_out | length }} phase{{ "s" if pd.mp.left_out|length != 1 else "" }} left out (listed below).{% if pd.mp.added_by_safeguard %} Added so that every element has a reference: {{ pd.mp.added_by_safeguard | join(", ") }}.{% endif %}</p>
+            {% endif %}
+
+            <div class="table-wrap">
+                <table class="compact-table" data-phase-diagram-members>
+                    <thead><tr><th>Formula</th><th>Space group</th><th>Atoms</th><th>MP E above hull (eV/atom)</th><th>Provenance</th><th>Treatments</th><th>Status</th><th>Est. core-hours</th></tr></thead>
+                    <tbody>
+                    {% for row in pd.rows %}
+                    <tr data-phase-diagram-member="{{ row.key }}" data-state="{{ row.state }}">
+                        <td>{{ row.formula }}</td>
+                        <td>{{ row.spacegroup }}</td>
+                        <td>{{ row.natoms }}</td>
+                        <td>{% if row.e_above_hull is not none %}{{ "%.3f"|format(row.e_above_hull) }}{% elif row.source_kind == "bmd_run" %}BMD compound{% endif %}</td>
+                        <td>{{ row.provenance }}</td>
+                        <td>{{ row.treatments }}{% if row.d3_text %}; {{ row.d3_text }}{% endif %}</td>
+                        <td>{{ row.state_label }}{% if row.reused_from %} (static from an earlier phase diagram){% endif %}{% if row.job_id %}, job {{ row.job_id }}{% endif %}{% if row.scheduler_state %} ({{ row.scheduler_state }}){% endif %}{% if row.message %}: {{ row.message }}{% endif %}</td>
+                        <td>{% if row.core_hours is not none %}{{ "%.1f"|format(row.core_hours) }}{% endif %}</td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <p class="summary-line" data-phase-diagram-cost>{{ pd.to_calculate }} new static{{ "s" if pd.to_calculate != 1 else "" }}{% if pd.total_core_hours is not none %}, about {{ "%.1f"|format(pd.total_core_hours) }} core-hours estimated{% endif %}{% if pd.reused %}; {{ pd.reused }} reused{% endif %}{% if pd.cannot_plan %}; {{ pd.cannot_plan }} cannot be planned and will be left out{% endif %}.</p>
+
+            {% if pd.mp.left_out %}
+            <details class="disclosure details-wide" data-phase-diagram-left-out>
+                <summary>{{ pd.mp.left_out | length }} Materials Project phase{{ "s" if pd.mp.left_out|length != 1 else "" }} left out by the limit</summary>
+                <div class="table-wrap">
+                    <table class="compact-table">
+                        <thead><tr><th>Entry</th><th>Formula</th><th>Atoms</th><th>MP E above hull (eV/atom)</th></tr></thead>
+                        <tbody>
+                        {% for row in pd.mp.left_out %}
+                        <tr><td>{{ row.material_id }}</td><td>{{ row.formula }}</td><td>{{ row.nsites }}</td><td>{% if row.energy_above_hull_ev_per_atom is not none %}{{ "%.3f"|format(row.energy_above_hull_ev_per_atom) }}{% endif %}</td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+            {% endif %}
+
+            {% if pd.status == "review" %}
+            <form action="/phase-diagram/{{ pd.group_id }}/confirm" method="post" style="display:inline">
+                <button type="submit" data-phase-diagram-confirm {% if not pd.to_calculate and not pd.reused %}disabled{% endif %}>Submit {{ pd.to_calculate }} static{{ "s" if pd.to_calculate != 1 else "" }}</button>
+            </form>
+            <form action="/phase-diagram/{{ pd.group_id }}/cancel" method="post" style="display:inline">
+                <button type="submit" class="secondary" data-phase-diagram-cancel>Cancel</button>
+            </form>
+            {% elif pd.status in ("submitting", "running") %}
+            <form action="/phase-diagram/{{ pd.group_id }}/refresh" method="post">
+                <button type="submit" data-phase-diagram-refresh>{{ "Resume submission" if pd.status == "submitting" and not pd.submission_running else "Refresh status" }}</button>
+            </form>
+            {% if pd.submission_running %}<p class="summary-line">Submitting one static at a time; refresh this page to follow progress.</p>{% endif %}
+            {% endif %}
+            {% endif %}
+        </section>
+
+        {% if pd.view == "group" and pd.hull %}
+        {% set hull = pd.hull %}
+        <section class="stage" data-phase-diagram-section="hull">
+            <div class="stage-header">
+                <div>
+                    <h2>Convex hull: {{ pd.system }}</h2>
+                    <div class="summary-line">Raw energies with no correction scheme, from the statics above that pass the compatibility check (same recipe policy, PBE with PBE_64 POTCARs, the static k-point rule, spin-polarised, no dispersion correction, converged, and one POTCAR and one +U value per element).</div>
+                </div>
+                <div class="stage-status">
+                    {% if hull.status == "ok" %}<span class="pill ready">Built</span>{% else %}<span class="pill warning">Not enough data</span>{% endif %}
+                </div>
+            </div>
+            {% if hull.status == "empty" %}
+            <p class="summary-line" data-phase-diagram-empty>No finished static passes the compatibility check, so no hull can be built.</p>
+            {% elif hull.status == "missing_endpoints" %}
+            <p class="summary-line" data-phase-diagram-missing>The hull needs an energy for each pure element. Missing: {{ hull.missing_endpoints | join(", ") }}.</p>
+            {% else %}
+            {% if hull.plot_json %}
+            <div class="plot-pane" id="phase-diagram-plot" data-phase-diagram-plot style="min-height: 460px;"></div>
+            <script type="application/json" data-phase-diagram-figure="phase-diagram-plot">{{ hull.plot_json | safe }}</script>
+            {% endif %}
+            <p class="summary-line" data-phase-diagram-stable>Stable phases: {{ hull.stable | join(", ") }}</p>
+            <div class="table-wrap">
+                <table class="compact-table" data-phase-diagram-table>
+                    <thead><tr><th>Formula</th><th>Source</th><th>Atoms</th><th>E (eV/atom)</th><th>Formation E (eV/atom)</th><th>E above hull (meV/atom)</th><th>Stable</th><th>Decomposes to</th></tr></thead>
+                    <tbody>
+                    {% for row in hull.rows %}
+                    <tr data-phase-diagram-row="{{ row.entry_id }}">
+                        <td>{{ row.formula }}</td>
+                        <td>{{ row.label }}</td>
+                        <td>{{ row.natoms }}</td>
+                        <td>{{ "%.4f"|format(row.energy_per_atom_ev) }}</td>
+                        <td>{{ "%.4f"|format(row.formation_energy_per_atom_ev) }}</td>
+                        <td>{{ "%.1f"|format(row.e_above_hull_mev) }}</td>
+                        <td>{{ "yes" if row.stable else "no" }}</td>
+                        <td>{{ row.decomposition }}</td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% endif %}
+            {% if hull.excluded or hull.not_finished %}
+            <details class="disclosure details-wide" data-phase-diagram-excluded>
+                <summary>{{ hull.excluded|length + hull.not_finished|length }} phase{{ "s" if (hull.excluded|length + hull.not_finished|length) != 1 else "" }} not on the hull</summary>
+                <div class="table-wrap">
+                    <table class="compact-table">
+                        <thead><tr><th>Phase</th><th>Formula</th><th>Why not used</th></tr></thead>
+                        <tbody>
+                        {% for row in hull.excluded %}<tr><td>{{ row.label }}</td><td>{{ row.formula }}</td><td>{{ row.reasons | join("; ") }}</td></tr>{% endfor %}
+                        {% for row in hull.not_finished %}<tr><td>{{ row.label }}</td><td>{{ row.formula }}</td><td>{{ row.state }}{% if row.message %}: {{ row.message }}{% endif %}</td></tr>{% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+            {% endif %}
+        </section>
+        {% endif %}
+
+        <section class="stage">
+            <div class="summary-line" data-phase-diagram-methods>Methods: {{ pd.methods.level_of_theory }}. Rationale ({{ pd.methods.decided_by }}): {{ pd.methods.justification }} Every phase is Spin Polarised, by BMD's always-on spin rule, starting from BMD's standard moments, so a molecular oxygen solid starts ferromagnetic and may converge to a ferromagnetic rather than the antiferromagnetic state. Limitations: a 0 K hull of the phases calculated; no temperature, pressure or chemical-potential effects.</div>
+            {% if pd.view == "group" and pd.gas_label %}
+            <div class="summary-line" data-phase-diagram-gas-label>{{ pd.methods.gas_label }}</div>
+            {% endif %}
+        </section>
+        {% if pd.view == "group" and pd.hull and pd.hull.plot_json %}
+        <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+        <script>
+        document.addEventListener("DOMContentLoaded", function () {
+            document.querySelectorAll("script[data-phase-diagram-figure]").forEach(function (node) {
+                var target = document.getElementById(node.getAttribute("data-phase-diagram-figure"));
+                if (!target || !window.Plotly) { return; }
+                try {
+                    var figure = JSON.parse(node.textContent);
+                    window.Plotly.newPlot(target, figure.data || [], figure.layout || {}, {responsive: true, displaylogo: false});
+                } catch (err) {
+                    target.textContent = "Plot could not be drawn.";
+                }
+            });
+        });
+        </script>
+        {% endif %}
         {% else %}
         {% if resume_job_id or monitoring_result or (submission_result and submission_result.status == "success") %}
         <section class="stage">
@@ -2958,6 +3163,15 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                         <div class="callout-value">
                             {{ relaxation.cell_change.change_percent.volume }} % in {{ relaxation.ionic_steps }} ionic step(s){% if relaxation.cell_change.volume_change_review %} (review){% endif %}
                         </div>
+                    </div>
+                    {% endif %}
+                    {% endif %}
+                    {% if relaxation and relaxation.status == "available" %}
+                    {% set phase_diagram_job = submission_result.job_id if submission_result else (resume_job_id or (monitoring_result.job_id if monitoring_result else "")) %}
+                    {% if phase_diagram_job %}
+                    <div class="callout" data-phase-diagram-unlock title="This completed BMD relaxation unlocks the Phase diagram of its compound.">
+                        <div class="callout-title">Phase Diagram</div>
+                        <div class="callout-value"><a href="/phase-diagram?job_id={{ phase_diagram_job | urlencode }}">Place this compound on its convex hull</a></div>
                     </div>
                     {% endif %}
                     {% endif %}

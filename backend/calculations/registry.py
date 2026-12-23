@@ -371,8 +371,10 @@ def _recommended_workflow_recipes() -> tuple[dict, ...]:
 # records) but are no longer offered in the browser's Desired Output menu.
 # ``energy_only`` keeps its original single-point meaning; students choose
 # ``relaxed_energy`` instead, and fixed-geometry static energies remain
-# available through Custom workflow.
-BROWSER_HIDDEN_DESIRED_OUTPUTS = frozenset({"energy_only"})
+# available through Custom workflow. ``phase_diagram_static`` is the
+# phase-diagram feature's own recipe (``backend.calculations.phase_diagram_recipe``),
+# planned only by that feature.
+BROWSER_HIDDEN_DESIRED_OUTPUTS = frozenset({"energy_only", "phase_diagram_static"})
 
 
 def _desired_output_workflows() -> tuple[tuple[str, str, str, WorkflowSpec | None], ...]:
@@ -396,6 +398,21 @@ def _desired_output_workflows() -> tuple[tuple[str, str, str, WorkflowSpec | Non
             WorkflowSpec(
                 [StageSpec(StageType.STATIC, Theory.PBE)],
                 recipe="energy_only",
+            ),
+        ),
+        (
+            # Listed after ``energy_only`` (same stage shape), so a workflow
+            # identified by shape alone is still ``energy_only``; the
+            # phase-diagram static is identified by its recorded recipe.
+            "phase_diagram_static",
+            "Phase-diagram static",
+            (
+                "One spin-polarised PBE static with no dispersion correction, "
+                "on an already relaxed geometry (Phase diagram)."
+            ),
+            WorkflowSpec(
+                [StageSpec(StageType.STATIC, Theory.PBE)],
+                recipe="phase_diagram_static",
             ),
         ),
         (

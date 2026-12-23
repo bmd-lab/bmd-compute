@@ -1,0 +1,234 @@
+"""Materials Project experimental phases of a chemical system (read-only).
+
+The key comes only from the ``MP_API_KEY`` environment variable (on the BMD VM
+it lives in the service's private secrets file). It is never logged, shown,
+stored or put in an error message: failures are reported by kind only.
+
+One query per phase diagram: ``summary.search`` over every subsystem with
+``theoretical=False`` (experimentally reported phases), plus one cheap,
+optional query for the calculation type of the task each structure came from
+(provenance only; "not available" if it fails).
+"""
+
+from __future__ import annotations
+
+import itertools
+import os
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+KEY_ENV = "MP_API_KEY"
+
+NOT_CONFIGURED_MESSAGE = (
+    "The Materials Project connection is not configured on this service, so "
+    "Phase diagram is unavailable. Nothing was submitted."
+)
+NOT_CONFIGURED_SUGGESTION = (
+    "An administrator must provide MP_API_KEY and install mp-api in the "
+    "BMD Compute environment."
+)
+SUMMARY_FIELDS = [
+    "material_id",
+    "formula_pretty",
+    "structure",
+    "energy_above_hull",
+    "nsites",
+    "symmetry",
+]
+CALC_TYPE_NOT_AVAILABLE = "not available"
+
+
+class MaterialsProjectNotConfigured(RuntimeError):
+    """MP_API_KEY or mp-api is missing."""
+
+    def __init__(self, missing: str):
+        super().__init__(NOT_CONFIGURED_MESSAGE)
+        self.missing = missing  # "key" or "mp-api": never the key itself
+
+
+class MaterialsProjectRequestFailed(RuntimeError):
+    """The Materials Project request failed (network, refused key, bad reply)."""
+
+    def __init__(self, kind: str):
+        super().__init__(f"The Materials Project request failed ({kind}). Nothing was submitted.")
+        self.kind = kind
+
+
+@dataclass
+class Candidate:
+    """One experimentally reported MP phase, as served by MP."""
+
+    material_id: str
+    formula: str
+    structure: Any  # pymatgen Structure (MP-relaxed, used as-is)
+    energy_above_hull: float | None
+    nsites: int
+    spacegroup: str = ""
+    calc_type: str = CALC_TYPE_NOT_AVAILABLE
+    merged_ids: list[str] = field(default_factory=list)
+
+    @property
+    def composition_key(self) -> str:
+        return self.structure.composition.reduced_formula
+
+    @property
+    def elements(self) -> tuple[str, ...]:
+        return tuple(sorted(el.symbol for el in self.structure.composition.elements))
+
+
+def subsystems(elements: tuple[str, ...]) -> list[str]:
+    """Every non-empty subsystem as an MP chemsys string ("Au", "Au-Cu", ...)."""
+
+    ordered = sorted(elements)
+    return [
+        "-".join(combination)
+        for size in range(1, len(ordered) + 1)
+        for combination in itertools.combinations(ordered, size)
+    ]
+
+
+def configuration_problem(environ=None) -> str | None:
+    """``None`` if MP can be queried, else what is missing ("key" or "mp-api")."""
+
+    environ = os.environ if environ is None else environ
+    if not str(environ.get(KEY_ENV) or "").strip():
+        return "key"
+    try:
+        import mp_api.client  # noqa: F401
+    except Exception:  # noqa: BLE001 - any import failure means unavailable
+        return "mp-api"
+    return None
+
+
+def require_configured(environ=None) -> None:
+    problem = configuration_problem(environ)
+    if problem is not None:
+        raise MaterialsProjectNotConfigured(problem)
+
+
+def _field(document, name, default=None):
+    if isinstance(document, dict):
+        return document.get(name, default)
+    return getattr(document, name, default)
+
+
+def _spacegroup(document) -> str:
+    symmetry = _field(document, "symmetry")
+    symbol = _field(symmetry, "symbol") if symmetry is not None else None
+    return str(symbol or "")
+
+
+def _structure(value):
+    from pymatgen.core import Structure
+
+    if isinstance(value, Structure):
+        return value
+    return Structure.from_dict(value)
+
+
+def _mp_api_fetch(elements: tuple[str, ...]) -> dict:
+    """The production fetch: one summary search, one optional provenance query."""
+
+    from mp_api.client import MPRester
+
+    key = os.environ[KEY_ENV].strip()
+    try:
+        rester = MPRester(key, mute_progress_bars=True)
+    except TypeError:
+        rester = MPRester(key)
+    with rester as mpr:
+        try:
+            version = str(mpr.get_database_version() or "")
+        except Exception:  # noqa: BLE001 - provenance only
+            version = ""
+        documents = mpr.materials.summary.search(
+            chemsys=subsystems(elements),
+            theoretical=False,
+            fields=SUMMARY_FIELDS,
+        )
+        candidates = []
+        for document in documents:
+            energy = _field(document, "energy_above_hull")
+            structure = _structure(_field(document, "structure"))
+            candidates.append(
+                Candidate(
+                    material_id=str(_field(document, "material_id")),
+                    formula=str(_field(document, "formula_pretty") or structure.composition.reduced_formula),
+                    structure=structure,
+                    energy_above_hull=None if energy is None else float(energy),
+                    nsites=int(_field(document, "nsites") or len(structure)),
+                    spacegroup=_spacegroup(document),
+                )
+            )
+        _add_calc_types(mpr, candidates)
+    return {"database_version": version, "candidates": candidates}
+
+
+def _add_calc_types(mpr, candidates: list[Candidate]) -> None:
+    """Calculation type of the task each MP structure came from, if cheaply available."""
+
+    if not candidates:
+        return
+    try:
+        documents = mpr.materials.search(
+            material_ids=[candidate.material_id for candidate in candidates],
+            fields=["material_id", "origins", "calc_types"],
+        )
+    except Exception:  # noqa: BLE001 - provenance only, never blocks
+        return
+    by_id = {}
+    for document in documents or []:
+        try:
+            calc_types = _field(document, "calc_types") or {}
+            task_id = None
+            for origin in _field(document, "origins") or []:
+                if str(_field(origin, "name")) == "structure":
+                    task_id = str(_field(origin, "task_id"))
+            calc_type = calc_types.get(task_id) if task_id is not None else None
+            if calc_type is not None:
+                by_id[str(_field(document, "material_id"))] = str(getattr(calc_type, "value", calc_type))
+        except Exception:  # noqa: BLE001
+            continue
+    for candidate in candidates:
+        candidate.calc_type = by_id.get(candidate.material_id, CALC_TYPE_NOT_AVAILABLE)
+
+
+def fetch_experimental_phases(
+    elements: tuple[str, ...],
+    *,
+    fetch: Callable[[tuple[str, ...]], dict] | None = None,
+    environ=None,
+) -> dict:
+    """``{"database_version": str, "candidates": [Candidate, ...]}``.
+
+    Raises ``MaterialsProjectNotConfigured`` or ``MaterialsProjectRequestFailed``;
+    neither ever carries the key or the request.
+    """
+
+    if fetch is None:
+        require_configured(environ)
+        fetch = _mp_api_fetch
+    try:
+        result = fetch(tuple(sorted(elements)))
+    except (MaterialsProjectNotConfigured, MaterialsProjectRequestFailed):
+        raise
+    except Exception as exc:  # noqa: BLE001 - classified by kind only
+        raise MaterialsProjectRequestFailed(type(exc).__name__) from None
+    return {
+        "database_version": str(result.get("database_version") or ""),
+        "candidates": list(result.get("candidates") or []),
+    }
+
+
+__all__ = [
+    "CALC_TYPE_NOT_AVAILABLE",
+    "Candidate",
+    "KEY_ENV",
+    "MaterialsProjectNotConfigured",
+    "MaterialsProjectRequestFailed",
+    "NOT_CONFIGURED_MESSAGE",
+    "configuration_problem",
+    "fetch_experimental_phases",
+    "require_configured",
+    "subsystems",
+]
