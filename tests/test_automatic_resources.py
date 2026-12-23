@@ -498,8 +498,11 @@ def _digest(plan):
         # The static k-point standard (spacing 0.020 1/A) gives Si a 16x16x16 mesh,
         # which SOC (ISYM 0) samples in full: beyond the calibrated memory range.
         (SI_POSCAR, None, [_stage("static", "pbe", ["soc"])], 128, 1, "outside the calibrated range"),
-        (SI40_POSCAR, "energy_only", None, 64, 1, "more than 32 atoms"),
-        (SI64_POSCAR, "relaxed_energy", None, 64, 1, "more than 32 atoms"),
+        # Spin always on (method considerations v8, which doubles the estimator's
+        # descriptor) together with the static k-point standard takes these
+        # larger cells beyond the calibrated memory range.
+        (SI40_POSCAR, "energy_only", None, 128, 1, "outside the calibrated range"),
+        (SI64_POSCAR, "relaxed_energy", None, 128, 3, "outside the calibrated range"),
         (SI216_POSCAR, "energy_only", None, 128, 1, "outside the calibrated range"),
         (SI_POSCAR, None, [_stage("static", "hse06")], 128, 1, "hybrid functional"),
         (SI_POSCAR, "electronic_dos", None, 128, 3, "hybrid functional"),

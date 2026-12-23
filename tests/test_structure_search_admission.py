@@ -173,5 +173,5 @@ def test_scope_record():
     assert record["external_pressure_gpa"] == 0.0
     assert record["spin_polarized"] is False
     assert record["composition_screens"] == []
-    assert any("resolve_default_treatments" in treatment for treatment in record["applied_treatments"])
+    assert any("resolve_composition_treatments" in treatment for treatment in record["applied_treatments"])
     assert record["limits"]["status"] == "provisional"
