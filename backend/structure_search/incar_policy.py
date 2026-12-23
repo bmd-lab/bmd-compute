@@ -95,7 +95,7 @@ appear only where BMD's treatments set them, and ``IVDW`` never.
 BMD's automatic treatments (version 3). A search uses the same automatic
 treatments an ordinary BMD Desired Output calculation of its composition
 gets (``docs/methodology.md`` section 2), taken from BMD's own resolver
-(``default_treatments.resolve_default_treatments``) and generators, never
+(``default_treatments.resolve_composition_treatments``) and generators, never
 from a list here. Those that depend on the composition alone are carried by
 the ladder: spin polarisation, DFT+U and SOC. Each step receives what the
 treatments set in the BMD stage it corresponds to:
@@ -297,7 +297,7 @@ FORBIDDEN_KEYS = frozenset({"PSTRESS", "MAGMOM", "NBANDS", "LDAU", "LSORBIT", "I
 # section 2). They are taken from BMD's resolver, never listed per element here.
 COMPOSITION_TREATMENTS = ("spin.composition_screen", "dftu.mp_oxide_fluoride", "soc.heavy_elements")
 TREATMENT_SOURCE = (
-    "backend.calculations.default_treatments.resolve_default_treatments and BMD's input generators "
+    "backend.calculations.default_treatments.resolve_composition_treatments and BMD's input generators "
     "(docs/methodology.md section 2)"
 )
 TREATMENT_UNSUPPORTED_CODE = "treatment_not_reproducible"
@@ -577,8 +577,10 @@ def _bmd_stage_incars(
     """BMD's generated INCARs for pass 1 and the static after it, for this composition.
 
     Builds a placeholder cell with the composition's formula unit and runs it
-    through BMD's own path for a Desired Output: the automatic treatments
-    (``default_treatments.resolve_default_treatments``), the frozen cutoffs
+    through BMD's own path for a Desired Output: the composition-level
+    automatic treatments (``default_treatments.resolve_composition_treatments``:
+    element-screen spin, DFT+U, SOC; never always-on spin or the
+    connectivity DFT-D3, which a placeholder cell would misjudge), the frozen cutoffs
     and BMD's input generators (POTCAR.spec mode, no POTCAR file is read).
     Only composition-level settings are used: the treatments that depend on
     composition alone (spin polarisation, DFT+U, SOC) and the INCARs. A
@@ -587,7 +589,7 @@ def _bmd_stage_incars(
     calculation (``finalists``). ``metadata_digest`` only keys the cache.
     """
 
-    from backend.calculations.default_treatments import resolve_default_treatments
+    from backend.calculations.default_treatments import resolve_composition_treatments
     from backend.calculations.geometry_relaxation import (
         freeze_plane_wave_cutoffs,
         protocol_relaxation_stages,
@@ -602,7 +604,7 @@ def _bmd_stage_incars(
         *protocol_relaxation_stages(),
         StageSpec(stage_type=StageType.STATIC, theory=Theory.PBE),
     ))
-    resolution = resolve_default_treatments(structure, base)
+    resolution = resolve_composition_treatments(structure, base)
     applied = tuple(
         {"consideration_id": t.consideration_id, "name": t.display_name, "stages": list(t.stage_indices)}
         for t in resolution.applied_treatments

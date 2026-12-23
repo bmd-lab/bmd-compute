@@ -66,8 +66,9 @@ def _comparable(plan):
 
 
 @pytest.mark.parametrize(("formula", "treatments"), [
-    ("Au", ["soc.heavy_elements"]),
-    ("NiO", ["spin.composition_screen", "dftu.mp_oxide_fluoride"]),
+    # From method considerations policy v8 every ordinary calculation, and so every finalist, is spin-polarised.
+    ("Au", ["spin.always_on", "soc.heavy_elements"]),
+    ("NiO", ["spin.always_on", "dftu.mp_oxide_fluoride"]),
 ])
 def test_known_and_discovered_structures_get_the_same_final_methodology(tmp_path, formula, treatments):
     from pymatgen.analysis.structure_matcher import StructureMatcher

@@ -124,7 +124,7 @@ EXECUTION_WALLTIME = "04:00:00"
 # Structure-search admission v4 and INCAR policy v3 (compositions searched with BMD's automatic treatments:
 # spin, DFT+U, SOC) and the finalist record changed the recorded policies and so the digests again; Si's
 # inputs and resource request are unchanged.
-EXECUTION_PLAN_DIGEST = "sha256:079a4a8b0d965fcef249113983d56256bf7c32f26c5befc4dbe450f53ca11c1e"
+EXECUTION_PLAN_DIGEST = "sha256:584b810d4b9b8b711f57dab87b3b17d3fe5ad4b0632001bac83b1c691b50f3ad"
 EXECUTION_DIRECTIVES = (
     "#SBATCH -p leeburton-pool", "#SBATCH --account=power-leeburton-users_v2", "#SBATCH --qos=owner100d",
     "#SBATCH --time=04:00:00", "#SBATCH --nodes=1", "#SBATCH --ntasks=192", "#SBATCH --exclusive",
@@ -157,7 +157,7 @@ EXECUTION_PROFILES = {
         "note": "SOC execution acceptance: a 2-atom, two-generation Au search (relaxation steps 1-4 without SOC, "
                 "ranking step 5 non-collinear with BMD's SOC static settings and zero MAGMOM per candidate) on 48 "
                 "cores of a shared node (3 x 16 ranks)",
-        "plan_digest": "sha256:0d4bdf913f8926a9ceff8a0bcbf9ff68596f0c28db295166b645717602108d59",
+        "plan_digest": "sha256:3b93a15fac54f3e32750353509952ceff45ba12dd9db9f2371faee93461038bc",
         "resources_sha256": "sha256:d4eaedfd95cdb2c797dbf637c7abb1264c82a0185ad6652051a413c3b6bea56f",
         "directives": (
             "#SBATCH -p leeburton-pool", "#SBATCH --account=power-leeburton-users_v2", "#SBATCH --qos=owner100d",
@@ -173,7 +173,7 @@ EXECUTION_PROFILES = {
     "execution_shared": {
         "flag": "--execution-shared",
         "note": "scientific execution acceptance: the same Si search on 48 cores of a shared node (3 x 16 ranks)",
-        "plan_digest": "sha256:6d977d284ff85e2bbdf93d7a4bf5ded2f2ba1d5fdbdbfefa04586b53144be7b6",
+        "plan_digest": "sha256:e6837de7e1615bfdd6a9766ec3e3b8bcd9c262eeac865e52862a5f92d70bddfd",
         "resources_sha256": "sha256:d4eaedfd95cdb2c797dbf637c7abb1264c82a0185ad6652051a413c3b6bea56f",
         "directives": (
             "#SBATCH -p leeburton-pool", "#SBATCH --account=power-leeburton-users_v2", "#SBATCH --qos=owner100d",

@@ -1,7 +1,11 @@
 """Structure searches carry BMD's automatic treatments of their composition.
 
-BMD's resolver (default_treatments.resolve_default_treatments) decides spin
-polarisation, DFT+U and SOC for a composition (docs/methodology.md section 2).
+BMD's composition-level resolver (default_treatments.resolve_composition_treatments)
+decides spin polarisation from the element screen, DFT+U and SOC for a
+composition (docs/methodology.md section 2). From method considerations policy
+v8 an ordinary calculation is also always spin-polarised; searches keep the
+element screen (lab decision, Dec 2026), so the reference here is an ordinary
+calculation's INCARs under the composition-level treatments.
 A search uses the same decision, taken from the resolver and BMD's
 generators: relaxation steps 1-4 carry what BMD sets in Geometry
 Optimisation, the ranking step 5 what it sets in the Static Energy. The
@@ -55,14 +59,15 @@ def _ladder(elements, counts=None):
 
 
 def _ordinary_stage_incars(structure):
-    """INCARs of an ordinary BMD Relaxed Energy calculation of ``structure`` (pass 1, static), MAGMOM kept."""
+    """INCARs of an ordinary BMD Relaxed Energy calculation of ``structure`` under the composition-level
+    treatments a search carries (pass 1, static), MAGMOM kept."""
 
-    from backend.calculations.default_treatments import resolve_default_treatments
+    from backend.calculations.default_treatments import resolve_composition_treatments
     from backend.calculations.geometry_relaxation import freeze_plane_wave_cutoffs
     from backend.calculations.registry import desired_output_workflow_spec
     from backend.generated_inputs import generated_input_stage_previews
 
-    resolved = resolve_default_treatments(structure, desired_output_workflow_spec("relaxed_energy"))
+    resolved = resolve_composition_treatments(structure, desired_output_workflow_spec("relaxed_energy"))
     workflow = freeze_plane_wave_cutoffs(structure, resolved.resolved_workflow, potcar_functional="PBE_64")
     previews = generated_input_stage_previews(structure, workflow, potcar_functional="PBE_64")
     incar = lambda i: {k: incar_policy._plain(v) for k, v in dict(previews[i]["input_set"].incar).items()}  # noqa: E731

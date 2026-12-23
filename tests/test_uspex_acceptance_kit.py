@@ -434,7 +434,7 @@ def test_the_short_walltime_reaches_the_digest_acknowledgement_job_script_and_re
 
     root, attempt = prepared_root, attempt_of(prepared_root)
     digest = json.loads((root / "evidence" / "attempt.json").read_text())["plan_digest"]
-    assert digest != "sha256:6680981669623cd7c3a89322959590d4ae1a86e4440c9f5bf1f331f9e819dfa9"  # not the default
+    assert digest != "sha256:67525abb24cba47b393d11ad14f5b85712353e483784d461b22605ab7c4fb0bd"  # not the default
     record = search_record(root / "state", attempt)
     acknowledgement = record["promotion"]["acknowledgement"]
     assert acknowledgement["plan_digest"] == digest and acknowledgement["resources"]["request"]["walltime"] == WALLTIME
