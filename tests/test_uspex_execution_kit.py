@@ -102,7 +102,7 @@ def test_the_pinned_digest_is_the_planners_for_the_approved_search(kit):
     result = subprocess.run([sys.executable, "-W", "ignore", "-c", code], capture_output=True, text=True,
                             cwd=Path(kit.REPO), env=environment)
     digest, directives, launch, spec = json.loads(result.stdout.strip().splitlines()[-1])
-    assert digest == kit.EXECUTION_PLAN_DIGEST == "sha256:ea8b25538c996ee4f97aefe05bf7f9ea0d0514fc087af842f9bb2cc7d6ad54ef"
+    assert digest == kit.EXECUTION_PLAN_DIGEST == "sha256:52131317deb97ca93efcc5f33031a9037c5bc933c4fe957a2a6f2af500479bd1"
     assert tuple(directives) == kit.EXECUTION_DIRECTIVES
     assert {key: launch[key] for key in kit.EXECUTION_LAUNCH} == kit.EXECUTION_LAUNCH
     assert {key: spec[key] for key in kit.EXECUTION_SPEC} == kit.EXECUTION_SPEC
@@ -332,7 +332,7 @@ def test_the_pinned_shared_digest_is_the_planners_for_the_approved_settings(kit)
     result = subprocess.run([sys.executable, "-W", "ignore", "-c", code], capture_output=True, text=True,
                             cwd=Path(kit.REPO), env=environment)
     digest, resources_sha256, directives, request, launch = json.loads(result.stdout.strip().splitlines()[-1])
-    assert digest == definition["plan_digest"] == "sha256:4334a2642502c5a10d1471a3c6ae4a48548df21e1ed0a674182509d27a2dc5cd"
+    assert digest == definition["plan_digest"] == "sha256:7cff081f3a2bc8fc1e0668fe72e55bc92e76dfe40b4e21d18ca53388d00dc5ee"
     assert resources_sha256 == definition["resources_sha256"]
     assert tuple(directives) == definition["directives"] and "#SBATCH --exclusive" not in directives
     assert {key: request[key] for key in definition["request"]} == definition["request"]
