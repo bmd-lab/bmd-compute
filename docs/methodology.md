@@ -569,17 +569,53 @@ DFT+U, SOC; never always-on spin or the connectivity DFT-D3). Searches of
 compositions outside the spin screen therefore run `ISPIN = 1`; for them the
 spin-polarised result is expected to equal the non-magnetic one, and finalists
 are spin-polarised through their ordinary BMD calculation.
-DFT-D3 depends on bonded connectivity and is not part of a search's fitness. Final energies of
-search finalists are not search-specific: each finalist is planned as an ordinary BMD Compute
-Relaxed Energy calculation of its structure (`backend/structure_search/finalists.py`,
-`main.plan_calculation_request`), so it receives every treatment, DFT-D3 included, exactly as
-a known structure submitted directly does.
+DFT-D3 depends on bonded connectivity, so it cannot be in a search's shared INCARs. It is
+decided per candidate (INCAR policy v5, lab decision, Lee Burton, 19 Dec 2026): the last
+relaxation (step 4) of a candidate whose bonded connectivity is zero- or two-dimensional runs
+DFT-D3(BJ) (`IVDW = 12`), by the same observation (CrystalNN + Larsen,
+`backend/structure_dimensionality.py`) and the same triggers
+(`dispersion.zero_dimensional_connectivity`, `dispersion.two_dimensional_connectivity`) as an
+ordinary Relaxed Structure; 3D candidates never get it. The launch bridge observes the
+candidate's step-4 input structure in a child process of the job's Python
+(`backend/structure_search/bridge/dispersion_check.py`), appends the tag, and records the
+decision (`dispersion_decision`) with the launch and the step's evidence; an observation that
+fails refuses the step, so USPEX treats the candidate as failed. Steps 1–3 and the ranking
+step 5 never carry DFT-D3, so every candidate is ranked with the same Hamiltonian. A
+consequence, documented rather than corrected: a 0D/2D candidate reaches the D3-free ranking at
+its PBE-D3 geometry, not at its PBE minimum, so its ranking energy carries a small, unmeasured
+penalty relative to 3D candidates; the step-4 and step-5 energies of 0D/2D candidates in the
+first searches should be compared against the 5 meV/atom finalist margin.
+The final static of a finalist carries no DFT-D3 (same decision): finalists are PBE single
+points on PBE-D3 (0D/2D) or PBE (3D) geometries, the phase-diagram level, so search ground
+states can be placed on a BMD phase diagram. **Not yet implemented:** this needs the
+D3-stripped phase-diagram static (`phase_diagram_static`, PR #100); until then the finalist
+Desired Output below is `energy_only`, which applies DFT-D3 to 0D/2D structures.
+SOC finalist statics start from pymatgen's default moments (method considerations v8; 0.6 μB
+for Au) and VASP evolves them; for each finalist static the final total and largest site
+moments are recorded and must have collapsed to about zero for a non-magnetic finalist
+(`finalists.soc_moment_check`, provisional tolerances 0.01 μB/atom total and 0.05 μB per
+site); a remaining moment is flagged for review, never silently accepted.
+Final energies of search finalists are not search-specific: each finalist is planned as an ordinary BMD Compute
+Static Energy (Desired Output `energy_only`) of its structure at the search geometry
+(`backend/structure_search/finalists.py`, `main.plan_calculation_request`), so it receives
+every treatment, SOC included, exactly as a known structure submitted directly does
+(lab decision, 16 Dec 2026, superseding the Relaxed Energy finalist calculation of 9 Dec 2026).
+The search geometry is already relaxed at BMD geometry settings by the USPEX ladder, so no
+further relaxation is made.
+
+Finalist selection (`bmd_compute.structure_search_finalist_selection` v1, lab decision,
+16 Dec 2026): every structurally distinct candidate whose ranking energy per atom is within
+**5 meV/atom** of the lowest is a finalist. There is no fixed count: more than 10 finalists
+are recorded with a warning and never truncated. Distinct means not matched by pymatgen's
+`StructureMatcher` with `ltol 0.1`, `stol 0.2`, `angle_tol 3°` (tighter than pymatgen's
+defaults, so distinct structures are not merged); each group is represented by its lowest
+member.
 
 Role of the ladder: **search-grade screening and ranking only.** It is not
 the BMD Standard Geometry Relaxation of section 3 and its energies are never
-reported as BMD final energies. The five lowest-energy structurally distinct
-candidates are to be refined afterwards with that adaptive protocol and
-ranked by consistent plain-PBE static energies (not implemented yet).
+reported as BMD final energies. The finalists (every distinct candidate within
+5 meV/atom of the lowest) are ranked by their BMD Static Energies, with SOC where
+BMD applies it (automatic submission not implemented yet).
 
 History: the ladder was proposed on 5 Nov 2026 (#65, PR #74) with the rule
 

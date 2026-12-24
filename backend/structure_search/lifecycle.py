@@ -25,8 +25,8 @@ inferred from one another:
   to the candidate-validity rules by the launcher while the search runs.
 
 ``SEARCH_COMPLETED`` means the USPEX search ran to its end. It does not mean
-a structure has been determined: finalist selection and the adaptive
-relaxation of finalists are a later stage (``finalists.status``
+a structure has been determined: finalist selection and the final static
+energies of finalists are a later stage (``finalists.status``
 ``not_started``).
 
 Uncertain submissions: a submission whose ``sbatch`` outcome is unknown stays

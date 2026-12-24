@@ -2,12 +2,10 @@
 
 Role (lab decision of 6 Nov 2026): this five-step ladder is retained
 provisionally as the *screening and ranking* methodology of the USPEX search.
-Its energies are search-grade. It is **not** BMD's geometry relaxation: the
-five lowest-energy distinct candidates are to be refined afterwards with BMD's
-adaptive geometry relaxation (``bmd_compute.geometry_relaxation/1`` with
-``bmd_compute.geometry_convergence/1``) and a static energy: the ordinary
-BMD Compute Relaxed Energy calculation of their structures, with BMD's
-methodology for that structure (lab decision of 9 Dec 2026;
+Its energies are search-grade. Every distinct candidate within 5 meV/atom
+of the lowest is a finalist and receives the ordinary BMD Compute Static
+Energy of its structure at the search geometry, with BMD's methodology for
+that structure, SOC included (lab decision of 16 Dec 2026;
 ``backend.structure_search.finalists``). Automatic finalist submission is
 not implemented yet.
 
@@ -96,7 +94,8 @@ Search-wide tags on every step (``search_wide_settings``): ``ISPIN = 1``
 ``KPAR_BY_STEP``, ``LWAVE`` and ``LCHARG`` off. No shared INCAR sets
 ``PSTRESS`` (pressure comes from ``ExternalPressure`` in INPUT.txt, manual
 section 4.1), ``MAGMOM``, ``NBANDS`` or ``NPAR``; ``LDAU`` and ``LSORBIT``
-appear only where BMD's treatments set them, and ``IVDW`` never.
+appear only where BMD's treatments set them, and ``IVDW`` never (it reaches
+a step only per candidate, below).
 
 BMD's automatic treatments (version 3). A search uses the same automatic
 treatments an ordinary BMD Desired Output calculation of its composition
@@ -120,11 +119,23 @@ The composition is fixed, so every candidate of a search is ranked with the
 same Hamiltonian. Two parts of BMD's inputs depend on the candidate and are
 provided by the launch bridge (``treatments_record``): a non-collinear step
 runs ``vasp_ncl``, and the start moments BMD's generator gives each element
-are written as ``MAGMOM`` for each candidate's atoms. The DFT-D3 trigger
-depends on a structure's connectivity, so it is not part of a search's
-fitness; finalists receive it, with every other treatment, from the ordinary
-BMD calculation of their structure (``backend.structure_search.finalists``).
-A composition BMD applies no treatment to gets exactly the version-1 ladder.
+are written as ``MAGMOM`` for each candidate's atoms.
+
+DFT-D3 per candidate (version 5, lab decision of 19 Dec 2026). The DFT-D3
+trigger depends on a structure's bonded connectivity, so it cannot be in the
+shared INCARs. The last relaxation (step :data:`DISPERSION_STEP`) of a
+candidate whose connectivity is zero- or two-dimensional runs DFT-D3(BJ)
+(``IVDW = 12``), decided by the same dimensionality observation and trigger
+rule as an ordinary Relaxed Structure (``dispersion.zero_dimensional_connectivity``,
+``dispersion.two_dimensional_connectivity``); 3D candidates never get it.
+The launch bridge observes the candidate's step-4 input structure and
+appends the tag (``per_candidate_dispersion_record``); an observation that
+fails refuses the step. Steps 1-3 and the ranking step 5 never carry DFT-D3,
+so the ranking Hamiltonian stays the same for every candidate. Finalists'
+final statics carry no DFT-D3 either (phase-diagram level: PBE single points
+on PBE-D3 geometries for 0D/2D candidates).
+A composition BMD applies no treatment to gets exactly the version-1 ladder
+apart from that per-candidate tag.
 
 No value of the ladder is awaiting a lab decision
 (:data:`VALUES_NEEDING_LAB_DECISION` is empty).
@@ -165,7 +176,10 @@ INCAR_POLICY_ID = "bmd_compute.structure_search_incar"
 # generated, with tetrahedron smearing (no Gaussian SIGMA 0.05 override) and
 # BMD's static k-point standard (KresolStart 0.020), and without SOC, which
 # finalists receive from their ordinary BMD calculation.
-INCAR_POLICY_VERSION = 4
+# Version 5 (lab decision, 19 Dec 2026): step 4, the last relaxation, runs
+# DFT-D3(BJ) for each candidate whose bonded connectivity is 0D or 2D, by the
+# Relaxed Structure rule (``per_candidate_dispersion_record``).
+INCAR_POLICY_VERSION = 5
 
 LAB_DECISIONS = (
     {
@@ -331,16 +345,23 @@ OUTPUT_ONLY_STATIC_KEYS = frozenset({"NEDOS", "LORBIT", "LVTOT", "LAECHG", "LELF
 # Keys that must never appear in a shared INCAR: pressure belongs in
 # INPUT.txt; MAGMOM and NBANDS depend on the structure (MAGMOM is written for
 # each candidate by the launch bridge); NPAR is forbidden because NCORE
-# already sets the band parallelisation. LDAU, LSORBIT and IVDW appear only
+# already sets the band parallelisation. LDAU and LSORBIT appear only
 # when BMD's own automatic treatment of the composition sets them on that
-# step (``LadderStep.treatment_keys``); IVDW never does (DFT-D3 depends on a
-# structure's connectivity and is applied to finalists, not in the search).
+# step (``LadderStep.treatment_keys``); IVDW never does: DFT-D3 depends on a
+# structure's connectivity, so the launch bridge appends it per candidate on
+# step DISPERSION_STEP only (``per_candidate_dispersion_record``).
 FORBIDDEN_KEYS = frozenset({"PSTRESS", "MAGMOM", "NBANDS", "LDAU", "LSORBIT", "IVDW", "NPAR"})
 
 # The composition-level treatments a search carries: BMD's spin-polarisation
 # screen, DFT+U rule and heavy-element SOC screen (docs/methodology.md
 # section 2). They are taken from BMD's resolver, never listed per element here.
 COMPOSITION_TREATMENTS = ("spin.composition_screen", "dftu.mp_oxide_fluoride", "soc.heavy_elements")
+# Per-candidate DFT-D3 (version 5): the step, the method and the trigger rule.
+DISPERSION_STEP = 4
+DISPERSION_METHOD = "dftd3-bj"
+DISPERSION_TRIGGER_DIMENSIONALITIES = {0: "dispersion.zero_dimensional_connectivity",
+                                       2: "dispersion.two_dimensional_connectivity"}
+DISPERSION_CHECK_MODULE = "backend.structure_search.bridge.dispersion_check"
 TREATMENT_SOURCE = (
     "backend.calculations.default_treatments.resolve_composition_treatments and BMD's input generators "
     "(docs/methodology.md section 2)"
@@ -1039,6 +1060,49 @@ def treatments_record(
     }
 
 
+def per_candidate_dispersion_record() -> dict[str, Any]:
+    """How the launch bridge decides DFT-D3 for each candidate's last relaxation (INCAR policy v5).
+
+    The trigger ids and the dimensionality method are BMD's own (the ones an
+    ordinary Relaxed Structure uses), so a candidate's verdict is the verdict
+    a direct calculation of that structure would get.
+    """
+
+    from backend.calculations import dispersion, method_considerations
+    from backend.calculations.default_treatments import (
+        DISPERSION_CONSIDERATION_ID,
+        DISPERSION_ZERO_DIMENSIONAL_CONSIDERATION_ID,
+    )
+    from backend.structure_dimensionality import METHOD_ID
+
+    if set(DISPERSION_TRIGGER_DIMENSIONALITIES.values()) != {
+            DISPERSION_CONSIDERATION_ID, DISPERSION_ZERO_DIMENSIONAL_CONSIDERATION_ID}:
+        raise IncarPolicyError("the per-candidate DFT-D3 triggers are not BMD's dispersion triggers",
+                               code=BMD_STAGE_MISMATCH_CODE)
+    effect = next(dict(row["incar_effect"]) for row in dispersion.dispersion_method_options(include_incar_effect=True)
+                  if row["value"] == DISPERSION_METHOD)
+    return {
+        "step": DISPERSION_STEP,
+        "method": DISPERSION_METHOD,
+        "incar_effect": effect,
+        "trigger_by_dimensionality": {str(d): trigger for d, trigger in sorted(DISPERSION_TRIGGER_DIMENSIONALITIES.items())},
+        "observation": {"method_id": METHOD_ID, "applied_to": "the candidate's step-4 input structure (POSCAR)",
+                        "checked_by": DISPERSION_CHECK_MODULE},
+        "on_analysis_failed": "the step is refused (status 126) and USPEX treats the candidate as failed",
+        "never_on_steps": [step for step in range(1, len(STEP_ROLES) + 1) if step != DISPERSION_STEP],
+        "rule_source": "method_considerations dispersion triggers, as in an ordinary Relaxed Structure",
+        "method_considerations_policy_version": method_considerations.POLICY_VERSION,
+        "lab_decision": {
+            "topic": "DFT-D3 in structure searches",
+            "date": "2026-12-19",
+            "decided_by": "Lee Burton",
+            "rule": "the last ladder relaxation runs DFT-D3(BJ) per candidate when the candidate is 0D or 2D "
+                    "(the Relaxed Structure rule); steps 1-3 and the ranking stay D3-free; the finalist's "
+                    "final static strips D3 (phase-diagram level)",
+        },
+    }
+
+
 def incar_policy_record(
     cutoff_record: Mapping[str, Any],
     ranks: int = DEFAULT_RANKS_PER_RELAXATION,
@@ -1099,6 +1163,7 @@ def incar_policy_record(
         "bmd_standard_max_kresol": BMD_STANDARD_MAX_KRESOL,
         "max_kresol_by_step": {str(step): value for step, value in MAX_KRESOL_BY_STEP.items()},
         "values_needing_lab_decision": dict(VALUES_NEEDING_LAB_DECISION),
+        "per_candidate_dispersion": per_candidate_dispersion_record(),
         **({"bmd_treatments": treatments} if treatments else {}),
     }
 
@@ -1115,6 +1180,10 @@ def _incar_value(value) -> str:
 
 
 __all__ = [
+    "DISPERSION_METHOD",
+    "DISPERSION_STEP",
+    "DISPERSION_TRIGGER_DIMENSIONALITIES",
+    "per_candidate_dispersion_record",
     "BMD_EQUIVALENT_KRESOL",
     "BMD_STAGE_MISMATCH_CODE",
     "BMD_STANDARD_MAX_KRESOL",

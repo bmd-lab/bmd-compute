@@ -126,7 +126,9 @@ EXECUTION_WALLTIME = "04:00:00"
 # inputs and resource request are unchanged.
 # INCAR policy v4 and search-defaults policy v3 (16 Dec 2026: step 5 is the BMD Static standard, tetrahedron and
 # KresolStart 0.020, without SOC) changed the digests, INPUT.txt and INCAR_5; the resource requests are unchanged.
-EXECUTION_PLAN_DIGEST = "sha256:52131317deb97ca93efcc5f33031a9037c5bc933c4fe957a2a6f2af500479bd1"
+# Finalist selection v1 and search-defaults policy v4 (16 Dec 2026) changed the digests only, and so did the rebase
+# onto main (composition-only resolver, 23 Dec 2026) and INCAR policy v5 (per-candidate DFT-D3 on step 4).
+EXECUTION_PLAN_DIGEST = "sha256:5d5ddaf6e715dd34e9cd512f26dfc79424b737c2409b095238981bc65a59a347"
 EXECUTION_DIRECTIVES = (
     "#SBATCH -p leeburton-pool", "#SBATCH --account=power-leeburton-users_v2", "#SBATCH --qos=owner100d",
     "#SBATCH --time=04:00:00", "#SBATCH --nodes=1", "#SBATCH --ntasks=192", "#SBATCH --exclusive",
@@ -159,7 +161,7 @@ EXECUTION_PROFILES = {
         "note": "Au execution acceptance: a 2-atom, two-generation Au search (every step collinear; SOC reaches "
                 "Au's finalists, not the search ranking, INCAR policy v4) on 48 cores of a shared node "
                 "(3 x 16 ranks)",
-        "plan_digest": "sha256:d56bd8238a4be79b7996bd7d9666f552de74b3ce237eaff651de80af11e94d6a",
+        "plan_digest": "sha256:7787c101d12a5fd53d53cac5ee5d43209b128ef24f1aa58a00b31adb7402098a",
         "resources_sha256": "sha256:d4eaedfd95cdb2c797dbf637c7abb1264c82a0185ad6652051a413c3b6bea56f",
         "directives": (
             "#SBATCH -p leeburton-pool", "#SBATCH --account=power-leeburton-users_v2", "#SBATCH --qos=owner100d",
@@ -175,7 +177,7 @@ EXECUTION_PROFILES = {
     "execution_shared": {
         "flag": "--execution-shared",
         "note": "scientific execution acceptance: the same Si search on 48 cores of a shared node (3 x 16 ranks)",
-        "plan_digest": "sha256:7cff081f3a2bc8fc1e0668fe72e55bc92e76dfe40b4e21d18ca53388d00dc5ee",
+        "plan_digest": "sha256:369355a2918b38ff1fdc0dd6a11f8e14915e691e9a41c99a30c6314dad004e87",
         "resources_sha256": "sha256:d4eaedfd95cdb2c797dbf637c7abb1264c82a0185ad6652051a413c3b6bea56f",
         "directives": (
             "#SBATCH -p leeburton-pool", "#SBATCH --account=power-leeburton-users_v2", "#SBATCH --qos=owner100d",
