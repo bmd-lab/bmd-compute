@@ -1471,8 +1471,8 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                 <details class="disclosure" open>
                     <summary>Submission Limits</summary>
                     <table class="compact-table" data-prediction-review-limits>
-                        <tr><td>Website searches at once</td><td>at most {{ rv.limits.max_active }}{% if rv.active_searches is not none %} ({{ rv.active_searches }} now being submitted, queued or running){% endif %}</td></tr>
-                        <tr><td>Nodes</td><td>at most {{ rv.limits.max_nodes }}</td></tr>
+                        <tr><td>Website searches at once</td><td>{% if rv.limits.max_active is not none %}at most {{ rv.limits.max_active }}{% else %}no website cap (POWER and SLURM allocate){% endif %}{% if rv.active_searches is not none %} ({{ rv.active_searches }} now being submitted, queued or running){% endif %}</td></tr>
+                        <tr><td>Nodes</td><td>{% if rv.limits.max_nodes is not none %}at most {{ rv.limits.max_nodes }}{% else %}no website cap (POWER and SLURM allocate){% endif %}</td></tr>
                         <tr><td>Walltime</td><td>at most {{ rv.limits.max_walltime }}</td></tr>
                         <tr><td>Automatic retries</td><td>none</td></tr>
                         <tr><td>Decision</td><td>{{ rv.limits.decision }}</td></tr>

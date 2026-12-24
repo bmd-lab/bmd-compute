@@ -73,8 +73,9 @@ def test_review_shows_the_exact_resource_request_and_limits_without_touching_pow
     request = review["resources"]["request"]
     assert request["walltime"] == "168:00:00" and request["nodes"] == 1
     assert review["can_submit"] is True and review["problems"] == []
-    assert review["limits"] == {"decision": browser.LIMITS_DECISION, "max_active": 4, "max_nodes": 2,
-                                "max_walltime": "168:00:00", "automatic_retries": 0}
+    assert review["limits"] == {"decision": browser.LIMITS_DECISION, "max_active": None, "max_nodes": None,
+                                "max_walltime": "240:00:00", "automatic_retries": 0}
+    assert "no website cap" in html
     assert "data-prediction-review-resources" in html and "leeburton-pool" in html
     assert 'name="acknowledge" value="yes"' in html
     assert f'value="{review["resources_sha256"]}"' in html
@@ -134,7 +135,20 @@ def test_a_changed_resource_request_is_refused(site, state_dir, cluster):
     assert cluster.sbatch_runs == 0
 
 
-def test_a_fifth_active_website_search_is_refused(site, state_dir, cluster):
+def test_the_website_sets_no_cap_on_active_searches(site, state_dir):
+    # D-034 (3): no website cap on concurrent searches; POWER and SLURM allocate.
+    assert browser.MAX_ACTIVE_SEARCHES is None
+    store = browser.BrowserSearchStore.from_environment()
+    for index in range(8):
+        store.write({"attempt_id": f"00000000-0000-4000-8000-00000000000{index}", "status": "submitting",
+                     "formula": "Si", "created_at": f"2026-12-24T00:00:0{index}Z"})
+    review = site.post("/predict/review", data={"formula": "Si"}).context["prediction"]["review"]
+    assert review["active_searches"] == 8
+    assert review["problems"] == [] and review["can_submit"] is True
+
+
+def test_a_concurrency_cap_if_set_again_still_refuses_under_the_lock(site, state_dir, cluster, monkeypatch):
+    monkeypatch.setattr(browser, "MAX_ACTIVE_SEARCHES", 4)
     store = browser.BrowserSearchStore.from_environment()
     for index in range(browser.MAX_ACTIVE_SEARCHES):
         store.write({"attempt_id": f"00000000-0000-4000-8000-00000000000{index}", "status": "submitting",
@@ -148,7 +162,7 @@ def test_a_fifth_active_website_search_is_refused(site, state_dir, cluster):
 
 def test_finished_or_failed_searches_do_not_count_against_the_limit(state_dir):
     store = browser.BrowserSearchStore.from_environment()
-    for index in range(browser.MAX_ACTIVE_SEARCHES):
+    for index in range(4):
         store.write({"attempt_id": f"00000000-0000-4000-8000-00000000000{index}", "status": "submit_failed",
                      "formula": "Si", "created_at": "2026-12-24T00:00:00Z"})
     assert browser.active_searches(store) == []
@@ -157,8 +171,9 @@ def test_finished_or_failed_searches_do_not_count_against_the_limit(state_dir):
 @pytest.mark.parametrize("request_, broken", [
     ({"nodes": 1, "walltime": "168:00:00"}, False),
     ({"nodes": 2, "walltime": "24:00:00"}, False),
-    ({"nodes": 3, "walltime": "24:00:00"}, True),
-    ({"nodes": 1, "walltime": "168:00:01"}, True),
+    ({"nodes": 8, "walltime": "24:00:00"}, False),  # D-034 (3): no website node cap
+    ({"nodes": 1, "walltime": "240:00:00"}, False),  # D-034 (2): 10 days allowed
+    ({"nodes": 1, "walltime": "240:00:01"}, True),
 ])
 def test_node_and_walltime_limits(request_, broken):
     assert bool(browser.limit_problems(request_)) is broken
@@ -239,20 +254,22 @@ def test_a_completed_search_shows_its_ranked_candidates(site, state_dir, cluster
 
 
 def test_the_search_limits_are_read_from_one_place():
-    # D-007, applied to searches until they have limits of their own: a policy amendment changes
-    # SEARCH_LIMITS and this pin, nothing else.
-    assert browser.SEARCH_LIMITS == {"decision": "D-007 (BMD Lab, relayed 24 Dec 2026)", "max_active": 4,
-                                     "max_nodes": 2, "max_walltime": "168:00:00", "automatic_retries": 0}
-    assert browser.MAX_WALLTIME_SECONDS == 168 * 3600
+    # BMD Lab policy D-034 (v0.3.5): a policy change edits SEARCH_LIMITS and this pin, nothing else.
+    assert browser.SEARCH_LIMITS == {"decision": "D-034 (BMD Lab policy v0.3.5, in force from 24 Dec 2026)",
+                                     "max_active": None, "max_nodes": None, "max_walltime": "240:00:00",
+                                     "automatic_retries": 0}
+    assert browser.MAX_WALLTIME_SECONDS == 240 * 3600
 
 
 def test_the_walltime_field_sets_the_search_request_up_to_the_cap(site, state_dir):
     html = site.get("/predict").text
     assert re.search(r'<input name="search_walltime"[^>]*data-search-walltime', html)
-    assert "Search walltime (H:MM:SS, at most 168:00:00)" in html
+    assert "Search walltime (H:MM:SS, at most 240:00:00)" in html
     data = {"formula": "MgO", "min_atoms": "2", "max_atoms": "8", "num_generations": "10"}
     review = site.post("/predict/review", data={**data, "search_walltime": "24:00:00"}).context["prediction"]["review"]
     assert review["resources"]["request"]["walltime"] == "24:00:00" and review["problems"] == []
     review = site.post("/predict/review", data={**data, "search_walltime": "240:00:00"}).context["prediction"]["review"]
+    assert review["resources"]["request"]["walltime"] == "240:00:00" and review["problems"] == []
+    review = site.post("/predict/review", data={**data, "search_walltime": "240:00:01"}).context["prediction"]["review"]
     assert review["can_submit"] is False
-    assert any("at most 168:00:00" in problem for problem in review["problems"])
+    assert any("at most 240:00:00" in problem for problem in review["problems"])

@@ -454,12 +454,14 @@ agent route. The flow (`compute_api/structure_search_browser.py`, routes in
    finalists, and so the cost, is known only after the search, so the user
    confirms it as they confirmed the search. Planning refuses a finalist whose
    ordinary Static Energy would apply SOC and whose phase-diagram static would
-   not. Finalist statics do not count towards the 4-search limit below.
+   not. Finalist statics are ordinary calculations, not searches.
 
-**Submission limits (D-007), enforced on the server:** at most 4 website
-searches being submitted, queued or running at once (the website has one
-shared submission identity, so the limit is for the website as a whole); at
-most 2 nodes; at most 7 days (168:00:00) of walltime; no automatic retry. A
+**Submission limits (BMD Lab policy D-034, v0.3.5), enforced on the server:** a
+search submitted through the website is the student's own submission (L6.6),
+so the D-007 autonomous-agent limits do not apply. The website refuses a
+walltime above 10 days (240:00:00) per search and sets no cap of its own on
+concurrent searches or nodes (POWER and SLURM allocate, L6.2); no automatic
+retry. A
 failed submission is shown with the step and reason; *Continue Submission*
 is the user's explicit choice and resumes the same attempt from its ledger
 state, never running `sbatch` twice.

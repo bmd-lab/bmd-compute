@@ -1839,7 +1839,7 @@ def structure_search_submit(
     resources_sha256: str = Form(""),
     acknowledge: str | None = Form(None),
 ):
-    """Submit a reviewed search (D-007 limits and the acknowledged resources are checked again here)."""
+    """Submit a reviewed search (D-034 limits and the acknowledged resources are checked again here)."""
 
     advanced = AdvancedSettings(
         min_atoms=min_atoms, max_atoms=max_atoms, num_generations=num_generations, walltime=search_walltime
