@@ -180,7 +180,8 @@ Known limitations of the spin rule:
 
 Spin-polarised stages cost more: the automatic walltime descriptor doubles
 for `ISPIN = 2` (`backend/calculations/automatic_resources.py`), about 1.7 times the
-estimated time per SCF step; the memory brackets do not depend on spin.
+estimated time per SCF step; the automatic memory model doubles its
+wavefunction term for `ISPIN = 2` as well (policy 3).
 
 **van der Waals rule (method considerations policy v7).** Bonds are assigned
 by pymatgen's CrystalNN (Pan et al., Inorg. Chem. 60, 1590 (2021),

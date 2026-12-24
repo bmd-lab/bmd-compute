@@ -7,25 +7,31 @@ gives explicitly are kept exactly, subject to the existing validation in
 automatic resources are decided; the browser and the machine API both reach it
 through ``main.build_submission_state_from_structure``.
 
-Policy ``bmd_compute.automatic_resources`` version 2
+Policy ``bmd_compute.automatic_resources`` version 3
 ---------------------------------------------------
+
+Calibration data: ``reference/resource_calibration/measurements.csv`` (BMD
+Compute telemetry of 16 October 2026 and the Au V5 statics of December 2026);
+``reference/resource_calibration/fit_envelope.py`` refits and checks it.
 
 CPUs: the existing default of 24 MPI ranks, a conservative initial selection.
 
-Memory: a conservative bracket per stage from the same descriptors as the
-walltime (no separate model); the workflow takes the largest stage bracket:
+Memory: an empirical upper envelope of the measured job peak memory, from the
+same plan-time descriptors as the walltime::
 
-* 128 GB: HSE06, meta-GGA or any non-PBE theory, descriptors unavailable, or
-  outside the calibrated descriptor range (atoms, bands, k-points, D);
-* 64 GB: within that range, with SOC, a phonon displacement stage, or 33-64
-  atoms;
-* 32 GB: other PBE stages (including spin, DFT+U and D3) up to 32 atoms.
+    M = 1 GB (runner) + 0.1 GB x ranks + (2.8e-9 X + 6.5e-9 P) x max(1, ranks / 24)
+    X = k-points x bands x FFT points x (2 for ISPIN=2 or SOC)
+    P = k-points x atoms x FFT points
 
-The brackets assume 24 ranks; each doubling of the CPUs above 24 raises the
-bracket one step, never above 128 GB. 128 GB (version 1's fixed request) is
-therefore the largest automatic memory. On the 16 October 2026 telemetry every
-measured PBE stage stayed below 5 GB of SLURM step MaxRSS, the 64-atom Si
-phonon displacements below 7 GB, and only hybrid stages exceeded 8 GB.
+The envelope lies at or above every one of the 32 measured PBE jobs (median
+1.3 times the measurement). A stage asks for 1.5 x M inside the calibrated
+domain and 3 x M outside it (X above 6.2e9, P above 3.4e8, more than 64 atoms
+or 315 bands, or DOS/band stages), rounded up to a multiple of 8 GB up to
+64 GB and of 16 GB above; the workflow takes its largest stage. Hybrid, meta-GGA and other
+non-PBE stages, and stages that cannot be sized, keep the 128 GB fallback: no
+memory model for them has been measured. 128 GB (version 1's fixed request) is
+the usual largest automatic memory; a request goes above it (up to 512 GB) only
+when 1.5 x M itself exceeds 128 GB.
 
 Walltime: a conservative, chemistry-independent empirical estimate built from
 plan-time computational descriptors of every stage. The descriptors are read
@@ -49,7 +55,8 @@ The cost descriptor is::
 For PBE static, relaxation and phonon-displacement stages inside the
 calibrated domain the per-SCF-step time is bounded by the upper envelope
 fitted on the 16 October 2026 BMD Compute telemetry (all compute nodes,
-including the slowest, so node-to-node variability is inside the envelope)::
+including the slowest, so node-to-node variability is inside the envelope) and
+confirmed on the Au V5 SOC statics (0.66-0.93 of the bound at D up to 8.4e10)::
 
     t_step <= 1.61e-6 * D**0.75 seconds
 
@@ -67,7 +74,8 @@ reliability-first baseline, not a statistical guarantee.
 Outside that domain Compute does not extrapolate silently:
 
 * PBE stages outside the calibrated ranges, PBE DOS/band stages and r2SCAN are
-  *extrapolated*: three times the model and at least 72 h for the workflow;
+  *extrapolated*: twice the model (three times with more atoms or bands than
+  measured, whose cost grows faster than D) and at least 24 h for the workflow;
 * HSE06 stages use fixed *conservative fallbacks* per stage chosen by D:
   36 h (D <= 2e10, the range of every completed HSE06 run), 7 days
   (D <= 1e11) and 21 days beyond, or with SOC;
@@ -97,7 +105,7 @@ from backend.config import DEFAULT_ACCOUNT, DEFAULT_PARTITION, DEFAULT_RESOURCES
 
 
 POLICY_ID = "bmd_compute.automatic_resources"
-POLICY_VERSION = 2
+POLICY_VERSION = 3
 
 SOURCE_AUTOMATIC = "automatic"
 SOURCE_MANUAL = "manual"
@@ -105,17 +113,39 @@ SOURCE_MANUAL = "manual"
 AUTOMATIC_VALUES = frozenset({"", "auto", "automatic"})
 
 AUTOMATIC_CPUS = DEFAULT_RESOURCES["ntasks"]
-# The largest automatic memory bracket (version 1's fixed request).
+# The largest automatic memory (version 1's fixed request) and the fallback
+# for stages without a memory model.
 AUTOMATIC_MEMORY_GB = DEFAULT_RESOURCES["mem_gb"]
-MEMORY_BRACKETS_GB = (32, 64, AUTOMATIC_MEMORY_GB)
-MEMORY_SMALL_MAX_ATOMS = 32
 MEMORY_REFERENCE_CPUS = 24
 
+# Memory envelope (GB), fitted by reference/resource_calibration/fit_envelope.py
+# on the job peak memory of 32 measured PBE jobs (24 ranks).
+MEMORY_RUNNER_GB = 1.0  # Python runner, Custodian and Jobflow beside VASP (batch step up to 0.8 GB)
+MEMORY_PER_RANK_GB = 0.1
+MEMORY_WAVEFUNCTION_GB = 2.8e-9  # per unit of X = k-points x bands x FFT points x spin factor
+MEMORY_PROJECTOR_GB = 6.5e-9  # per unit of P = k-points x atoms x FFT points
+MEMORY_SAFETY_MARGIN = 1.5
+MEMORY_EXTRAPOLATION_FACTOR = 2.0
+MEMORY_LADDER_GB = (8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, AUTOMATIC_MEMORY_GB)
+# Only when the model itself needs more than 128 GB (POWER leeburton-pool nodes:
+# 192 cores and about 1 TB, so 128 GB is the 24-core share of a node).
+MEMORY_ABOVE_MAXIMUM_GB = (160, 192, 224, 256, 320, 384, 512)
+# Memory calibrated domain, in the estimator's own descriptors of the measured
+# stages: X up to the Au V5 SOC static (fcc, 9261 k-points), P up to the
+# 64-atom Si phonon supercell.
+MEMORY_CALIBRATED_MAX_WAVEFUNCTION = 6.2e9
+MEMORY_CALIBRATED_MAX_PROJECTOR = 3.4e8
+
 CALIBRATION = {
-    "dataset": "BMD Compute telemetry snapshot 2026-10-16",
+    "dataset": "reference/resource_calibration/measurements.csv",
+    "sources": [
+        "BMD Compute telemetry snapshot 2026-10-16",
+        "Au V5 SOC statics 2026-12 (jobs 24176016, 24415707)",
+    ],
     "pbe_stages": 58,
-    "chemistries": 7,
-    "validation": "leave-one-chemistry-out: 31/31 held-out PBE runs covered",
+    "memory_jobs": 32,
+    "chemistries": 8,
+    "validation": "leave-one-chemistry-out: 31/31 held-out PBE runs covered (walltime, policy 2)",
     "cpus": 24,
 }
 
@@ -135,15 +165,21 @@ WORKFLOW_OVERHEAD_S = 300.0
 WORKFLOW_OVERHEAD_FRACTION = 0.15
 NONSCF_NBANDS_FACTOR = 1.2
 
-# Calibrated domain (PBE completed stages in the telemetry snapshot).
+# Calibrated domain: completed PBE stages in the calibration data. The Au V5
+# SOC statics (9261 k-points, estimator D 8.45e10) extend the telemetry's
+# 343 k-points and D 5.5e10.
 CALIBRATED_STAGE_TYPES = frozenset({StageType.STATIC, StageType.RELAX, StageType.PHONON_FORCES})
-CALIBRATED_MAX_DESCRIPTOR = 5.5e10
+CALIBRATED_MAX_DESCRIPTOR = 8.5e10
 CALIBRATED_MAX_BANDS = 315
 CALIBRATED_MAX_ATOMS = 64
-CALIBRATED_MAX_KPOINTS = 343
+CALIBRATED_MAX_KPOINTS = 9261
 
-EXTRAPOLATION_FACTOR = 3.0
-EXTRAPOLATED_WORKFLOW_FLOOR_S = 72 * 3600
+# Outside the domain: twice the model, three times when the cell has more
+# atoms or bands than measured (orthogonalisation grows with bands squared,
+# which D does not contain), and at least 24 h for the workflow.
+EXTRAPOLATION_FACTOR = 2.0
+EXTRAPOLATION_FACTOR_LARGE_CELL = 3.0
+EXTRAPOLATED_WORKFLOW_FLOOR_S = 24 * 3600
 
 HOUR = 3600
 DAY = 24 * HOUR
@@ -318,6 +354,8 @@ def selection_record(
                 "recommended": memory["memory_gb"],
                 "basis": memory["basis"] if memory_source == SOURCE_AUTOMATIC else "set manually",
                 "deciding_stage": memory["deciding_stage"],
+                "class": memory["class"],
+                "stages": memory["stages"],
             },
             "walltime": {
                 "source": walltime_source,
@@ -343,6 +381,7 @@ def selection_digest_material(record: Mapping[str, Any] | None) -> dict[str, Any
         "sources": {name: (fields.get(name) or {}).get("source") for name in sorted(fields)},
         "recommended_walltime": (fields.get("walltime") or {}).get("recommended"),
         "recommended_memory_gb": (fields.get("memory_gb") or {}).get("recommended"),
+        "memory_class": (fields.get("memory_gb") or {}).get("class"),
         "walltime_basis": estimate.get("basis"),
         "stage_classes": [stage.get("class") for stage in estimate.get("stages") or []],
     }
@@ -421,56 +460,133 @@ def estimate_walltime(
     return estimate
 
 
-def stage_memory_bracket(stage: Mapping[str, Any]) -> tuple[int, str]:
-    """The memory bracket (GB at 24 ranks) of one estimated stage and why."""
+def memory_terms(descriptors: Mapping[str, Any]) -> tuple[float, float]:
+    """X = k-points x bands x FFT points x (2 for spin or SOC); P = k-points x atoms x FFT points."""
 
+    grid = descriptors["fft_grid"]
+    points = int(grid[0]) * int(grid[1]) * int(grid[2])
+    spin_factor = 2 if (descriptors.get("spin_polarized") or descriptors.get("soc")) else 1
+    wavefunctions = float(descriptors["kpoints"] * descriptors["bands"] * points * spin_factor)
+    projectors = float(descriptors["kpoints"] * descriptors["atoms"] * points)
+    return wavefunctions, projectors
+
+
+def memory_outside_calibration(stage: Mapping[str, Any], descriptors: Mapping[str, Any]) -> list[str]:
+    wavefunctions, projectors = memory_terms(descriptors)
+    reasons = []
+    if stage.get("stage_type") not in {item.value for item in CALIBRATED_STAGE_TYPES}:
+        reasons.append(f"{stage.get('stage_type')} stages not measured")
+    if descriptors["atoms"] > CALIBRATED_MAX_ATOMS:
+        reasons.append("more atoms than measured")
+    if descriptors["bands"] > CALIBRATED_MAX_BANDS:
+        reasons.append("more bands than measured")
+    if wavefunctions > MEMORY_CALIBRATED_MAX_WAVEFUNCTION:
+        reasons.append("wavefunction size above the measured range")
+    if projectors > MEMORY_CALIBRATED_MAX_PROJECTOR:
+        reasons.append("k-points x atoms x grid above the measured range")
+    return reasons
+
+
+def memory_envelope_gb(descriptors: Mapping[str, Any], *, cpus: int) -> float:
+    """Upper envelope of a PBE stage's job peak memory (GB)."""
+
+    wavefunctions, projectors = memory_terms(descriptors)
+    scaling = max(1.0, cpus / MEMORY_REFERENCE_CPUS)
+    return (
+        MEMORY_RUNNER_GB
+        + MEMORY_PER_RANK_GB * cpus
+        + (MEMORY_WAVEFUNCTION_GB * wavefunctions + MEMORY_PROJECTOR_GB * projectors) * scaling
+    )
+
+
+def memory_request_gb(gigabytes: float, *, model_need: float) -> tuple[int, str | None]:
+    """The smallest ladder value at or above ``gigabytes``, normally at most 128 GB.
+
+    Above 128 GB only when the model with its usual 1.5x margin (``model_need``)
+    needs more; the extrapolation factor alone never raises a request above
+    128 GB. Returns the value and a note when a limit applied.
+    """
+
+    for value in MEMORY_LADDER_GB:
+        if gigabytes <= value:
+            return value, None
+    if model_need <= AUTOMATIC_MEMORY_GB:
+        return AUTOMATIC_MEMORY_GB, f"limited to the {AUTOMATIC_MEMORY_GB} GB automatic maximum"
+    for value in MEMORY_ABOVE_MAXIMUM_GB:
+        if model_need <= value:
+            return value, f"above the usual {AUTOMATIC_MEMORY_GB} GB maximum, because the model needs it"
+    return MEMORY_ABOVE_MAXIMUM_GB[-1], "at the 512 GB limit, below what the model needs: review before submitting"
+
+
+def stage_memory(stage: Mapping[str, Any], *, cpus: int = AUTOMATIC_CPUS) -> dict[str, Any]:
+    """The automatic memory (GB) of one estimated stage and why."""
+
+    record: dict[str, Any] = {"index": stage.get("index")}
     descriptors = stage.get("descriptors")
+    fallback = None
     if not descriptors:
-        return AUTOMATIC_MEMORY_GB, "descriptors unavailable"
-    if descriptors.get("hybrid"):
-        return AUTOMATIC_MEMORY_GB, "hybrid functional"
-    if descriptors.get("meta_gga") or stage.get("theory") != Theory.PBE.value:
-        return AUTOMATIC_MEMORY_GB, f"{stage.get('theory')} is not PBE"
-    if (
-        descriptors["atoms"] > CALIBRATED_MAX_ATOMS
-        or descriptors["bands"] > CALIBRATED_MAX_BANDS
-        or descriptors["kpoints"] > CALIBRATED_MAX_KPOINTS
-        or descriptors["descriptor"] > CALIBRATED_MAX_DESCRIPTOR
-    ):
-        return AUTOMATIC_MEMORY_GB, "outside the calibrated range"
-    if descriptors.get("soc"):
-        return MEMORY_BRACKETS_GB[1], "spin-orbit coupling"
-    if stage.get("stage_type") == StageType.PHONON_FORCES.value:
-        return MEMORY_BRACKETS_GB[1], "phonon displacement supercells"
-    if descriptors["atoms"] > MEMORY_SMALL_MAX_ATOMS:
-        return MEMORY_BRACKETS_GB[1], f"more than {MEMORY_SMALL_MAX_ATOMS} atoms"
-    return MEMORY_BRACKETS_GB[0], f"PBE, at most {MEMORY_SMALL_MAX_ATOMS} atoms"
+        fallback = "descriptors unavailable"
+    elif descriptors.get("hybrid"):
+        fallback = "hybrid functional"
+    elif descriptors.get("meta_gga") or stage.get("theory") != Theory.PBE.value:
+        fallback = f"{stage.get('theory')} is not PBE"
+    if fallback:
+        record.update(
+            {
+                "class": "fallback",
+                "memory_gb": AUTOMATIC_MEMORY_GB,
+                "reason": f"{fallback}: no memory model, {AUTOMATIC_MEMORY_GB} GB fallback",
+            }
+        )
+        return record
+    envelope = memory_envelope_gb(descriptors, cpus=cpus)
+    outside = memory_outside_calibration(stage, descriptors)
+    extrapolated = bool(outside)
+    factor = MEMORY_SAFETY_MARGIN * (MEMORY_EXTRAPOLATION_FACTOR if extrapolated else 1.0)
+    memory_gb, limit = memory_request_gb(envelope * factor, model_need=envelope * MEMORY_SAFETY_MARGIN)
+    reason = f"model {envelope:.1f} GB x {factor:g}"
+    reason += f" (extrapolated: {'; '.join(outside)})" if extrapolated else " (calibrated)"
+    if limit:
+        reason += f"; {limit}"
+    record.update(
+        {
+            "class": STAGE_EXTRAPOLATED if extrapolated else STAGE_CALIBRATED,
+            "memory_gb": memory_gb,
+            "envelope_gb": _rounded(envelope),
+            "factor": factor,
+            "limit": limit,
+            "reason": reason,
+        }
+    )
+    return record
 
 
 def estimate_memory(stages: Sequence[Mapping[str, Any]], *, cpus: int = AUTOMATIC_CPUS) -> dict[str, Any]:
-    """Automatic memory: the largest stage bracket, escalated for CPUs above 24."""
+    """Automatic memory: the largest stage request (policy 3 envelope)."""
 
-    brackets = [stage_memory_bracket(stage) for stage in stages] or [
-        (AUTOMATIC_MEMORY_GB, "descriptors unavailable")
-    ]
-    bracket, reason = max(brackets, key=lambda item: item[0])
-    deciding = next(
-        (stage.get("index") for stage, item in zip(stages, brackets) if item[0] == bracket),
-        None,
-    )
-    steps = math.ceil(math.log2(cpus / MEMORY_REFERENCE_CPUS)) if cpus > MEMORY_REFERENCE_CPUS else 0
-    memory_gb = bracket
-    for _ in range(steps):
-        memory_gb = min(AUTOMATIC_MEMORY_GB, memory_gb * 2)
-    basis = f"{bracket} GB bracket: {reason}"
-    if memory_gb != bracket:
-        basis += f"; raised to {memory_gb} GB for {cpus} CPUs"
+    records = [stage_memory(stage, cpus=cpus) for stage in stages]
+    if not records:
+        records = [
+            {
+                "index": None,
+                "class": "fallback",
+                "memory_gb": AUTOMATIC_MEMORY_GB,
+                "reason": f"descriptors unavailable: no memory model, {AUTOMATIC_MEMORY_GB} GB fallback",
+            }
+        ]
+    deciding = max(records, key=lambda item: item["memory_gb"])
+    memory_gb = deciding["memory_gb"]
+    if deciding["index"] is None:
+        basis = f"{memory_gb} GB: {deciding['reason']}"
+    else:
+        basis = f"{memory_gb} GB: stage {deciding['index']}, {deciding['reason']}"
     return {
         "memory_gb": memory_gb,
-        "bracket_gb": bracket,
         "basis": basis,
-        "deciding_stage": deciding,
-        "stage_brackets": [item[0] for item in brackets],
+        "deciding_stage": deciding["index"],
+        "class": deciding["class"],
+        "stage_memory_gb": [item["memory_gb"] for item in records],
+        "stages": records,
     }
 
 
@@ -499,14 +615,16 @@ def walltime_explanation(estimate: Mapping[str, Any]) -> str:
         if counts.get(STAGE_CALIBRATED):
             parts.append(f"{counts[STAGE_CALIBRATED]} calibrated PBE stage(s)")
         if counts.get(STAGE_EXTRAPOLATED):
-            parts.append(f"{counts[STAGE_EXTRAPOLATED]} stage(s) outside the calibrated range (3x model)")
+            parts.append(
+                f"{counts[STAGE_EXTRAPOLATED]} stage(s) outside the calibrated range (extrapolated: 2x model, 3x for larger cells)"
+            )
         if counts.get(STAGE_HYBRID_FALLBACK):
             parts.append(f"{counts[STAGE_HYBRID_FALLBACK]} HSE06 stage(s) on fixed fallback walltimes")
         if counts.get(STAGE_UNKNOWN_FALLBACK):
             parts.append(f"{counts[STAGE_UNKNOWN_FALLBACK]} stage(s) that could not be sized (72 h each)")
         text = "Conservative fallback: " + "; ".join(parts) + "."
         if estimate.get("minimum_floor_applied"):
-            text += " A 72 h minimum applies outside the calibrated range."
+            text += " A 24 h minimum applies outside the calibrated range."
     if any(stage.get("geometry_convergence_role") for stage in stages):
         text += (
             " Includes the worst case of the adaptive geometry convergence (higher-cutoff "
@@ -569,10 +687,15 @@ def estimate_stage(
     )
     reasons = outside_calibration(stage, descriptors)
     if reasons:
+        large_cell = (
+            descriptors["atoms"] > CALIBRATED_MAX_ATOMS or descriptors["bands"] > CALIBRATED_MAX_BANDS
+        )
+        factor = EXTRAPOLATION_FACTOR_LARGE_CELL if large_cell else EXTRAPOLATION_FACTOR
         record.update(
             {
                 "class": STAGE_EXTRAPOLATED,
-                "seconds": _rounded(seconds * EXTRAPOLATION_FACTOR),
+                "seconds": _rounded(seconds * factor),
+                "extrapolation_factor": factor,
                 "reason": "; ".join(reasons),
             }
         )
@@ -855,7 +978,11 @@ def _duration_text(seconds: int) -> str:
 __all__ = [
     "AUTOMATIC_CPUS",
     "AUTOMATIC_MEMORY_GB",
+    "MEMORY_LADDER_GB",
     "estimate_memory",
+    "memory_envelope_gb",
+    "memory_terms",
+    "stage_memory",
     "BASIS_EMPIRICAL",
     "BASIS_FALLBACK",
     "POLICY_ID",

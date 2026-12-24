@@ -2220,6 +2220,12 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                                     <div class="metric-value" data-hardware-value="walltime" title="{{ selected_resources.walltime }}">{{ walltime_text(selected_resources.walltime) }}</div>
                                 </div>
                             </div>
+                            {% if not hardware_custom %}
+                            <div class="summary-line" data-resource-coverage="{{ selected_resources.coverage }}">
+                                {% if selected_resources.coverage == "calibrated" %}Inside the range of measured BMD Compute runs.{% elif selected_resources.coverage == "extrapolated" %}Extrapolated: part of this calculation is larger than any measured run, so it gets a larger safety margin.{% else %}Conservative fallback: part of this calculation (for example a hybrid functional) has no measured resource model.{% endif %}
+                                Memory {{ selected_resources.memory_basis }}.
+                            </div>
+                            {% endif %}
                             <div class="hardware-custom" id="hardware-custom" data-hardware-custom hidden>
                                 <div class="resource-grid hardware-custom-grid">
                                     <div>

@@ -24,7 +24,7 @@ from backend.config import (
 
 
 ALLOWED_CPU_COUNTS = (24, 48, 72, 96, 120, 144, 168, 192)
-ALLOWED_MEMORY_GB = (32, 64, 96, 128, 160, 192, 224, 256, 320, 384, 512)
+ALLOWED_MEMORY_GB = (8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 512)
 ALLOWED_QUEUES = (DEFAULT_PARTITION,)
 # Automatic NCORE for eligible stages (backend.calculations.resource_policy).
 # Reduced from 8 to 4 as a reliability correction: a 16-atom Si HSE06 static

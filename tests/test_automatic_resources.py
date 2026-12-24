@@ -19,7 +19,7 @@ import test_automatic_soc as soc_cases
 import test_input_reference_contract as reference_cases
 from backend.calculations import automatic_resources as auto
 from backend.calculations.registry import CalculationValidationError
-from backend.calculations.resources import ExecutionResources, walltime_seconds
+from backend.calculations.resources import ALLOWED_MEMORY_GB, ExecutionResources, walltime_seconds
 from backend.config import DEFAULT_ACCOUNT, DEFAULT_PARTITION, DEFAULT_QOS
 from backend.remote import BatchSubmissionRequest
 from backend.submission import (
@@ -166,15 +166,17 @@ def test_an_unsizable_stage_gets_the_unknown_fallback():
 # ------------------------------------------------------------ recommendations
 
 
-def test_cpus_are_the_default_and_memory_is_the_stage_bracket(plans):
+def test_cpus_are_the_default_and_memory_is_the_measured_envelope(plans):
     expected_memory = {
-        "si2_static": 32,
-        "si64_static": 64,
-        "si2_relax": 32,
-        "nio_static": 32,
-        "si2_hse_dos": 128,
+        "si2_static": 8,
+        "si64_static": 48,  # P = k-points x atoms x grid above the measured range: extrapolated
+        "si2_relax": 8,
+        "nio_static": 8,
+        "si2_hse_dos": 128,  # hybrid: no memory model, 128 GB fallback
         "si8_hse_band": 128,
-        "si2_phonons": 64,
+        # Under the tests' synthetic 550 eV cutoff the Si64 phonon supercell's FFT
+        # grid is larger than measured (extrapolated); production Si gets 16 GB.
+        "si2_phonons": 32,
     }
     for name, plan in plans.items():
         assert plan.execution_resources.cpus == 24
@@ -246,7 +248,8 @@ def test_out_of_domain_pbe_uses_a_generous_fallback():
     stage = _estimate(plan)["stages"][0]
     assert stage["class"] == auto.STAGE_EXTRAPOLATED
     assert "calibrated" in stage["reason"]
-    assert _hours(plan) >= 72
+    assert stage["extrapolation_factor"] == auto.EXTRAPOLATION_FACTOR == 2.0
+    assert _hours(plan) >= 24
     # PBE DOS is not a calibrated stage type.
     custom = _plan(custom={"stages": [_stage("static", "pbe"), _stage("dos", "pbe")]})
     assert [stage["class"] for stage in _estimate(custom)["stages"]] == [
@@ -254,7 +257,7 @@ def test_out_of_domain_pbe_uses_a_generous_fallback():
         auto.STAGE_EXTRAPOLATED,
     ]
     assert _estimate(custom)["minimum_floor_applied"] is True
-    assert custom.execution_resources.walltime == "72:00:00"
+    assert custom.execution_resources.walltime == "24:00:00"
 
 
 def test_walltime_rounding_floor_and_qos_cap():
@@ -486,26 +489,26 @@ def _digest(plan):
 
 
 @pytest.mark.parametrize(
-    ("structure", "desired_output", "custom", "memory_gb", "deciding_stage", "reason"),
+    ("structure", "desired_output", "custom", "memory_gb", "deciding_stage", "memory_class", "reason"),
     [
-        (SI_POSCAR, "energy_only", None, 32, 1, "PBE, at most 32 atoms"),
-        # Multistage workflows: one allocation sized by the largest stage bracket.
-        (SI_POSCAR, "relaxed_energy", None, 32, 1, "PBE, at most 32 atoms"),
-        (NIO_POSCAR, "relaxed_energy", None, 32, 1, "PBE, at most 32 atoms"),  # spin + DFT+U
-        (BI2SE3_POSCAR, "relaxed_structure", None, 32, 1, "PBE, at most 32 atoms"),  # D3
-        (BI2SE3_POSCAR, "relaxed_energy", None, 128, 3, "outside the calibrated range"),  # final SOC static
-        (SI_POSCAR, "phonons", None, 64, 3, "phonon displacement supercells"),
-        # The static k-point standard (spacing 0.020 1/A) gives Si a 16x16x16 mesh,
-        # which SOC (ISYM 0) samples in full: beyond the calibrated memory range.
-        (SI_POSCAR, None, [_stage("static", "pbe", ["soc"])], 128, 1, "outside the calibrated range"),
-        # Spin always on (method considerations v8, which doubles the estimator's
-        # descriptor) together with the static k-point standard takes these
-        # larger cells beyond the calibrated memory range.
-        (SI40_POSCAR, "energy_only", None, 128, 1, "outside the calibrated range"),
-        (SI64_POSCAR, "relaxed_energy", None, 128, 3, "outside the calibrated range"),
-        (SI216_POSCAR, "energy_only", None, 128, 1, "outside the calibrated range"),
-        (SI_POSCAR, None, [_stage("static", "hse06")], 128, 1, "hybrid functional"),
-        (SI_POSCAR, "electronic_dos", None, 128, 3, "hybrid functional"),
+        (SI_POSCAR, "energy_only", None, 8, 1, "calibrated", "model 3.8 GB x 1.5 (calibrated)"),
+        # Multistage workflows: one allocation sized by the largest stage request.
+        (SI_POSCAR, "relaxed_energy", None, 8, 1, "calibrated", "model 3.4 GB x 1.5 (calibrated)"),
+        (NIO_POSCAR, "relaxed_energy", None, 8, 1, "calibrated", "model 3.4 GB x 1.5 (calibrated)"),  # spin + DFT+U
+        (BI2SE3_POSCAR, "relaxed_structure", None, 16, 3, "calibrated", "model 6.9 GB x 1.5 (calibrated)"),  # D3
+        # The final SOC static (392 k-points, full mesh): the model alone needs
+        # more than 128 GB, so the request goes above the usual maximum.
+        (BI2SE3_POSCAR, "relaxed_energy", None, 224, 3, "extrapolated", "above the usual 128 GB maximum, because the model needs it"),
+        (SI_POSCAR, "phonons", None, 32, 3, "extrapolated", "model 10.1 GB x 3 (extrapolated: k-points x atoms x grid above the measured range)"),
+        # The static k-point standard (16x16x16, full mesh with SOC) is inside
+        # the range measured on the Au V5 SOC statics.
+        (SI_POSCAR, None, [_stage("static", "pbe", ["soc"])], 32, 1, "calibrated", "model 18.7 GB x 1.5 (calibrated)"),
+        # Spin always on with the static k-point standard: larger cells than measured.
+        (SI40_POSCAR, "energy_only", None, 80, 1, "extrapolated", "model 22.1 GB x 3 (extrapolated: k-points x atoms x grid above the measured range)"),
+        (SI64_POSCAR, "relaxed_energy", None, 48, 3, "extrapolated", "model 15.7 GB x 3 (extrapolated: k-points x atoms x grid above the measured range)"),
+        (SI216_POSCAR, "energy_only", None, 224, 1, "extrapolated", "more atoms than measured"),
+        (SI_POSCAR, None, [_stage("static", "hse06")], 128, 1, "fallback", "hybrid functional: no memory model, 128 GB fallback"),
+        (SI_POSCAR, "electronic_dos", None, 128, 3, "fallback", "hybrid functional: no memory model, 128 GB fallback"),
     ],
     ids=[
         "si-static", "si-relaxed-energy", "nio-relaxed-energy", "bi2se3-relaxed-structure",
@@ -513,7 +516,9 @@ def _digest(plan):
         "si216", "si-hse06", "si-hse-dos",
     ],
 )
-def test_automatic_memory_is_the_largest_stage_bracket(structure, desired_output, custom, memory_gb, deciding_stage, reason):
+def test_automatic_memory_is_the_largest_stage_request(
+    structure, desired_output, custom, memory_gb, deciding_stage, memory_class, reason
+):
     plan = _plan(structure, desired_output, custom={"stages": custom} if custom else None)
     field = _memory(plan)
 
@@ -522,7 +527,9 @@ def test_automatic_memory_is_the_largest_stage_bracket(structure, desired_output
     assert field["source"] == "automatic"
     assert field["value"] == field["recommended"] == memory_gb
     assert field["deciding_stage"] == deciding_stage
-    assert field["basis"] == f"{memory_gb} GB bracket: {reason}"
+    assert field["class"] == memory_class
+    assert field["basis"].startswith(f"{memory_gb} GB: stage {deciding_stage}, ")
+    assert reason in field["basis"]
     # CPUs and walltime are decided exactly as before.
     assert plan.execution_resources.cpus == auto.AUTOMATIC_CPUS
     assert plan.execution_resources.walltime == _estimate(plan)["walltime"]
@@ -531,34 +538,72 @@ def test_automatic_memory_is_the_largest_stage_bracket(structure, desired_output
 @pytest.mark.parametrize(
     ("desired_output", "cpus", "memory_gb"),
     [
-        ("relaxed_energy", 24, 32),
-        ("relaxed_energy", 48, 64),
-        ("relaxed_energy", 72, 128),
-        ("relaxed_energy", 96, 128),
-        ("relaxed_energy", 192, 128),
-        ("phonons", 48, 128),
-        ("electronic_dos", 48, 128),
+        ("relaxed_energy", 24, 8),
+        ("relaxed_energy", 48, 16),
+        ("relaxed_energy", 72, 16),
+        ("relaxed_energy", 96, 24),
+        ("relaxed_energy", 192, 56),
+        ("phonons", 48, 64),
+        ("electronic_dos", 48, 128),  # hybrid fallback
     ],
 )
-def test_more_cpus_raise_the_bracket_but_never_above_128_gb(desired_output, cpus, memory_gb):
+def test_more_cpus_raise_the_memory_request(desired_output, cpus, memory_gb):
     plan = _plan(desired_output=desired_output, resources={"cpus": cpus})
     assert plan.execution_resources.cpus == cpus
     assert plan.execution_resources.memory_gb == memory_gb <= auto.AUTOMATIC_MEMORY_GB
     assert _memory(plan)["source"] == "automatic"
+    fewer = _plan(desired_output=desired_output)
+    assert memory_gb >= fewer.execution_resources.memory_gb
 
 
-def test_memory_brackets_combine_stages_and_fall_back_to_128_gb():
+def test_memory_requests_combine_stages_and_fall_back_to_128_gb():
     base = _estimate(_plan())["stages"][0]
-    soc = {**base, "index": 2, "descriptors": {**base["descriptors"], "soc": True}}
-    assert auto.stage_memory_bracket(base) == (32, "PBE, at most 32 atoms")
-    combined = auto.estimate_memory([base, soc])
-    assert (combined["memory_gb"], combined["deciding_stage"], combined["stage_brackets"]) == (64, 2, [32, 64])
-    assert auto.estimate_memory([base, soc], cpus=48)["memory_gb"] == 128
-    # Anything that cannot be sized, or is not PBE, keeps the largest bracket.
+    assert auto.stage_memory(base)["memory_gb"] == 8
+    # The Au V5 SOC static's descriptors (fcc, 9261 k-points): inside the measured range.
+    au = {
+        **base,
+        "index": 2,
+        "descriptors": {
+            **base["descriptors"],
+            "atoms": 1,
+            "bands": 24,
+            "kpoints": 9261,
+            "fft_grid": [24, 24, 24],
+            "spin_polarized": False,
+            "soc": True,
+        },
+    }
+    record = auto.stage_memory(au)
+    assert (record["class"], record["memory_gb"], record["factor"]) == ("calibrated", 40, 1.5)
+    combined = auto.estimate_memory([base, au])
+    assert (combined["memory_gb"], combined["deciding_stage"], combined["stage_memory_gb"]) == (40, 2, [8, 40])
+    # More k-points than measured: extrapolated, three times the model.
+    beyond = {**au, "descriptors": {**au["descriptors"], "kpoints": 20000}}
+    assert auto.stage_memory(beyond)["class"] == "extrapolated"
+    assert auto.stage_memory(beyond)["factor"] == 3.0
+    # Anything that cannot be sized, or is not PBE, keeps the 128 GB fallback.
     meta_gga = {**base, "descriptors": {**base["descriptors"], "meta_gga": True}}
-    for stage in ({"index": 1, "stage_type": "static", "theory": "pbe"}, meta_gga, {**base, "theory": "r2scan"}):
-        assert auto.stage_memory_bracket(stage)[0] == 128
+    hybrid = {**base, "descriptors": {**base["descriptors"], "hybrid": True}}
+    for stage in ({"index": 1, "stage_type": "static", "theory": "pbe"}, meta_gga, hybrid, {**base, "theory": "r2scan"}):
+        assert auto.stage_memory(stage)["memory_gb"] == 128
+        assert auto.stage_memory(stage)["class"] == "fallback"
     assert auto.estimate_memory([])["memory_gb"] == 128
+
+
+def test_memory_request_ladder_and_the_128_gb_maximum():
+    assert auto.memory_request_gb(3.0, model_need=3.0) == (8, None)
+    assert auto.memory_request_gb(32.1, model_need=32.1) == (40, None)
+    assert auto.memory_request_gb(128.0, model_need=128.0) == (128, None)
+    # The extrapolation factor alone never goes above 128 GB.
+    value, note = auto.memory_request_gb(200.0, model_need=100.0)
+    assert value == 128 and "maximum" in note
+    # The model itself needs more: above 128 GB, up to 512 GB.
+    value, note = auto.memory_request_gb(400.0, model_need=207.0)
+    assert value == 224 and "because the model needs it" in note
+    value, note = auto.memory_request_gb(2000.0, model_need=900.0)
+    assert value == 512 and "review" in note
+    # Every automatic value is one a user can also choose.
+    assert set(auto.MEMORY_LADDER_GB) | set(auto.MEMORY_ABOVE_MAXIMUM_GB) <= set(ALLOWED_MEMORY_GB)
 
 
 @pytest.mark.parametrize(
@@ -580,30 +625,31 @@ def test_browser_and_machine_api_resolve_the_same_escalated_memory():
     ui = _build(cpus="48")
     api = _plan(resources={"cpus": 48})
     assert ui["submission_spec"]["resources"] == api.submission_spec["resources"]
-    assert ui["submission_spec"]["resources"]["mem_gb"] == 64
+    assert ui["submission_spec"]["resources"]["mem_gb"] == 16
     assert ui["submission_spec"]["flow_spec"]["resource_selection"] == _selection(api)
-    assert ui["selected_resources"]["automatic_memory_gb"] == 64
+    assert ui["selected_resources"]["automatic_memory_gb"] == 16
 
 
 def test_memory_policy_change_is_a_new_plan_identity():
     automatic = _plan()
     policy_1_request = _plan(resources={"memory_gb": 128})  # what policy 1 requested automatically
-    manual_same_value = _plan(resources={"memory_gb": 32})
+    manual_same_value = _plan(resources={"memory_gb": 8})
 
-    assert auto.POLICY_VERSION == 2
-    assert policy_versions()["automatic_resources"]["version"] == 2
+    assert auto.POLICY_VERSION == 3
+    assert policy_versions()["automatic_resources"]["version"] == 3
     assert _digest(automatic) == _digest(_plan())
     assert len({_digest(automatic), _digest(policy_1_request), _digest(manual_same_value)}) == 3
-    assert auto.selection_digest_material(_selection(automatic))["recommended_memory_gb"] == 32
+    assert auto.selection_digest_material(_selection(automatic))["recommended_memory_gb"] == 8
+    assert auto.selection_digest_material(_selection(automatic))["memory_class"] == "calibrated"
     assert automatic.execution_resources.memory_gb == manual_same_value.execution_resources.memory_gb
 
 
-def test_a_page_planned_under_policy_1_cannot_prepare_with_new_memory(monkeypatch):
+def test_a_page_planned_under_policy_2_cannot_prepare_with_new_memory(monkeypatch):
     built = _build()
     token = built["selected_resources"]["planned_token"]
-    assert "memory_gb=32:automatic" in token and token.endswith("/2")
-    # The token a policy-1 page carries: 128 GB under policy version 1.
-    stale = token.replace("memory_gb=32:", "memory_gb=128:").replace(f"{auto.POLICY_ID}/2", f"{auto.POLICY_ID}/1")
+    assert "memory_gb=8:automatic" in token and token.endswith("/3")
+    # The token a policy-2 page carries: the 32 GB bracket under policy version 2.
+    stale = token.replace("memory_gb=8:", "memory_gb=32:").replace(f"{auto.POLICY_ID}/3", f"{auto.POLICY_ID}/2")
     identity = built["submission_spec"]["submission"]
     monkeypatch.setattr(main, "prepare_remote_submission", lambda *a, **k: pytest.fail("prepared"))
     with warnings.catch_warnings():
@@ -643,8 +689,8 @@ def test_generated_slurm_submission_includes_the_qos(plans):
     assert "#SBATCH --qos=owner100d\n" in script
     assert f"#SBATCH --time={spec['resources']['walltime']}\n" in script
     command = build_submission_command(spec)
-    assert f"sbatch -p {DEFAULT_PARTITION} -A {DEFAULT_ACCOUNT} --qos=owner100d -N 1 -n 24 --mem=64G -t {spec['resources']['walltime']} --parsable" in command
-    assert "#SBATCH --mem=64G\n" in script
+    assert f"sbatch -p {DEFAULT_PARTITION} -A {DEFAULT_ACCOUNT} --qos=owner100d -N 1 -n 24 --mem=32G -t {spec['resources']['walltime']} --parsable" in command
+    assert "#SBATCH --mem=32G\n" in script
     assert "#SBATCH --qos=owner100d" in build_standalone_slurm_example(spec)["text"]
 
 
