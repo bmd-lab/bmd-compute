@@ -344,3 +344,64 @@ def test_the_page_shows_the_planned_cost_then_the_final_energies(site, state_dir
     row = re.search(r'<tr data-finalist="results1-2">(.*?)</tr>', page, re.S).group(1)
     assert "-5.45" in row and "50.0" in row and "no D3; SOC moments collapsed" in row
     assert "data-finalists-result" in page and "results1-1" in page.split("data-finalists-result")[1][:400]
+
+
+# --- searches from an earlier BMD Compute (upgrade while a search runs) ------------------------
+
+
+def test_the_finalists_record_which_code_planned_them(state_dir, monkeypatch):
+    from compute_api.execution import current_runtime_digest
+
+    monkeypatch.setattr(finalists_browser, "_search_runtime_digest", lambda attempt_id, store: current_runtime_digest())
+    _attempt_id, record = selected(state_dir)
+    planned = record["planned_with"]
+    assert planned["runtime_package_sha256"] == current_runtime_digest()
+    assert planned["same_package_as_search"] is True and planned["note"] is None
+    assert planned["search_plan_digest"] == PLAN_DIGEST
+    assert "commit" in planned and "dirty" in planned
+
+
+def test_finalists_of_a_search_from_an_earlier_package_say_so(site, state_dir, monkeypatch):
+    monkeypatch.setattr(finalists_browser, "_search_runtime_digest", lambda attempt_id, store: "0" * 64)
+    attempt_id, record = selected(state_dir)
+    planned = record["planned_with"]
+    assert planned["search_runtime_package_sha256"] == "0" * 64
+    assert planned["same_package_as_search"] is False
+    assert "earlier BMD Compute runtime package" in planned["note"]
+    page = site.get(f"/structure-searches/{attempt_id}").text
+    assert "data-finalists-planned-with" in page and "earlier BMD Compute runtime package" in page
+
+
+def test_an_unrecorded_search_package_is_noted(state_dir):
+    _attempt_id, record = selected(state_dir)  # the hand-made search has no ledger record
+    assert record["planned_with"]["search_runtime_package_sha256"] is None
+    assert "not recorded" in record["planned_with"]["note"]
+
+
+def test_results_fetched_before_the_finalist_step_ask_for_a_fetch_again(site, state_dir, cluster):
+    # As on v1.6.0: results were fetched (summary only, no gatheredPOSCARS) and no finalists exist.
+    from backend.structure_search.results import summarise_search
+
+    attempt_id = submitted_search(site, cluster)
+    record = search_record(state_dir, attempt_id)
+    record["state"] = "SEARCH_COMPLETED"
+    write_search_record(state_dir, record)
+    store = browser.BrowserSearchStore.from_environment()
+    local = store.results_dir / attempt_id / "search" / "results1"
+    local.mkdir(parents=True)
+    (local / "Individuals").write_text(INDIVIDUALS)
+    (local / "Parameters.txt").write_text("% atomType\nSi\n% EndAtomType\n")
+    (store.results_dir / attempt_id / "summary.json").write_text(
+        json.dumps({"summary": summarise_search(str(local.parent)), "files": []}))
+    page = site.get(f"/structure-searches/{attempt_id}").text
+    assert "data-structure-search-finalists-missing" in page
+    assert "Fetch Results Again to select this search&#39;s finalists" in page or \
+        "Fetch Results Again to select this search's finalists" in page
+    # Fetching again (now with gatheredPOSCARS) selects them; the hint goes, and the same package is recorded.
+    write_results(cluster.at(f"{WORKSPACE}/{record['staging']['run_name']}") / "search" / "results1")
+    response = site.post(f"/structure-searches/{attempt_id}/results", follow_redirects=False)
+    assert response.status_code == 303, response.text
+    page = site.get(f"/structure-searches/{attempt_id}").text
+    assert "data-structure-search-finalists-missing" not in page
+    assert 'data-structure-search-finalists="review"' in page
+    assert finalists_browser.read(attempt_id)["planned_with"]["same_package_as_search"] is True

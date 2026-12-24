@@ -116,6 +116,52 @@ def _soc_kept(structure_text: str, modifiers: list[str]) -> bool:
 # ----------------------------------------------------------------- select
 
 
+def _search_runtime_digest(attempt_id: str, store: BrowserSearchStore) -> str | None:
+    """The runtime package digest the search was staged with (its ledger record), if recorded."""
+
+    from compute_api.structure_search_execution import SearchAttemptLedger
+
+    try:
+        stored = SearchAttemptLedger(store.root).read(attempt_id) or {}
+    except Exception:  # noqa: BLE001 - an unreadable record is reported as unrecorded
+        return None
+    return (stored.get("staging") or {}).get("runtime_manifest_digest")
+
+
+def planned_with(attempt_id: str, search: dict, store: BrowserSearchStore) -> dict:
+    """Which BMD Compute planned these finalists, and whether the search ran on an earlier package.
+
+    Finalists are always planned with the code running now; a search submitted
+    before an upgrade keeps its own plan digest and runtime package, and the
+    record says so rather than hiding the difference.
+    """
+
+    from backend.calculations.capabilities import git_provenance
+    from compute_api.execution import current_runtime_digest
+
+    git = git_provenance()
+    current = current_runtime_digest()
+    search_package = _search_runtime_digest(attempt_id, store)
+    if search_package is None:
+        note = ("The runtime package this search ran with is not recorded; the finalists were planned with the "
+                "BMD Compute code running now.")
+    elif search_package != current:
+        note = ("This search was planned and run on an earlier BMD Compute runtime package; its finalists were "
+                "planned with the code running now. The search keeps its own plan digest.")
+    else:
+        note = None
+    return {
+        "commit": git.get("commit"),
+        "dirty": git.get("dirty"),
+        "runtime_package_sha256": current,
+        "search_runtime_package_sha256": search_package,
+        "search_plan_digest": search.get("plan_digest"),
+        "search_commit": (search.get("generator") or {}).get("commit"),
+        "same_package_as_search": search_package == current,
+        "note": note,
+    }
+
+
 def select(attempt_id: str, *, member_planner: Callable | None = None, soc_kept: Callable | None = None) -> dict:
     """Select and plan the finalists of a completed website search (local; nothing is submitted)."""
 
@@ -185,6 +231,7 @@ def select(attempt_id: str, *, member_planner: Callable | None = None, soc_kept:
         "desired_output": finalists.FINAL_EVALUATION_DESIRED_OUTPUT,
         "selection": {key: value for key, value in selection.items() if key != "finalists"},
         "members": members, "status": STATUS_REVIEW,
+        "planned_with": planned_with(attempt_id, search, store),
         "total_core_hours": round(sum(m["plan"]["core_hours"] or 0 for m in members), 2),
         "created_at": now, "updated_at": now, "confirmed_at": None,
     }
@@ -441,6 +488,7 @@ def view(attempt_id: str) -> dict | None:
 
 
 __all__ = [
-    "CAMPAIGN_LABEL", "confirm", "execution_request", "finalist_attempt_id", "read", "refresh", "select",
+    "CAMPAIGN_LABEL", "confirm", "execution_request", "finalist_attempt_id", "planned_with", "read", "refresh",
+    "select",
     "start_submission", "submission_running", "submit_members", "view",
 ]

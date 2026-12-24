@@ -1573,9 +1573,13 @@ button.hardware-custom-toggle[aria-expanded="true"] {
             </details>
             {% endif %}
             {% set fin = ss.finalists %}
+            {% if ss.results and not fin and ss.can_fetch_results %}
+            <div class="summary-line" data-structure-search-finalists-missing>Fetch Results Again to select this search's finalists.</div>
+            {% endif %}
             {% if fin %}
             <details class="disclosure details-wide" open data-structure-search-finalists="{{ fin.status }}">
                 <summary>Finalists ({{ fin.members | length }} within {{ fin.selection.energy_margin_mev_per_atom }} meV/atom of the lowest)</summary>
+                {% if fin.planned_with and fin.planned_with.note %}<div class="preview-note" data-finalists-planned-with>{{ fin.planned_with.note }}</div>{% endif %}
                 {% for warning in fin.selection.warnings or [] %}<div class="preview-note">{{ warning }}</div>{% endfor %}
                 <table class="compact-table">
                     <tr><td>Finalist</td><td>Search &Delta;E (meV/atom)</td><td>Final static</td><td>State</td><td>Final energy (eV/atom)</td><td>&Delta;E (meV/atom)</td><td>Checks</td></tr>
