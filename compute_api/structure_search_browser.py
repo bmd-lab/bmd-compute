@@ -12,13 +12,15 @@ Production gate: the same switch as the machine API's search writes,
 it the page plans and shows the confirmation but refuses to submit; observing
 and cancelling a search already submitted always work.
 
-Submission limits (``SEARCH_LIMITS``: D-007, lab decision relayed 24 Dec 2026), enforced here,
-on the server, under the attempt ledger's lock:
+Submission limits (``SEARCH_LIMITS``: BMD Lab policy D-034, v0.3.5, in force from 24 Dec
+2026), enforced here, on the server:
 
-- at most ``MAX_ACTIVE_SEARCHES`` website searches being submitted, queued or
-  running at once (the website has one shared submission identity, so the
-  limit applies to the website as a whole);
-- at most ``MAX_NODES`` nodes and ``MAX_WALLTIME_SECONDS`` of walltime;
+- a search submitted through the website is the student's own submission
+  (policy L6.6), so the D-007 autonomous-agent limits do not apply; L6.3 does;
+- at most ``MAX_WALLTIME`` (10 days) of walltime per search;
+- no website cap on concurrent searches or on nodes (``MAX_ACTIVE_SEARCHES``
+  and ``MAX_NODES`` are ``None``): POWER and SLURM allocate (L6.2). If a cap
+  is set again, it is counted under the attempt ledger's lock, as before;
 - no automatic retry (``AUTOMATIC_RETRIES = 0``). A failed submission is
   shown with its reason; continuing the same attempt is the user's explicit
   choice, and the attempt lifecycle never runs ``sbatch`` twice.
@@ -43,15 +45,15 @@ LOGGER = logging.getLogger(__name__)
 
 PRINCIPAL = "browser:structure_search"
 EXECUTION_ENV = "BMD_STRUCTURE_SEARCH_EXECUTION"
-# The website's structure-search limits, in one place. Source: D-007 (BMD Lab, relayed 24 Dec 2026),
-# which was written for individual VASP jobs and is applied to searches until searches have limits
-# of their own. A policy amendment changes a value here and the test that pins it
+# The website's structure-search limits, in one place. Source: BMD Lab policy D-034 (v0.3.5, in
+# force from 24 Dec 2026). A policy change edits a value here and the test that pins it
 # (tests/test_structure_search_browser.py); every check, message and page reads these values.
+# ``None`` means the website sets no cap of its own (POWER and SLURM allocate, policy L6.2).
 SEARCH_LIMITS: dict[str, Any] = {
-    "decision": "D-007 (BMD Lab, relayed 24 Dec 2026)",
-    "max_active": 4,  # website searches being submitted, queued or running at once
-    "max_nodes": 2,
-    "max_walltime": "168:00:00",  # H:MM:SS, as SLURM takes it
+    "decision": "D-034 (BMD Lab policy v0.3.5, in force from 24 Dec 2026)",
+    "max_active": None,  # website searches being submitted, queued or running at once
+    "max_nodes": None,
+    "max_walltime": "240:00:00",  # 10 days; H:MM:SS, as SLURM takes it
     "automatic_retries": 0,
 }
 LIMITS_DECISION = SEARCH_LIMITS["decision"]
@@ -212,12 +214,12 @@ def _plan(formula: str, settings: Mapping[str, Any], expected_plan_digest: str |
 
 
 def limit_problems(request: Mapping[str, Any]) -> list[str]:
-    """Which D-007 resource limits a search's SLURM request breaks (empty when none)."""
+    """Which website resource limits (D-034) a search's SLURM request breaks (empty when none)."""
 
     from backend.calculations.resources import walltime_seconds
 
     problems = []
-    if int(request.get("nodes") or 0) > MAX_NODES:
+    if MAX_NODES is not None and int(request.get("nodes") or 0) > MAX_NODES:
         problems.append(f"The search asks for {request.get('nodes')} nodes; at most {MAX_NODES} are allowed.")
     if walltime_seconds(str(request.get("walltime"))) > MAX_WALLTIME_SECONDS:
         problems.append(f"The search asks for {request.get('walltime')} of walltime; at most "
@@ -266,7 +268,7 @@ def review(formula: str, settings: Mapping[str, Any]) -> dict[str, Any]:
         active = len(active_searches(BrowserSearchStore.from_environment()))
     except BrowserSearchError as exc:
         problems.append(exc.message)
-    if active is not None and active >= MAX_ACTIVE_SEARCHES:
+    if MAX_ACTIVE_SEARCHES is not None and active is not None and active >= MAX_ACTIVE_SEARCHES:
         problems.append(f"{active} website structure searches are already being submitted, queued or running; "
                         f"at most {MAX_ACTIVE_SEARCHES} are allowed at once.")
     if not execution_enabled():
@@ -327,7 +329,7 @@ def start(formula: str, settings: Mapping[str, Any], *, expected_plan_digest: st
     attempt_id = str(uuid.uuid4())
     with store.locked():  # the count and the reservation happen together
         active = len(active_searches(store))
-        if active >= MAX_ACTIVE_SEARCHES:
+        if MAX_ACTIVE_SEARCHES is not None and active >= MAX_ACTIVE_SEARCHES:
             raise BrowserSearchError(
                 "too_many_active", f"{active} website structure searches are already being submitted, queued or "
                 f"running; at most {MAX_ACTIVE_SEARCHES} are allowed at once. Nothing was submitted.")
