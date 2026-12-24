@@ -436,6 +436,9 @@ def test_build_calculation_keeps_structure_input_expanded(monkeypatch):
 
     monkeypatch.setattr(main, "parse_structure", fake_parse_structure)
     monkeypatch.setattr(main, "method_considerations_context", fake_method_considerations_context)
+    # The placeholder structure has no lattice: skip freezing the Static
+    # Energy's plane-wave cutoff (BMD standard), which this UI test does not cover.
+    monkeypatch.setattr(main, "with_plane_wave_cutoffs", lambda structure_obj, workflow_spec: workflow_spec)
     monkeypatch.setattr(
         main,
         "build_submission_state_from_structure",

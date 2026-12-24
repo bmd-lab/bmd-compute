@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from backend.calculations import admission, geometry_convergence, geometry_relaxation
+from backend.calculations import admission, bmd_standard, geometry_convergence, geometry_relaxation
 from backend.calculations.default_treatments import automatic_default_treatment_policy
 from backend.calculations.dispersion import dispersion_modifier_policy
 from backend.calculations.models import StageSpec, Theory
@@ -273,6 +273,7 @@ def protocol_descriptions() -> dict[str, Any]:
         )
     ]
     return {
+        "bmd_standard": bmd_standard.standard_payload(),
         "geometry_relaxation": {
             **geometry_relaxation.protocol_payload(),
             "desired_outputs": managed_relaxing,
@@ -288,7 +289,10 @@ def protocol_descriptions() -> dict[str, Any]:
             "applies_to_stage_types": sorted(
                 stage_type.value for stage_type in geometry_relaxation._CUTOFF_STAGE_TYPES
             ),
-            "applies_to": "every new calculation's Geometry Optimisation and phonon force stages, BMD-managed or Custom",
+            "applies_to": (
+                "every new calculation's Geometry Optimisation, phonon force and Static Energy stages, "
+                "BMD-managed or Custom (a Static Energy runs at max(620 eV, this cutoff))"
+            ),
             "resolved": "per structure at planning, from the POTCARs the executable input generators select, and frozen into the workflow",
         },
         "geometry_convergence": {

@@ -282,11 +282,11 @@ def test_supported_custom_choices_still_build(workflow):
     assert response.context["generated_inputs"]["incar"]
     submitted = response.context["submission_spec"]["flow_spec"]["workflow_spec"]["stages"]
     # The client's options are kept exactly; BMD adds only the resolved
-    # plane-wave cutoff record to Geometry Optimisation stages.
+    # plane-wave cutoff record to Geometry Optimisation and Static Energy stages.
     assert [
         {key: value for key, value in stage["options"].items() if key != "plane_wave_cutoff"}
         for stage in submitted
     ] == [dict(stage.options) for stage in workflow.stages]
     assert [("plane_wave_cutoff" in stage["options"]) for stage in submitted] == [
-        stage.stage_type is StageType.RELAX for stage in workflow.stages
+        stage.stage_type in (StageType.RELAX, StageType.STATIC) for stage in workflow.stages
     ]

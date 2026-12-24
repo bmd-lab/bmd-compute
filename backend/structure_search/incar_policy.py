@@ -161,7 +161,7 @@ from backend.calculations.geometry_relaxation import (
 from backend.calculations.registry import CalculationValidationError
 from backend.calculations.resources import DEFAULT_NCORE
 from backend.calculations.static_kpoints import STATIC_KPOINT_SPACING
-from backend.calculations.vasp_stage_definitions import ENCUT_STATIC_FINAL_DEFAULT
+from backend.calculations.bmd_standard import static_energy_cutoff
 from backend.structure_search.potcar import POTCAR_FUNCTIONAL, bmd_potcar_symbols
 from backend.structure_search.step_validity import STEP_VALIDITY, policy_record as step_validity_policy_record
 
@@ -559,7 +559,7 @@ def ladder_cutoffs(cutoff_record: Mapping[str, Any]) -> dict[str, int]:
     return {
         "early": early_step_encut(record["max_enmax_ev"]),
         "relaxation": relaxation,
-        "ranking": max(ENCUT_STATIC_FINAL_DEFAULT, relaxation),
+        "ranking": static_energy_cutoff(relaxation),
     }
 
 

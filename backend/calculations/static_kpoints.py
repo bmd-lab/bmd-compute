@@ -28,6 +28,14 @@ Evidence (Au structure-search investigation, Dec 2026, POWER):
 
 The explicit user k-point options and the Gamma-only modifier still take
 precedence (``user_kpoints_settings``).
+
+Smearing (BMD standard rule ``bmd_compute.static_smearing``,
+``backend.calculations.bmd_standard``): the Static Energy uses the
+tetrahedron method (ISMEAR = -5). On a mesh with fewer than 4 k-points, where
+the tetrahedron method cannot be used, the generator itself sets ISMEAR = 0
+and keeps the stage's SIGMA, so pymatgen's "too few k-points" substitution is
+never relied on. The values are the ones pymatgen substituted before; the rule
+is now BMD's, declared and versioned.
 """
 
 from __future__ import annotations
@@ -124,6 +132,25 @@ def _bmd_static_generator_class(base_class):
         @property
         def kpoints_updates(self):
             return static_kpoints(self.structure)
+
+        @property
+        def incar(self):
+            # BMD standard static smearing rule: decided here, from the mesh
+            # this input set writes, before pymatgen would substitute it.
+            from backend.calculations.bmd_standard import kpoint_count, static_smearing_for_mesh
+
+            updates = static_smearing_for_mesh(
+                (self.user_incar_settings or {}).get("ISMEAR"),
+                kpoint_count(self.kpoints),
+            )
+            if not updates:
+                return super().incar
+            requested = self.user_incar_settings
+            self.user_incar_settings = {**requested, **updates}
+            try:
+                return super().incar
+            finally:
+                self.user_incar_settings = requested
 
     BmdStaticSetGenerator.__module__ = __name__
     BmdStaticSetGenerator.__name__ = GENERATOR_CLASS_NAME

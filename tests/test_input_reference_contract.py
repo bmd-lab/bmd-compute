@@ -212,7 +212,11 @@ def test_references_for_pbe_relax_spin_hse06_soc_dft_u_and_dispersion():
         )
     )
     assert dispersion["modifiers"] == ["dispersion"]
-    assert dispersion["options"] == {"dispersion": {"method": "dftd3"}}
+    # BMD adds the Static Energy's resolved plane-wave cutoff record.
+    assert {key: value for key, value in dispersion["options"].items() if key != "plane_wave_cutoff"} == {
+        "dispersion": {"method": "dftd3"}
+    }
+    assert dispersion["options"]["plane_wave_cutoff"]["rule"] == {"id": "bmd_compute.plane_wave_cutoff", "version": 1}
     assert dispersion["incar"]["settings"]["IVDW"] == 11
 
     dispersion_bj = first_stage(
@@ -345,7 +349,24 @@ def test_symbolic_potcar_only_no_raw_contents_or_deployment_details():
         include_provenance=False,
     )
     stage = first_stage(payload)
-    text = json.dumps(payload, sort_keys=True)
+    # The Static Energy's plane-wave cutoff record (as on every Geometry
+    # Optimisation) identifies each POTCAR dataset by symbol, TITEL, ENMAX and
+    # SHA-256; it never holds POTCAR contents. Checked here, then left out of
+    # the text searched below.
+    def without_cutoff_records(value):
+        if isinstance(value, dict):
+            if "plane_wave_cutoff" in value and isinstance(value["plane_wave_cutoff"], dict):
+                record = value["plane_wave_cutoff"]
+                assert all(set(item) == {"symbol", "TITEL", "ENMAX", "sha256"} for item in record["potcars"])
+            return {
+                key: without_cutoff_records(item) for key, item in value.items() if key != "plane_wave_cutoff"
+            }
+        if isinstance(value, list):
+            return [without_cutoff_records(item) for item in value]
+        return value
+
+    assert "plane_wave_cutoff" in stage["options"]
+    text = json.dumps(without_cutoff_records(payload), sort_keys=True)
 
     assert stage["potcar"] == {
         "spec_text": "Ni\nO",

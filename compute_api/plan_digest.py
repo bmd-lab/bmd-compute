@@ -40,9 +40,11 @@ Covered (any change alters the digest):
   policy version;
 * the loaded software modules and the VASP command template;
 * the parity-critical scientific package versions (``runtime_parity``);
-* the versions of the policies that decide the plan: new-calculation
-  admission, automatic DFT+U, method considerations, Custodian handling,
-  runtime parity, automatic resources, and this digest's own version.
+* the versions of the policies that decide the plan: the BMD standard
+  (``backend.calculations.bmd_standard``: ``BMD_STANDARD_VERSION`` and the
+  sub-rule ids it is made of), new-calculation admission, automatic DFT+U,
+  method considerations, Custodian handling, runtime parity, automatic
+  resources, and this digest's own version.
 
 Not covered (changing these does not alter the digest):
 
@@ -63,6 +65,7 @@ from __future__ import annotations
 from typing import Any, Mapping, Sequence
 
 from backend.calculations.admission import ADMISSION_POLICY_ID, ADMISSION_POLICY_VERSION
+from backend.calculations.bmd_standard import standard_record
 from backend.calculations.automatic_resources import POLICY_ID as RESOURCE_POLICY_ID
 from backend.calculations.automatic_resources import POLICY_VERSION as RESOURCE_POLICY_VERSION
 from backend.calculations.automatic_resources import selection_digest_material
@@ -90,6 +93,7 @@ _ENVIRONMENT_COVERED_KEYS = ("VASP_CMD",)
 
 def policy_versions() -> dict[str, dict[str, Any]]:
     return {
+        "bmd_standard": standard_record(),
         "new_calculation_admission": {"id": ADMISSION_POLICY_ID, "version": ADMISSION_POLICY_VERSION},
         "automatic_dft_u": {"id": DFT_U_POLICY_ID, "version": DFT_U_POLICY_VERSION},
         "method_considerations": {"version": METHOD_CONSIDERATIONS_POLICY_VERSION},

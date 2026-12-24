@@ -4,6 +4,12 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
+from backend.calculations.bmd_standard import (
+    STATIC_ENERGY_ENCUT_FLOOR_EV,
+    STATIC_ISMEAR,
+    STATIC_PREP_ENCUT_FLOOR_EV,
+    STATIC_SIGMA_EV,
+)
 from backend.calculations.models import StageType, Theory
 from backend.calculations.resource_policy import stage_allows_automatic_ncore
 from backend.calculations.theory_policy import (
@@ -42,9 +48,13 @@ EXECUTABLE_METHODOLOGY_SCOPE = (
 )
 
 
-ENCUT_STATIC_PREP_DEFAULT = 520
+# Static Energy floors are owned by the BMD standard
+# (backend.calculations.bmd_standard). A Static Energy additionally runs at
+# no less than plane_wave_cutoff/1 of its own POTCARs (frozen at planning) and
+# the cutoff of the relaxation that produced its structure.
+ENCUT_STATIC_PREP_DEFAULT = STATIC_PREP_ENCUT_FLOOR_EV
 ENCUT_RELAX_DEFAULT = 580
-ENCUT_STATIC_FINAL_DEFAULT = 620
+ENCUT_STATIC_FINAL_DEFAULT = STATIC_ENERGY_ENCUT_FLOOR_EV
 BAND_STRUCTURE_LINE_DENSITY_DEFAULT = 40
 HSE_DOS_RECIPROCAL_DENSITY_DEFAULT = 100
 HSE_BAND_STRUCTURE_RECIPROCAL_DENSITY_DEFAULT = 64
@@ -99,7 +109,7 @@ _STATIC_COMMON_DEFAULTS = {
 
 _STATIC_COMPATIBILITY_DEFAULTS = {
     **_STATIC_COMMON_DEFAULTS,
-    "ISMEAR": -5,
+    "ISMEAR": STATIC_ISMEAR,
     "NEDOS": 3001,
     "LORBIT": 11,
     "LVTOT": True,
@@ -113,8 +123,8 @@ _STATIC_FINAL_DEFAULTS = {
     **_STATIC_COMMON_DEFAULTS,
     "LWAVE": False,
     "LCHARG": True,
-    "ISMEAR": -5,
-    "SIGMA": 0.05,
+    "ISMEAR": STATIC_ISMEAR,
+    "SIGMA": STATIC_SIGMA_EV,
     "NEDOS": 4001,
     "LORBIT": 11,
     "LREAL": False,
@@ -133,7 +143,7 @@ _STATIC_PREP_DEFAULTS = {
     "LELF": False,
     "LVHAR": False,
     "LAECHG": False,
-    "ISMEAR": -5,
+    "ISMEAR": STATIC_ISMEAR,
     "NEDOS": 3001,
     "LORBIT": 11,
 }
@@ -262,7 +272,9 @@ _STAGE_DEFINITIONS: dict[StageType, VaspStageDefinition] = {
             "with N_i = ceil(|b_i| / 0.020 1/A) (|b_i| without 2 pi; USPEX KresolStart convention), "
             "computed for the structure the stage runs on. Hybrid-functional statics keep the "
             "pymatgen/atomate2 static policy (reciprocal density 64). BMD stage options requesting "
-            "gamma or mesh settings take precedence.",
+            "gamma or mesh settings take precedence. The tetrahedron method is kept on every mesh "
+            "with at least 4 k-points; on a smaller mesh BMD itself sets ISMEAR = 0 "
+            "(bmd_compute.static_smearing/1, backend.calculations.bmd_standard).",
             spacing_per_angstrom=0.020,
         ),
     ),
@@ -670,7 +682,7 @@ def _apply_explicit_user_preserved_defaults(
 
 
 def _apply_conditional_tetrahedron_sigma(settings: dict) -> None:
-    if settings.get("ISMEAR", -5) == -5:
+    if settings.get("ISMEAR", STATIC_ISMEAR) == STATIC_ISMEAR:
         settings.setdefault("SIGMA", None)
 
 
