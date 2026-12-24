@@ -330,8 +330,11 @@ Every structure-search route that writes to POWER or submits (staging,
 promotion, submission, completing a lost remote record) answers 503
 `structure_search_execution_disabled` and changes nothing unless the service
 was started with `BMD_STRUCTURE_SEARCH_EXECUTION=enabled` (exactly that value).
-The check comes after authentication and the scope check. Production leaves
-it unset: USPEX searches stay experimental and the browser page is a preview.
+The check comes after authentication and the scope check. The same setting
+switches the website's structure-search submission on (`/predict`, see
+`docs/structure_search.md`, "Submitting from the website"); the website calls
+the same functions in-process and never goes through this API, so enabling it
+opens nothing here to non-loopback clients.
 Planning, local preparation, observation and cancellation are not gated, so
 that a search already submitted can always be observed and stopped. The
 validation kit (`reference/uspex_pilot/staging_validation/`) enables it only

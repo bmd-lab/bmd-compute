@@ -114,7 +114,7 @@ def test_new_structure_asks_only_for_a_formula(client):
     assert 'name="structure"' not in html
 
 
-def test_formula_preview_shows_search_and_planned_refinement_but_does_not_submit(client):
+def test_formula_preview_shows_search_and_planned_refinement_and_leads_to_review(client):
     response = client.post("/predict", data={"formula": "Mg2SiO4"})
     html = response.text
     assert response.status_code == 200
@@ -126,7 +126,8 @@ def test_formula_preview_shows_search_and_planned_refinement_but_does_not_submit
     assert plan["refinement"]["status"] == "planned, not yet available"
     assert plan["submission_available"] is False
     assert "data-prediction-plan" in html
-    assert re.search(r"<button[^>]*disabled[^>]*data-prediction-submit", html)
+    # Planning submits nothing: the next step is the confirmation page (/predict/review).
+    assert re.search(r'<form action="/predict/review"[^>]*data-prediction-review-form', html)
     assert "await BMD Lab sign-off" in html
 
 

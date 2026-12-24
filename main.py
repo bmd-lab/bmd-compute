@@ -1,5 +1,6 @@
 import dataclasses
 import json
+import logging
 import time
 from copy import deepcopy
 from dataclasses import dataclass
@@ -106,6 +107,7 @@ from backend.workflow_summary import (
 from backend.structure_search.planning import StructureSearchPlanRequest, plan_structure_search
 from publication_methods.context import with_methods
 from compute_api.router import build_machine_api_router
+from compute_api import structure_search_browser
 from phase_diagram import service as phase_diagram_service
 from phase_diagram.mp_source import MaterialsProjectNotConfigured, MaterialsProjectRequestFailed
 from phase_diagram.page import PHASE_DIAGRAM_OUTPUT, group_context, start_context
@@ -126,8 +128,8 @@ FRONT_PAGE_CHOICES = (
         "value": NEW_STRUCTURE_OUTPUT,
         "label": "New structure",
         "description": (
-            "Search for low-energy crystal structures of a chemical formula with USPEX. "
-            "Preview only: submission is not available yet."
+            "Search for low-energy crystal structures of a chemical formula with USPEX, "
+            "then submit the search to POWER."
         ),
         "needs": "Chemical formula",
         "href": "/predict",
@@ -218,6 +220,7 @@ def page_context(
     chosen_output: str | None = None,
     prediction=None,
     phase_diagram=None,
+    structure_search=None,
 ):
     if selected_workflow is None:
         selected_workflow = (
@@ -287,6 +290,7 @@ def page_context(
         "chosen_output": front_page_choice(chosen_output),
         "prediction": prediction,
         "phase_diagram": phase_diagram,
+        "structure_search": structure_search,
     }
 
 
@@ -1720,7 +1724,8 @@ def calculate(request: Request, output: str | None = None):
     )
 
 
-def _prediction_response(request: Request, *, formula: str = "", advanced=None, plan=None, error=None):
+def _prediction_response(request: Request, *, formula: str = "", advanced=None, plan=None, error=None,
+                         review=None, review_error=None):
     advanced = advanced or AdvancedSettings()
     return templates.TemplateResponse(
         request=request,
@@ -1736,9 +1741,14 @@ def _prediction_response(request: Request, *, formula: str = "", advanced=None, 
                 "defaults": preview_defaults(),
                 "plan": plan,
                 "error": calculation_error_context(error) if error is not None else None,
+                # Submission (confirmation step, then the website search's own page).
+                "review": review,
+                "review_error": review_error,
+                "submission_enabled": structure_search_browser.execution_enabled(),
+                "recent_searches": structure_search_browser.recent(),
             },
         ),
-        status_code=400 if error is not None else 200,
+        status_code=400 if error is not None else (review_error or {}).get("status_code", 200),
     )
 
 
@@ -1777,6 +1787,139 @@ def predict_preview(
     except CalculationValidationError as exc:
         return _prediction_response(request, formula=formula, advanced=advanced, error=exc)
     return _prediction_response(request, formula=formula, advanced=advanced, plan=plan)
+
+
+def _search_form_settings(min_atoms, max_atoms, num_generations, search_walltime) -> dict:
+    return structure_search_browser.search_settings(
+        min_atoms=min_atoms, max_atoms=max_atoms, num_generations=num_generations, walltime=search_walltime
+    )
+
+
+def _search_error(exc: Exception) -> dict:
+    return {
+        "code": getattr(exc, "code", "error"),
+        "message": getattr(exc, "message", None) or "The request failed.",
+        "status_code": getattr(exc, "status_code", 409),
+    }
+
+
+@app.post("/predict/review")
+def predict_review(
+    request: Request,
+    formula: str = Form(""),
+    min_atoms: str | None = Form(None),
+    max_atoms: str | None = Form(None),
+    num_generations: str | None = Form(None),
+    search_walltime: str | None = Form(None),
+):
+    """The confirmation step: the plan and its exact resource request. Nothing is sent to POWER."""
+
+    advanced = AdvancedSettings(
+        min_atoms=min_atoms, max_atoms=max_atoms, num_generations=num_generations, walltime=search_walltime
+    )
+    settings = _search_form_settings(min_atoms, max_atoms, num_generations, search_walltime)
+    try:
+        review = structure_search_browser.review(formula, settings)
+    except CalculationValidationError as exc:
+        return _prediction_response(request, formula=formula, advanced=advanced, error=exc)
+    return _prediction_response(request, formula=formula, advanced=advanced, plan=review["preview"], review=review)
+
+
+@app.post("/structure-searches")
+def structure_search_submit(
+    request: Request,
+    formula: str = Form(""),
+    min_atoms: str | None = Form(None),
+    max_atoms: str | None = Form(None),
+    num_generations: str | None = Form(None),
+    search_walltime: str | None = Form(None),
+    expected_plan_digest: str = Form(""),
+    resources_sha256: str = Form(""),
+    acknowledge: str | None = Form(None),
+):
+    """Submit a reviewed search (D-007 limits and the acknowledged resources are checked again here)."""
+
+    advanced = AdvancedSettings(
+        min_atoms=min_atoms, max_atoms=max_atoms, num_generations=num_generations, walltime=search_walltime
+    )
+    settings = _search_form_settings(min_atoms, max_atoms, num_generations, search_walltime)
+    try:
+        attempt_id = structure_search_browser.start(
+            formula, settings, expected_plan_digest=expected_plan_digest, resources_sha256=resources_sha256,
+            acknowledged=acknowledge == "yes",
+        )
+    except (structure_search_browser.BrowserSearchError, CalculationValidationError) as exc:
+        try:
+            review = structure_search_browser.review(formula, settings)
+        except CalculationValidationError as plan_exc:
+            return _prediction_response(request, formula=formula, advanced=advanced, error=plan_exc)
+        return _prediction_response(request, formula=formula, advanced=advanced, plan=review["preview"],
+                                    review=review, review_error=_search_error(exc))
+    return RedirectResponse(f"/structure-searches/{attempt_id}", status_code=303)
+
+
+def _structure_search_page(request: Request, attempt_id: str, *, error=None, status_code: int = 200):
+    try:
+        context = structure_search_browser.view(attempt_id)
+    except structure_search_browser.BrowserSearchError as exc:
+        return templates.TemplateResponse(
+            request=request,
+            name="index.html",
+            context=page_context(page_mode="structure_search", chosen_output=NEW_STRUCTURE_OUTPUT,
+                                 structure_search={"missing": True, "error": _search_error(exc)}),
+            status_code=exc.status_code,
+        )
+    context["error"] = error
+    return templates.TemplateResponse(
+        request=request,
+        name="index.html",
+        context=page_context(page_mode="structure_search", chosen_output=NEW_STRUCTURE_OUTPUT,
+                             structure_search=context),
+        status_code=status_code,
+    )
+
+
+@app.get("/structure-searches/{attempt_id}")
+def structure_search_page(request: Request, attempt_id: str):
+    return _structure_search_page(request, attempt_id)
+
+
+def _structure_search_action(request: Request, attempt_id: str, action):
+    from compute_api.execution import ExecutionError
+
+    try:
+        action()
+    except (structure_search_browser.BrowserSearchError, ExecutionError) as exc:
+        return _structure_search_page(request, attempt_id, error=_search_error(exc),
+                                      status_code=getattr(exc, "status_code", 409))
+    except Exception:  # noqa: BLE001 - classified, never echoed raw
+        logging.getLogger(__name__).exception("Website structure-search action failed.")
+        return _structure_search_page(request, attempt_id, status_code=503, error={
+            "code": "unavailable", "message": "BMD Compute could not reach POWER for this request; "
+            "nothing was changed. Try again shortly."})
+    return RedirectResponse(f"/structure-searches/{attempt_id}", status_code=303)
+
+
+@app.post("/structure-searches/{attempt_id}/refresh")
+def structure_search_refresh(request: Request, attempt_id: str):
+    return _structure_search_action(request, attempt_id, lambda: structure_search_browser.observe(attempt_id))
+
+
+@app.post("/structure-searches/{attempt_id}/continue")
+def structure_search_continue(request: Request, attempt_id: str):
+    return _structure_search_action(request, attempt_id,
+                                    lambda: structure_search_browser.continue_submission(attempt_id))
+
+
+@app.post("/structure-searches/{attempt_id}/cancel")
+def structure_search_cancel(request: Request, attempt_id: str, confirm: str | None = Form(None)):
+    return _structure_search_action(
+        request, attempt_id, lambda: structure_search_browser.cancel(attempt_id, confirmed=confirm == "yes"))
+
+
+@app.post("/structure-searches/{attempt_id}/results")
+def structure_search_results(request: Request, attempt_id: str):
+    return _structure_search_action(request, attempt_id, lambda: structure_search_browser.fetch_results(attempt_id))
 
 
 def _phase_diagram_page(request: Request, context: dict, *, status_code: int = 200):

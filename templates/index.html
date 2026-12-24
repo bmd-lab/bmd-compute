@@ -1453,11 +1453,127 @@ button.hardware-custom-toggle[aria-expanded="true"] {
 
             <div class="summary-line" data-prediction-plan-digest>Search plan <code>{{ plan.plan_digest }}</code> ({{ plan.search_plan_schema }}). The digest covers the composition, search settings, screening ladder, POTCARs, k-point resolutions, validity rules, USPEX runtime and the resource estimate; the formula as you typed it and the BMD Compute commit{% if plan.generator and plan.generator.commit %} ({{ plan.generator.commit[:12] }}{% if plan.generator.dirty %}, modified{% endif %}){% endif %} are recorded beside it.</div>
 
-            <button type="button" disabled data-prediction-submit>Submit Structure Search (not yet available)</button>
-            <div class="summary-line">Structure search submission is still being built. Nothing has been sent to POWER.</div>
+            {% if prediction.review %}
+            {% set rv = prediction.review %}
+            <div class="details-grid" data-prediction-review>
+                <details class="disclosure" open>
+                    <summary>Confirm Submission: Resource Request</summary>
+                    <table class="compact-table" data-prediction-review-resources>
+                        {% set req = rv.resources.request %}
+                        <tr><td>Account / partition / QOS</td><td>{{ req.account }} / {{ req.partition }} / {{ req.qos }}</td></tr>
+                        <tr><td>Nodes</td><td>{{ req.nodes }}{% if req.exclusive %} (exclusive, all memory){% endif %}</td></tr>
+                        <tr><td>MPI ranks</td><td>{{ req.ntasks }}</td></tr>
+                        <tr><td>Walltime (maximum)</td><td>{{ req.walltime }}</td></tr>
+                        {% if req.exclude %}<tr><td>Excluded nodes</td><td>{{ req.exclude }}</td></tr>{% endif %}
+                        <tr><td>Status</td><td>{{ rv.resources.status | replace("_", " ") }} (not an approved allocation)</td></tr>
+                    </table>
+                </details>
+                <details class="disclosure" open>
+                    <summary>Submission Limits</summary>
+                    <table class="compact-table" data-prediction-review-limits>
+                        <tr><td>Website searches at once</td><td>at most {{ rv.limits.max_active }}{% if rv.active_searches is not none %} ({{ rv.active_searches }} now being submitted, queued or running){% endif %}</td></tr>
+                        <tr><td>Nodes</td><td>at most {{ rv.limits.max_nodes }}</td></tr>
+                        <tr><td>Walltime</td><td>at most {{ rv.limits.max_walltime }}</td></tr>
+                        <tr><td>Automatic retries</td><td>none</td></tr>
+                        <tr><td>Decision</td><td>{{ rv.limits.decision }}</td></tr>
+                    </table>
+                </details>
+            </div>
+            {% if prediction.review_error %}<div class="prep-panel failed" data-prediction-review-error="{{ prediction.review_error.code }}"><div class="prep-title">Not Submitted</div>{{ prediction.review_error.message }}</div>{% endif %}
+            {% if rv.problems %}
+            <div class="preview-note" data-prediction-review-problems>This search cannot be submitted now: {{ rv.problems | join(" ") }}</div>
+            {% endif %}
+            <form action="/structure-searches" method="post" data-prediction-submit-form>
+                {% set adv = prediction.advanced %}
+                <input type="hidden" name="formula" value="{{ prediction.formula }}">
+                <input type="hidden" name="min_atoms" value="{{ adv.min_atoms or '' }}">
+                <input type="hidden" name="max_atoms" value="{{ adv.max_atoms or '' }}">
+                <input type="hidden" name="num_generations" value="{{ adv.num_generations or '' }}">
+                <input type="hidden" name="search_walltime" value="{{ adv.walltime or '' }}">
+                <input type="hidden" name="expected_plan_digest" value="{{ rv.plan_digest }}">
+                <input type="hidden" name="resources_sha256" value="{{ rv.resources_sha256 }}">
+                <label><input type="checkbox" name="acknowledge" value="yes" {% if not rv.can_submit %}disabled{% endif %}> {{ rv.resources.statement }}</label>
+                <button type="submit" data-prediction-submit {% if not rv.can_submit %}disabled{% endif %}>Submit Structure Search to POWER</button>
+            </form>
+            {% else %}
+            <form action="/predict/review" method="post" data-prediction-review-form>
+                {% set adv = prediction.advanced %}
+                <input type="hidden" name="formula" value="{{ prediction.formula }}">
+                <input type="hidden" name="min_atoms" value="{{ adv.min_atoms or '' }}">
+                <input type="hidden" name="max_atoms" value="{{ adv.max_atoms or '' }}">
+                <input type="hidden" name="num_generations" value="{{ adv.num_generations or '' }}">
+                <input type="hidden" name="search_walltime" value="{{ adv.walltime or '' }}">
+                <button type="submit" data-prediction-submit>Review and Submit</button>
+            </form>
+            <div class="summary-line">Nothing has been sent to POWER. The next step shows the exact resource request{% if not prediction.submission_enabled %}; submission is switched off on this service{% endif %}.</div>
+            {% endif %}
 
         </section>
         {% endif %}
+
+        {% if prediction.recent_searches %}
+        <section class="stage" data-prediction-recent>
+            <div class="stage-header"><div><div class="stage-title"><h2>Recent Website Searches</h2></div></div></div>
+            <table class="compact-table">
+                {% for item in prediction.recent_searches %}
+                <tr><td><a href="/structure-searches/{{ item.attempt_id }}">{{ item.formula }}</a></td><td>{{ item.created_at }}</td><td>{{ item.status | replace("_", " ") }}{% if item.job_id %}, job {{ item.job_id }}{% endif %}</td></tr>
+                {% endfor %}
+            </table>
+        </section>
+        {% endif %}
+
+        {% elif page_mode == "structure_search" %}
+        {% set ss = structure_search %}
+        <section class="stage" data-structure-search-page>
+            <div class="entry-label"><a class="back-link" href="/predict">&larr; New structure</a></div>
+            {% if ss.missing %}
+            <div class="prep-panel failed"><div class="prep-title">Structure Search</div>{{ ss.error.message }}</div>
+            {% else %}
+            {% set rec = ss.record %}
+            <div class="stage-header">
+                <div>
+                    <div class="stage-title"><span class="stage-number">2</span><h2>Structure Search: {{ rec.formula }}</h2></div>
+                    <div class="summary-line">Search plan <code>{{ rec.plan_digest }}</code>{% if rec.generator and rec.generator.commit %}, BMD Compute {{ rec.generator.commit[:12] }}{% endif %}. Submitted from the website ({{ rec.created_at }}).</div>
+                </div>
+                <div class="stage-status"><span class="pill {{ 'ready' if ss.state == 'SEARCH_COMPLETED' else ('failed' if rec.status == 'submit_failed' or ss.state in ('SEARCH_FAILED', 'SEARCH_TIMED_OUT') else '') }}" data-structure-search-state="{{ ss.state or rec.status }}">{{ (ss.state or rec.status) | replace("_", " ") | title }}</span></div>
+            </div>
+            {% if ss.error %}<div class="prep-panel failed" data-structure-search-error="{{ ss.error.code }}"><div class="prep-title">Request Not Completed</div>{{ ss.error.message }}</div>{% endif %}
+            {% if rec.error %}<div class="prep-panel failed" data-structure-search-failure="{{ rec.error.code }}"><div class="prep-title">Submission Stopped</div>Submission stopped at {{ rec.error.step }}: {{ rec.error.message }} ({{ rec.error.code }})</div>{% endif %}
+            {% if ss.submitting %}<div class="preview-note">Staging, verifying and submitting on POWER; this takes a few minutes. Reload the page to follow it.</div>{% endif %}
+            {% set att = ss.attempt or {} %}
+            <table class="compact-table" data-structure-search-status>
+                <tr><td>SLURM job</td><td>{{ (att.submission or {}).job_id or rec.job_id or "not yet submitted" }}</td></tr>
+                {% if att.staging %}<tr><td>Run directory</td><td>{{ att.staging.run_name }}</td></tr>{% endif %}
+                {% set last = (att.monitoring or {}).last %}
+                {% if last %}<tr><td>Last observed</td><td>{{ last.observed_at }}: scheduler {{ (last.scheduler or {}).state or "not reported" }}</td></tr>{% endif %}
+                {% if att.cancellation %}<tr><td>Cancellation</td><td>{{ att.cancellation.status | replace("_", " ") }}</td></tr>{% endif %}
+            </table>
+            <div class="button-row">
+                {% if ss.can_observe %}<form action="/structure-searches/{{ rec.attempt_id }}/refresh" method="post"><button type="submit" data-structure-search-refresh>Refresh from POWER</button></form>{% endif %}
+                {% if ss.can_continue %}<form action="/structure-searches/{{ rec.attempt_id }}/continue" method="post"><button type="submit" data-structure-search-continue>Continue Submission</button></form>{% endif %}
+                {% if ss.can_fetch_results %}<form action="/structure-searches/{{ rec.attempt_id }}/results" method="post"><button type="submit" data-structure-search-fetch-results>{{ "Fetch Results Again" if ss.results else "Fetch Results" }}</button></form>{% endif %}
+            </div>
+            {% if ss.can_cancel %}
+            <form action="/structure-searches/{{ rec.attempt_id }}/cancel" method="post" data-structure-search-cancel>
+                <label><input type="checkbox" name="confirm" value="yes"> Cancel SLURM job {{ (att.submission or {}).job_id }}; a cancelled search cannot be resumed.</label>
+                <button type="submit">Cancel Search</button>
+            </form>
+            {% endif %}
+            {% if ss.results %}
+            {% set sm = ss.results.summary %}
+            <details class="disclosure details-wide" open data-structure-search-results>
+                <summary>Ranked Candidates ({{ sm.n_candidates }} distinct; {{ sm.n_individuals }} structures relaxed; fetched {{ ss.results.fetched_at }})</summary>
+                <table class="compact-table">
+                    <tr><td>Rank</td><td>ID</td><td>Formula</td><td>Energy (eV/atom)</td><td>Space group (USPEX)</td><td>Volume (&Aring;&sup3;/atom)</td></tr>
+                    {% for c in sm.candidates[:20] %}
+                    <tr><td>{{ c.rank }}</td><td>{{ c.id }}</td><td>{{ c.formula }}</td><td>{{ c.energy_ev_per_atom }}</td><td>{{ c.space_group_uspex }}</td><td>{{ c.volume_per_atom_a3 }}</td></tr>
+                    {% endfor %}
+                </table>
+                <div class="summary-line">Energies are the search's ranking step (BMD Static standard, without SOC). Finalist refinement is a separate step. Files: {{ sm.calculation_dir }}.</div>
+            </details>
+            {% endif %}
+            {% endif %}
+        </section>
 
         {% elif page_mode == "phase_diagram" %}
         {% set pd = phase_diagram %}
