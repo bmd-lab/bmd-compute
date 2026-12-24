@@ -10,6 +10,14 @@ If a capability determines how BMD generates a VASP calculation, its authoritati
 
 It is intentionally not a replacement for normal SSH/SLURM cluster access for experienced computational researchers. Its job is to make the first scientific workflow visible and teachable: structure in, reviewed calculation plan, generated VASP inputs, remote submission, monitoring, and scientific results.
 
+## The web interface is the students' submission portal
+
+The bmd-compute website is where BMD students submit calculations to POWER. Every calculation the website offers must be submittable from the website, with a reviewed plan, an explicit confirmation, the lab's resource limits enforced by the service, and the same provenance records as any other calculation. Students should never need SSH, a machine-API token or an agent to run something the website shows them.
+
+- A page that only plans or previews a calculation, or shows a disabled "not yet available" submit button, is **unfinished work**, not a supported mode. It is listed under [Not yet submittable from the website](#not-yet-submittable-from-the-website) until it submits.
+- The machine API (`docs/machine_api.md`) is for machine clients and administrators (bmd-run, agents, validation runs). It is not the students' route, and a capability is not finished while the machine API is its only way to POWER.
+- New website features are done when a student can submit them from the page and follow them to results.
+
 ## Architecture
 
 ```text
@@ -46,6 +54,12 @@ The authoritative declaration of bmd-compute's v1 executable methodology (workfl
 Machine clients such as bmd-run can request authenticated JSON plans from the same scientific resolution path, and prepare, submit and monitor single calculations through Compute's own submission machinery and shared resource policy; see [`docs/machine_api.md`](docs/machine_api.md).
 
 Validated or specifically reviewed examples include PBE Static + SOC on Si, PBE + DFT+U Static -> PBE + DFT+U + SOC Static on Fe2O3, and HSE06 Band Structure through the stage-first HSE static precursor path.
+
+Students can also build a convex-hull **Phase diagram** from finished BMD Standard Geometry Relaxations (see [`docs/phase_diagram.md`](docs/phase_diagram.md)); the page needs `mp-api` installed and `MP_API_KEY` set on the service.
+
+### Not yet submittable from the website
+
+- **New Structure (USPEX structure search):** the website plans a search and shows its digest, but the submit button is disabled. Searches can only reach POWER through the machine API with `BMD_STRUCTURE_SEARCH_EXECUTION=enabled`, which production leaves unset (`docs/deployment.md`). Website submission, followed by automatic finalist refinement, is being built.
 
 Deliberately unavailable or unreviewed combinations remain blocked by validation. Examples include r2SCAN, Dielectric, GW, general SOC relaxation, PBE DOS/Band Structure + SOC, HSE06 + SOC for new calculations, and arbitrary free-form INCAR or KPOINTS editing.
 
