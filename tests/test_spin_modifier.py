@@ -95,7 +95,7 @@ assert dft_u_settings["LDAU"] is True
 assert dft_u_settings["LDAUU"] == {"Ni": 6.2, "O": 0}
 assert apply_dft_u_settings({"LDAU": True}, dft_u=False)["LDAU"] is None
 assert ALLOWED_CPU_COUNTS == (24, 48, 72, 96, 120, 144, 168, 192)
-assert ALLOWED_MEMORY_GB == (32, 64, 96, 128, 160, 192, 224, 256, 320, 384, 512)
+assert ALLOWED_MEMORY_GB == (8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 512)
 assert ALLOWED_QUEUES == ("leeburton-pool",)
 assert ExecutionResources().memory_gb == 128
 assert ExecutionResources().queue == "leeburton-pool"

@@ -554,6 +554,8 @@ def selected_resources_context(selection) -> dict:
         "recommended_walltime": (fields.get("walltime") or {}).get("recommended"),
         "walltime_basis": estimate.get("basis"),
         "walltime_explanation": estimate.get("explanation"),
+        "memory_basis": (fields.get("memory_gb") or {}).get("basis"),
+        "coverage": resource_coverage(fields, estimate),
         "walltime_stages": [
             {
                 "index": stage.get("index"),
@@ -572,6 +574,28 @@ def selected_resources_context(selection) -> dict:
             else ""
         ),
     }
+
+
+def resource_coverage(fields: dict, estimate: dict) -> str:
+    """How far the automatic resources rest on measured data.
+
+    ``calibrated``: every stage inside the measured range; ``extrapolated``: a
+    stage beyond it, sized by the model with a larger margin; ``fallback``: a
+    stage without a model (hybrid functionals, unsizable stages), sized by a
+    fixed conservative value. Manually set fields do not count.
+    """
+
+    classes = set()
+    if (fields.get("walltime") or {}).get("source") == SOURCE_AUTOMATIC:
+        classes.update(stage.get("class") for stage in estimate.get("stages") or [])
+    memory = fields.get("memory_gb") or {}
+    if memory.get("source") == SOURCE_AUTOMATIC:
+        classes.update(stage.get("class") for stage in memory.get("stages") or [])
+    if any(name and name.endswith("fallback") for name in classes):
+        return "fallback"
+    if "extrapolated" in classes:
+        return "extrapolated"
+    return "calibrated"
 
 
 def selected_calculation_context(
