@@ -210,7 +210,9 @@ def test_multi_stage_record_lists_every_stage():
         assert stage["plane_wave_cutoff"]["enmax_ev"] == {"Ni": 400.0, "O": 400.0}
         assert stage["plane_wave_cutoff"]["ENCUT"] == 550
         assert stage["plane_wave_cutoff"]["rule"] == {"id": "bmd_compute.plane_wave_cutoff", "version": 1}
-    assert all("plane_wave_cutoff" not in stage for stage in potcar["stages"][2:])
+    # The Static Energy records its own cutoff (BMD standard static cutoff).
+    assert potcar["stages"][2]["plane_wave_cutoff"]["ENCUT"] == 550
+    assert "plane_wave_cutoff" not in potcar["stages"][3]
     assert potcar["consistent_across_stages"] is True
     assert potcar["symbols"] == ["Ni", "O"]
 

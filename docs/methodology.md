@@ -13,6 +13,21 @@ future dependency change has to reproduce them on purpose rather than by
 accident. `tests/test_declared_methodology.py` checks the scientifically
 meaningful values against generated inputs.
 
+**The BMD standard** (`backend/calculations/bmd_standard.py`). One version,
+`BMD_STANDARD_VERSION` (currently 1), identifies the numbers and rules on this
+page, and every calculation plan records it (plan digest and plan response
+`policies`, submission provenance) together with
+the sub-rule ids it is made of (`plane_wave_cutoff/1`, `static_kpoints/1`,
+`static_energy_cutoff/1`, `static_smearing/1`, method considerations, DFT+U,
+geometry relaxation and convergence, Custodian, phase-diagram static). The
+structure-search INCAR ladder, search admission and finalist selection, and
+the phonon workflow keep their own versions. The standard also declares the
+values BMD inherits from atomate2/pymatgen without writing them (`NELM = 200`,
+phonon-force `EDIFF = 1e-7`, relaxation reciprocal density 64, PBE DOS
+reciprocal density 100); `tests/test_bmd_standard.py` pins the generated
+INCAR and KPOINTS of representative systems, so an upstream change fails the
+tests instead of changing calculations.
+
 Related pages: `calculation_architecture.md` (objects and validation rules),
 `atomate2_capabilities.md` (upstream mapping), `input_reference_contract.md`,
 `provenance.md` and `run_records.md`.
@@ -325,9 +340,9 @@ probe-cutoff Hamiltonian), not a proof of complete basis-set convergence.
 Plans recorded with the protocol but without this record build without it.
 
 Downstream cutoff (plan-fixed): a Static Energy stage runs at
-`max(620 eV, E1)`, the highest relaxation cutoff the controller may accept
-(`max(620 eV, resolved relaxation cutoff)` for a relaxation without the
-adaptive record); a PBE DOS or Band Structure that restarts from that static's
+`max(620 eV, its own plane_wave_cutoff/1, E1)`, where `E1` is the highest
+relaxation cutoff the controller may accept (the resolved relaxation cutoff
+for a relaxation without the adaptive record); a PBE DOS or Band Structure that restarts from that static's
 charge density (`ICHARG = 11`) keeps the static's cutoff. HSE06 DOS and Band
 Structure (self-consistent; they take only the structure and `NBANDS` from the
 static) keep their own 620 eV. Phonon displacement forces use `Ep`. The record
@@ -357,16 +372,23 @@ follows previous-stage band-gap evidence.
 
 | Setting | Value |
 | --- | --- |
-| Plane-wave cutoff | `ENCUT = 620` eV |
+| Plane-wave cutoff | `ENCUT = max(620 eV, plane_wave_cutoff/1 of its POTCARs)`, and never below the relaxation that produced its structure (`bmd_compute.static_energy_cutoff` v1, decided 19 Dec 2026) |
 | Electronic algorithm | `ALGO = Normal` |
-| Smearing | tetrahedron with Bloechl corrections, `ISMEAR = -5` (`SIGMA = 0.05`) |
+| Smearing | tetrahedron with Bloechl corrections, `ISMEAR = -5` (`SIGMA = 0.05`); on a mesh with fewer than 4 k-points (for example a molecule in a large box, or Gamma only) BMD sets `ISMEAR = 0`, `SIGMA = 0.05` itself (`bmd_compute.static_smearing` v1) |
 | DOS sampling | `NEDOS = 4001`, `LORBIT = 11` |
 | K-points | Gamma-centred, spacing 0.020 Å⁻¹, ceil rule (section 4) |
+
+The plane-wave cutoff is frozen into the stage at planning, as for Geometry
+Optimisation, so a standalone Static Energy (Energy only, the phase-diagram
+static, a Custom static) never runs below the cutoff a relaxation of the same
+composition uses: for example 650 eV with `Li_sv` (ENMAX 499 eV) instead of
+620 eV. Static stages recorded before this rule carry no cutoff record and are
+rebuilt at 620 eV, exactly as recorded.
 
 ### PBE Density of States and Band Structure (Custom only)
 
 Non-self-consistent (`ICHARG = 11`) from the preceding PBE Static Energy
-charge density, `ENCUT = 620` eV. DOS uses `ISMEAR = -5`; Band Structure uses
+charge density, at that static's `ENCUT` (at least 620 eV). DOS uses `ISMEAR = -5`; Band Structure uses
 `ISMEAR = 0`, `SIGMA = 0.05` and `ISYM = 0` on the high-symmetry path.
 
 ### HSE06

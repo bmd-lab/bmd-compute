@@ -156,8 +156,11 @@ def test_missing_metadata_fails_planning_clearly(monkeypatch, tmp_path):
     with pytest.raises(CalculationValidationError) as excinfo:
         _plan(desired_output="relaxed_structure")
     assert excinfo.value.diagnostic["code"] == "potcar_enmax_metadata_unavailable"
-    # Workflows without a relaxation or phonon stage do not need it.
-    assert _plan(desired_output="energy_only").workflow_spec.stages[0].stage_type is StageType.STATIC
+    # A standalone Static Energy needs it too (BMD standard static cutoff,
+    # max(620 eV, plane_wave_cutoff/1)): no cutoff is ever guessed.
+    with pytest.raises(CalculationValidationError) as excinfo:
+        _plan(desired_output="energy_only")
+    assert excinfo.value.diagnostic["code"] == "potcar_enmax_metadata_unavailable"
 
 
 def test_a_symbol_missing_from_the_metadata_fails_clearly(monkeypatch, tmp_path):
@@ -395,7 +398,8 @@ def test_custom_workflows_can_request_the_canonical_relaxation():
     # The static keeps its own methodology, with the floor of the highest
     # relaxation cutoff the adaptive controller may accept (550 + 150 eV).
     assert static["ENCUT"] == 700
-    assert "plane_wave_cutoff" not in plan.workflow_spec.stages[2].options
+    # The static carries its own record (BMD standard static cutoff): 550 eV here.
+    assert plan.workflow_spec.stages[2].options["plane_wave_cutoff"]["ENCUT"] == 550
     from backend.calculations.registry import calculation_form_options
 
     recipes = {item["value"]: item for item in calculation_form_options()["recipes"]}
@@ -685,8 +689,10 @@ def test_static_never_uses_a_lower_cutoff_than_its_relaxation(monkeypatch, tmp_p
     for terminal in ("dos", "band_structure"):
         custom = {"stages": [_stage("relax"), _stage("static"), _stage(terminal)]}
         assert _encuts(_plan(LI2O_POSCAR, custom=custom)) == [("relax", 650), ("static", 650), (terminal, 650)]
-    # A static with no preceding relaxation keeps its own cutoff.
-    assert _encuts(_plan(LI2O_POSCAR, custom={"stages": [_stage("static")]})) == [("static", 620)]
+    # A static with no preceding relaxation runs at max(620 eV, its own
+    # plane_wave_cutoff/1) (BMD standard, decided 19 Dec 2026): 650 eV for Li_sv.
+    assert _encuts(_plan(LI2O_POSCAR, custom={"stages": [_stage("static")]})) == [("static", 650)]
+    assert _encuts(_plan(LI2O_POSCAR, desired_output="energy_only")) == [("static", 650)]
 
 
 def test_static_keeps_its_own_cutoff_when_it_is_higher(monkeypatch, tmp_path):

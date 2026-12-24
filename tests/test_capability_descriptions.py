@@ -266,7 +266,7 @@ def test_managed_relaxations_run_the_described_protocol_not_the_stage_defaults(v
 
 def test_custom_relaxations_also_use_the_resolved_cutoff_as_described():
     cutoff = PAYLOAD["protocols"]["plane_wave_cutoff"]
-    assert "Custom" in cutoff["applies_to"] and cutoff["applies_to_stage_types"] == ["phonon_forces", "relax"]
+    assert "Custom" in cutoff["applies_to"] and cutoff["applies_to_stage_types"] == ["phonon_forces", "relax", "static"]
     plan = _plan(custom={"stages": [_stage("relax")]})
     incar = _previews(plan)[0]["input_set"].incar
     record = plan.submission_spec["flow_spec"]["workflow_spec"]["stages"][0]["options"]["plane_wave_cutoff"]

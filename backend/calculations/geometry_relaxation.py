@@ -36,6 +36,14 @@ The same resolved cutoff is used by the phonon displacement force
 calculations that consume the final relaxation, so the relaxed structure is a
 minimum of the same basis and Hamiltonian as the forces.
 
+Every Static Energy stage carries the same record, resolved for its own
+POTCARs (BMD standard rule ``bmd_compute.static_energy_cutoff``,
+``backend.calculations.bmd_standard``): it runs at ``max(620 eV, its
+plane_wave_cutoff/1, the cutoff of the relaxation that produced its
+structure)``, so a standalone static never runs below the cutoff a relaxation
+of the same composition would use. Static stages recorded before that rule
+carry no record and keep the flat 620 eV floor.
+
 Custom workflows keep their explicit stages: an unmarked Custom Geometry
 Optimisation keeps its single-stage convergence (pass-1 values, or pass-2
 values when it feeds a phonon force stage, as before) and gains only the
@@ -104,7 +112,7 @@ from backend.calculations.custodian_policy import (  # noqa: E402
     RELAX_HANDLER_EXCLUSIONS as RELAX_CUSTODIAN_HANDLER_EXCLUSIONS,
 )
 
-_CUTOFF_STAGE_TYPES = frozenset({StageType.RELAX, StageType.PHONON_FORCES})
+_CUTOFF_STAGE_TYPES = frozenset({StageType.RELAX, StageType.PHONON_FORCES, StageType.STATIC})
 _CONVERGENCE_OPTION_KEY = "geometry_convergence"  # backend.calculations.geometry_convergence.OPTION_KEY
 
 
@@ -201,12 +209,14 @@ def relaxation_incar_settings(workflow: WorkflowSpec, index: int) -> dict[str, A
 
 
 def downstream_cutoff_floor(workflow: WorkflowSpec, index: int) -> int | None:
-    """Lowest ENCUT a stage downstream of a cutoff-frozen relaxation may use.
+    """Lowest ENCUT a Static Energy, or a stage reading its charge density, may use.
 
+    * A Static Energy stage with its own cutoff record never uses a lower
+      cutoff than that record (BMD standard ``bmd_compute.static_energy_cutoff``).
     * A Static Energy stage never uses a lower cutoff than the Geometry
-      Optimisation that produced its structure (the nearest preceding relax):
-      its own floor (620 eV) still applies, so it runs at
-      ``max(existing static cutoff, resolved relaxation cutoff)``.
+      Optimisation that produced its structure (the nearest preceding relax).
+      Its own floor (620 eV) still applies on top, so it runs at
+      ``max(620, own record, resolved relaxation cutoff)``.
     * A PBE DOS or Band Structure stage that restarts from the preceding
       static's charge density (``ICHARG = 11``) keeps that static's cutoff, so
       the density is read on the basis it was computed with.
@@ -223,15 +233,22 @@ def downstream_cutoff_floor(workflow: WorkflowSpec, index: int) -> int | None:
     if stage.stage_type is StageType.STATIC:
         from backend.calculations.geometry_convergence import stage_convergence_record
 
+        floors = []
+        own = stage_cutoff_record(stage)
+        if own is not None:
+            floors.append(int(own["ENCUT"]))
         for previous in reversed(stages[:index]):
             if previous.stage_type is StageType.RELAX:
                 convergence = stage_convergence_record(previous)
                 if convergence is not None:
                     # The highest relaxation cutoff the adaptive controller may accept.
-                    return int(convergence["refinement_encut"])
-                record = stage_cutoff_record(previous)
-                return int(record["ENCUT"]) if record is not None else None
-        return None
+                    floors.append(int(convergence["refinement_encut"]))
+                else:
+                    record = stage_cutoff_record(previous)
+                    if record is not None:
+                        floors.append(int(record["ENCUT"]))
+                break
+        return max(floors) if floors else None
     if (
         index > 0
         and stages[index - 1].stage_type is StageType.STATIC
@@ -421,7 +438,20 @@ def resolve_cutoff_record(symbols: Sequence[str], *, functional: str) -> dict[st
 
 
 def _stage_potcar_symbols(structure, stage: StageSpec, *, potcar_functional: str) -> list[str]:
-    """POTCAR symbols the stage's executable generator selects (POTCAR.spec)."""
+    """POTCAR symbols the stage's executable generator selects (POTCAR.spec).
+
+    Only the symbols are read here; the input-set warnings pymatgen emits are
+    the generated inputs' own and are reported where those are generated.
+    """
+
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return _generated_potcar_symbols(structure, stage, potcar_functional=potcar_functional)
+
+
+def _generated_potcar_symbols(structure, stage: StageSpec, *, potcar_functional: str) -> list[str]:
 
     from backend.calculations.potcar_record import input_set_potcar_symbols
 
@@ -429,6 +459,21 @@ def _stage_potcar_symbols(structure, stage: StageSpec, *, potcar_functional: str
         from backend.workflows import build_phonon_force_input_set_generator_for_stage
 
         generator = build_phonon_force_input_set_generator_for_stage(stage, potcar_functional=potcar_functional)
+    elif stage.stage_type is StageType.STATIC:
+        from backend.workflows import (
+            build_static_input_set_generator,
+            dispersion_method_for_stage,
+            frozen_dft_u_for_stage,
+        )
+
+        generator = build_static_input_set_generator(
+            structure,
+            theory=stage.theory,
+            modifiers=stage.modifiers,
+            potcar_functional=potcar_functional,
+            dispersion_method=dispersion_method_for_stage(stage),
+            frozen_dft_u=frozen_dft_u_for_stage(stage),
+        )
     else:
         from backend.workflows import (
             build_relax_input_set_generator,
@@ -455,7 +500,7 @@ def freeze_plane_wave_cutoffs(
     potcar_functional: str,
     only_missing: bool = False,
 ) -> WorkflowSpec:
-    """Return ``workflow`` with the cutoff record on every relax/phonon stage.
+    """Return ``workflow`` with the cutoff record on every relax/phonon/static stage.
 
     ``only_missing`` keeps records a workflow already carries (for read-only
     tools given a recorded workflow); planning always resolves them afresh.
@@ -585,7 +630,7 @@ def _validate_cutoff_record(stage: StageSpec, record: Any) -> None:
         )
 
     if stage.stage_type not in _CUTOFF_STAGE_TYPES:
-        raise fail("only Geometry Optimisation and phonon force stages carry one")
+        raise fail("only Geometry Optimisation, phonon force and Static Energy stages carry one")
     if not isinstance(record, Mapping):
         raise fail("not an object")
     if record.get("rule") != {"id": CUTOFF_RULE_ID, "version": CUTOFF_RULE_VERSION}:

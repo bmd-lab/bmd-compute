@@ -40,6 +40,12 @@ SCIENTIFIC_PACKAGE_NAMES = (
 )
 
 
+def _bmd_standard_record() -> dict:
+    from backend.calculations.bmd_standard import standard_record
+
+    return standard_record()
+
+
 def build_submission_provenance(submission_spec: dict) -> dict:
     """
     Build a JSON-safe provenance snapshot for a prepared submission.
@@ -118,6 +124,7 @@ def build_submission_provenance(submission_spec: dict) -> dict:
             },
         },
         "execution": {
+            "bmd_standard": _bmd_standard_record(),
             "workflow_spec": _json_safe_value(workflow_spec),
             "automatic_treatments": _automatic_treatments_dict(submission_spec),
             "stage_order": stage_order_provenance(workflow_spec),

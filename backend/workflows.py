@@ -334,8 +334,9 @@ def apply_geometry_relaxation_incar_settings(
     the BMD Standard Geometry Relaxation settings
     (``backend.calculations.geometry_relaxation``); a Static Energy stage after
     it (and a PBE DOS/Band Structure reading that static's charge density)
-    never uses a lower ENCUT. Stages recorded before that protocol keep the
-    former phonon-precursor rule.
+    never uses a lower ENCUT, and a Static Energy with its own cutoff record
+    never runs below it (BMD standard ``bmd_compute.static_energy_cutoff``).
+    Stages recorded before that protocol keep the former phonon-precursor rule.
     """
 
     from backend.calculations.geometry_relaxation import (
@@ -351,8 +352,10 @@ def apply_geometry_relaxation_incar_settings(
         return settings
     floor = downstream_cutoff_floor(workflow, index)
     if floor is not None:
-        # The stage's own ENCUT floor still applies on top (620 eV for Static
-        # Energy and the PBE restart stages), giving max(own, relaxation).
+        # A Static Energy's floor is max(its own plane_wave_cutoff/1 record,
+        # the producing relaxation's cutoff); a PBE restart stage keeps its
+        # static's. The stage's own ENCUT floor (620 eV, BMD standard) still
+        # applies on top.
         settings = dict(user_incar or {})
         try:
             current = int(float(settings.get("ENCUT", 0)))
