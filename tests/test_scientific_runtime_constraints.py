@@ -98,8 +98,41 @@ def test_environment_yml_takes_the_scientific_stack_only_from_the_constraints():
     conda_names = [item.split("=")[0].strip().lower() for item in environment["dependencies"] if isinstance(item, str)]
     pip_items = [item for item in environment["dependencies"] if isinstance(item, dict)][0]["pip"]
 
-    assert pip_items == ["-r constraints/scientific-runtime.txt"]
+    assert pip_items == ["-r constraints/scientific-runtime.txt", "-r constraints/web-service.txt"]
     assert not pinned.intersection(conda_names)
+
+
+WEB_SERVICE = REPO_ROOT / "constraints" / "web-service.txt"
+
+
+def _web_service_pins() -> dict[str, str]:
+    pins = {}
+    for raw in WEB_SERVICE.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        match = PIN.match(line)
+        assert match, f"web-service.txt must hold exact pins only: {line!r}"
+        pins[match.group(1).lower()] = match.group(2)
+    return pins
+
+
+def test_web_service_packages_are_pinned_and_never_repin_the_scientific_stack():
+    pins = _web_service_pins()
+    scientific = {name.lower() for tier in _tiers().values() for name in tier}
+
+    assert pins == {"mp-api": "0.46.5"}
+    assert not scientific.intersection(pins)
+
+
+def test_installed_mp_api_matches_the_web_service_pin():
+    try:
+        installed = metadata.version("mp-api")
+    except metadata.PackageNotFoundError:
+        import pytest
+
+        pytest.skip("mp-api is not installed here (CI installs only the scientific stack)")
+    assert installed == _web_service_pins()["mp-api"]
 
 
 def test_provenance_records_every_constrained_package():

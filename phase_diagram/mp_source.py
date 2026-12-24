@@ -138,7 +138,12 @@ def _mp_api_fetch(elements: tuple[str, ...]) -> dict:
         rester = MPRester(key)
     with rester as mpr:
         try:
-            version = str(mpr.get_database_version() or "")
+            # mp-api 0.46 deprecates get_database_version() in favour of the
+            # db_version attribute; prefer the attribute, fall back for older clients.
+            version = getattr(mpr, "db_version", None)
+            if version is None:
+                version = mpr.get_database_version()
+            version = str(version or "")
         except Exception:  # noqa: BLE001 - provenance only
             version = ""
         documents = mpr.materials.summary.search(

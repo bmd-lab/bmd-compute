@@ -152,6 +152,22 @@ Web-only, SSH, scheduler and test packages stay out of the constraints file.
 Upgrading any pinned package is a deliberate change: update the constraints file,
 install it in both environments, and re-run the test suite.
 
+Packages that only the web service needs are pinned separately in
+`constraints/web-service.txt`, so they never become part of the POWER runtime.
+Today that is `mp-api==0.46.5`, the Materials Project client for the
+phase-diagram page. Install or upgrade them under the scientific constraints,
+from the deployed checkout, with a dry run first; the dry run must not list any
+package pinned in `scientific-runtime.txt`:
+
+```bash
+python -m pip install --dry-run -r constraints/web-service.txt -c constraints/scientific-runtime.txt
+python -m pip install -r constraints/web-service.txt -c constraints/scientific-runtime.txt
+```
+
+`MP_API_KEY` must be set in the service's environment (on the BMD VM,
+`~/.config/bmd-compute/environment`); without the key or the package the page
+says Materials Project is not configured.
+
 The runner also stops if atomate2's `VASP_INCAR_UPDATES` is non-empty or
 `VASP_INHERIT_INCAR` is enabled (environment variable or `~/.atomate2.yaml`),
 because either would change BMD's generated INCARs at run time. An atomate2
