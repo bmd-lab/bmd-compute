@@ -181,8 +181,18 @@ Structure searches (USPEX) are **experimental** (design and provisional
 methodology in `docs/structure_search.md`). The machine API can plan, prepare,
 stage, promote, submit, observe and cancel a search, but everything that writes
 to POWER or submits is **off** unless the service is started with
-`BMD_STRUCTURE_SEARCH_EXECUTION=enabled`; production leaves it unset. The
-browser page only previews a search plan. Execution on POWER was accepted for
+`BMD_STRUCTURE_SEARCH_EXECUTION=enabled`. The same setting lets students submit
+a search from the website (`/predict` → Review and Submit), with the submission
+limits checked on the server; without it the website plans and shows the
+confirmation page but refuses to submit.
+
+**To enable website submission** (operator, on the VM): add
+`BMD_STRUCTURE_SEARCH_EXECUTION=enabled` to the service's environment file,
+check that `BMD_API_STATE_DIR` is set (already required by the phase-diagram
+page), and restart the service. Nothing else changes: the machine API stays
+loopback-only with tokens, and `BMD_API_ALLOW_NON_LOOPBACK` stays unset. To
+switch submission off again, remove the line and restart; searches already
+submitted can still be observed and cancelled. Execution on POWER was accepted for
 the shared-node pilot on 18 Nov 2026 with a documented qualification
 (`reference/uspex_pilot/execution_validation/ACCEPTANCE_209898bc.md`); that is
 not a validation of the search methodology.
@@ -213,7 +223,7 @@ values, not against its own environment.
 | Nodes searches exclude (SLURM host list; empty for none) | `BMD_SEARCH_EXCLUDED_NODES` | `compute-0-[332-333]` |
 | Whole node (`--exclusive`, `true`) or a shared node (`false`) | `BMD_SEARCH_EXCLUSIVE_NODE` | `true` |
 | Job memory (SLURM amount such as `32G`; `0` = the whole node, exclusive only) | `BMD_SEARCH_JOB_MEMORY` | `0` |
-| Structure-search execution on POWER (machine API; anything but `enabled` is off) | `BMD_STRUCTURE_SEARCH_EXECUTION` | unset (off) |
+| Structure-search execution on POWER (website and machine API; anything but `enabled` is off) | `BMD_STRUCTURE_SEARCH_EXECUTION` | unset (off) |
 
 The settings are read when a search is planned and frozen into its plan (and
 its digest); changing them later never changes an existing plan. The shared-node

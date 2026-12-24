@@ -54,8 +54,15 @@ EXPECTED_BROWSER_OPENAPI_PATHS = [
     "/phase-diagram/{group_id}/confirm",
     "/phase-diagram/{group_id}/refresh",
     "/predict",
+    "/predict/review",
     "/prepare-remote",
     "/resume",
+    "/structure-searches",
+    "/structure-searches/{attempt_id}",
+    "/structure-searches/{attempt_id}/cancel",
+    "/structure-searches/{attempt_id}/continue",
+    "/structure-searches/{attempt_id}/refresh",
+    "/structure-searches/{attempt_id}/results",
     "/submit",
 ]
 

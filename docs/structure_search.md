@@ -403,7 +403,46 @@ pilot (8 atoms, 3 steps, 2 × 4 ranks) took about 10–60 s per relaxation and
 | 2 | #69 | Resume by job ID and cancel (BMD policy review) |
 | 2 | #70 | Live acceptance search on POWER |
 
-### Browser entry point (preview, part of #68)
+### Submitting from the website
+
+Students submit a search from the website; the machine API is the admin and
+agent route. The flow (`compute_api/structure_search_browser.py`, routes in
+`main.py`):
+
+1. **Plan** (`POST /predict`): the plan, its digest and the BMD Compute
+   commit. Nothing is written.
+2. **Review** (`POST /predict/review`): the exact SLURM resource request
+   (account, partition, QOS, nodes, ranks, walltime) and its
+   `resources_sha256`, the submission limits and anything that stops the
+   search being submitted now. Nothing is written or sent to POWER.
+3. **Submit** (`POST /structure-searches`, with the acknowledgement box
+   ticked): the plan digest and the resource digest the user saw are checked
+   again, then the search is prepared locally and, in the background, staged,
+   promoted and submitted with the machine API's own functions under the
+   principal `browser:structure_search` (the same ledger, evidence and
+   `sbatch`-at-most-once lifecycle as a machine-API attempt).
+4. **Monitor** (`/structure-searches/{id}`): job ID, last observation,
+   *Refresh from POWER* (read-only, at most once a minute), *Cancel Search*
+   (with a confirmation box), and for a completed search *Fetch Results*:
+   the USPEX tables (`search/resultsN/Individuals`, `BESTIndividuals`,
+   `Parameters.txt`, `good_structures_POSCARS`) are read from POWER
+   (read-only, bounded) and summarised as ranked candidates
+   (`results.summarise_search`). The /predict page lists recent website
+   searches.
+
+**Submission limits (D-007), enforced on the server:** at most 4 website
+searches being submitted, queued or running at once (the website has one
+shared submission identity, so the limit is for the website as a whole); at
+most 2 nodes; at most 7 days (168:00:00) of walltime; no automatic retry. A
+failed submission is shown with the step and reason; *Continue Submission*
+is the user's explicit choice and resumes the same attempt from its ledger
+state, never running `sbatch` twice.
+
+**Production gate:** `BMD_STRUCTURE_SEARCH_EXECUTION=enabled` (the same
+switch as the machine API's search writes; see `docs/deployment.md`). The
+website never needs the machine API opened to non-loopback clients.
+
+### Browser entry point (#68)
 
 The front page offers **New structure** next to Relaxed structure, Phonon
 band structure, Electronic band structure and Electronic DOS. New structure
@@ -420,9 +459,9 @@ execution analyser establishes USPEX's listed energies as F only at zero
 pressure (at non-zero pressure USPEX lists enthalpies). Searches at pressure
 need a separate methodology decision.
 
-The page shows the plan only; its Submit button is disabled and nothing
-reaches POWER. The plan is built from the authoritative search
-specification, not from its own copies:
+The page shows the plan; **Review and Submit** leads to the confirmation step
+(see "Submitting from the website" below). The plan is built from the
+authoritative search specification, not from its own copies:
 
 - defaults: `spec.default_search_spec` and `spec.search_defaults_record`
   (policy `bmd_compute.structure_search_defaults` v4, **provisional**);

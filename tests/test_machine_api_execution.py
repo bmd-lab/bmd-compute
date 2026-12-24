@@ -844,8 +844,15 @@ def test_browser_routes_and_openapi_are_unchanged(tokens):
         "/phase-diagram/{group_id}/confirm",
         "/phase-diagram/{group_id}/refresh",
         "/predict",
+        "/predict/review",
         "/prepare-remote",
         "/resume",
+        "/structure-searches",
+        "/structure-searches/{attempt_id}",
+        "/structure-searches/{attempt_id}/cancel",
+        "/structure-searches/{attempt_id}/continue",
+        "/structure-searches/{attempt_id}/refresh",
+        "/structure-searches/{attempt_id}/results",
         "/submit",
     ]
 
