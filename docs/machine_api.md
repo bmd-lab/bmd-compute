@@ -248,7 +248,9 @@ is distinct from the calculation plan digest), `formula` (`entered`,
 `reordered_from_entered`, `formula_atoms`), `search` (method, theory,
 `energy_grade: "search-grade"`, `equivalent_to_bmd_adaptive_relaxation:
 false`, cell sizes, population, generations, walltime, defaults status),
-`finalist_refinement` (`status: "planned, not yet available"`), `resources`
+`finalist_refinement` (`status` starting `"available"`: finalists are
+selected from the completed search and submitted on the user's confirmation),
+`resources`
 (`status: "provisional_estimate"`, `approved: false`, the exclusive-node
 request), `preparation_available: false`, `submission_available: false`, and
 `plan`: the complete frozen plan document (record, `plan_digest`,

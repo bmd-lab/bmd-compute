@@ -1,7 +1,8 @@
 """A structure's origin does not change the methodology of its final energy.
 
-Path A: a known structure submitted to BMD Compute for a Static Energy (``energy_only``; here as a CIF,
-as from a database).
+Path A: a known structure submitted to BMD Compute for its final static energy, the phase-diagram
+static (``phase_diagram_static``: BMD's Static Energy without DFT-D3; here as a CIF, as from a database).
+For these 3D structures it plans the same calculation as the ordinary Static Energy (``energy_only``).
 Path B: the same structure found by a USPEX search, read from the search's results, and given its
 final energy through ``finalists.final_evaluation_request``.
 
@@ -87,14 +88,14 @@ def test_known_and_discovered_structures_get_the_same_final_methodology(tmp_path
 
     # Path A: a known structure, submitted as a CIF.
     path_a = main.plan_calculation_request(
-        structure_text=str(CifWriter(structure)), fmt="cif", desired_output="energy_only",
+        structure_text=str(CifWriter(structure)), fmt="cif", desired_output="phase_diagram_static",
         timestamp="20261210-000000", submission_attempt_id="00000000-0000-4000-8000-00000000000a")
 
     # Path B: the same structure found by a USPEX search of the formula.
     search = build_search_plan_from_formula(formula, generator=GENERATOR)
     calculation_dir = _uspex_results(tmp_path, search, structure, individual=7, energy=-12.345)
     [finalist] = finalists.final_evaluation_requests(str(calculation_dir), search.digest, [7], energies={7: -12.345})
-    assert finalist["request"]["desired_output"] == "energy_only"
+    assert finalist["request"]["desired_output"] == "phase_diagram_static"
     assert finalist["origin"]["search_plan_digest"] == search.digest
     assert finalist["origin"]["individual_id"] == 7
     assert finalist["origin"]["search_energy_grade"].startswith("search-grade")
@@ -129,5 +130,5 @@ def test_known_and_discovered_structures_get_the_same_final_methodology(tmp_path
 
 def test_a_search_energy_is_never_the_final_energy():
     record = finalists.final_evaluation_record()
-    assert record["desired_output"] == "energy_only"
+    assert record["desired_output"] == "phase_diagram_static"
     assert "never reported as final energies" in record["search_energies"]

@@ -273,9 +273,10 @@ def test_si_plans_keep_their_inputs_byte_for_byte():
         assert files[f"Specific/INCAR_{n}"] == (FIXTURES / "incar_Si" / f"INCAR_{n}").read_bytes()
 
 
-def test_finalists_are_planned_as_ordinary_static_energy_calculations():
+def test_finalists_are_planned_as_ordinary_static_energy_calculations_without_d3():
     record = build_search_plan_from_formula("Si", generator=GENERATOR).record["refinement"]
-    assert record["desired_output"] == "energy_only"
+    assert record["desired_output"] == "phase_diagram_static"
+    assert record["final_static_dispersion"]["status"] == "applied"
     assert record["protocols"] == ["bmd_compute.static_kpoints/1"]
     assert record["selection"]["energy_margin_mev_per_atom"] == 5.0
     assert "main.plan_calculation_request" in record["planned_by"]

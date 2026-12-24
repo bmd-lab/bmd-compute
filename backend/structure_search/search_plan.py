@@ -40,10 +40,11 @@ Local preparation (:func:`prepare_search_directory`) writes a new directory::
 It never reads, copies or writes a POTCAR file: ``Specific/POTCAR_<El>`` are
 copied from the POWER POTCAR library at execution, and their expected
 identities (TITEL, ENMAX, dataset SHA-256) are in the plan. Preparation does
-not contact POWER, start USPEX or VASP, or submit anything; submission,
-monitoring and automatic finalist selection and submission are not
-implemented yet (``finalists.select_finalists_from_search`` selects them
-from a finished search).
+not contact POWER, start USPEX or VASP, or submit anything. Submission and
+monitoring are the attempt lifecycle's (``compute_api.structure_search_execution``);
+on the website the finalists are selected from a finished search
+(``finalists.select_finalists_from_search``) and their statics submitted on
+the user's confirmation (``compute_api.structure_search_browser_finalists``).
 
 Equivalent requests, one plan. A formula is reduced to its smallest whole
 formula unit (as the preview always did) and its elements are put in a
@@ -664,18 +665,19 @@ def _build(spec, *, request, provenance_request, runtime_settings, generator, ex
         "resources": {
             "status": "provisional_estimate",
             "approved": False,
-            "note": "An estimate for review, not an approved allocation; submission is not implemented.",
+            "note": "An estimate for review, not an approved allocation; the user acknowledges it before submission.",
             "request": resources.to_dict(),
             "sbatch_directives": resources.sbatch_directives(),
         },
         "refinement": {
-            "status": "planned, not yet available",
+            "status": "available: finalists are selected from the completed search and submitted on the user's "
+                      "confirmation",
             "selection": finalists.selection_record(),
             **finalists.final_evaluation_record(),
         },
-        "not_implemented": [
-            "SLURM submission", "search monitoring", "automatic finalist selection", "automatic finalist submission",
-        ],
+        # What the plan's own workflow cannot do yet. Submission, monitoring (#104) and finalist
+        # selection and submission (on the user's confirmation, by design) are all implemented.
+        "not_implemented": [],
     }
     provenance = {
         "schema": PROVENANCE_SCHEMA,

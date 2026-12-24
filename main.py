@@ -108,6 +108,7 @@ from backend.structure_search.planning import StructureSearchPlanRequest, plan_s
 from publication_methods.context import with_methods
 from compute_api.router import build_machine_api_router
 from compute_api import structure_search_browser
+from compute_api import structure_search_browser_finalists as finalists_browser
 from phase_diagram import service as phase_diagram_service
 from phase_diagram.mp_source import MaterialsProjectNotConfigured, MaterialsProjectRequestFailed
 from phase_diagram.page import PHASE_DIAGRAM_OUTPUT, group_context, start_context
@@ -1739,6 +1740,7 @@ def _prediction_response(request: Request, *, formula: str = "", advanced=None, 
                 "advanced_open": not advanced.is_empty(),
                 # Placeholders come from the authoritative search spec.
                 "defaults": preview_defaults(),
+                "limits": structure_search_browser.SEARCH_LIMITS,
                 "plan": plan,
                 "error": calculation_error_context(error) if error is not None else None,
                 # Submission (confirmation step, then the website search's own page).
@@ -1870,6 +1872,8 @@ def _structure_search_page(request: Request, attempt_id: str, *, error=None, sta
             status_code=exc.status_code,
         )
     context["error"] = error
+    context["finalists"] = finalists_browser.view(attempt_id)
+    context["finalists_submission_enabled"] = structure_search_browser.execution_enabled()
     return templates.TemplateResponse(
         request=request,
         name="index.html",
@@ -1919,7 +1923,34 @@ def structure_search_cancel(request: Request, attempt_id: str, confirm: str | No
 
 @app.post("/structure-searches/{attempt_id}/results")
 def structure_search_results(request: Request, attempt_id: str):
-    return _structure_search_action(request, attempt_id, lambda: structure_search_browser.fetch_results(attempt_id))
+    def fetch_and_select():
+        structure_search_browser.fetch_results(attempt_id)
+        # Selecting and planning the finalists is local and submits nothing; the user confirms them next.
+        finalists_browser.select(attempt_id)
+
+    return _structure_search_action(request, attempt_id, fetch_and_select)
+
+
+@app.post("/structure-searches/{attempt_id}/finalists/confirm")
+def structure_search_finalists_confirm(request: Request, attempt_id: str, acknowledge: str | None = Form(None)):
+    def go():
+        finalists_browser.confirm(attempt_id, acknowledged=acknowledge == "yes")
+        finalists_browser.start_submission(attempt_id)
+
+    return _structure_search_action(request, attempt_id, go)
+
+
+@app.post("/structure-searches/{attempt_id}/finalists/refresh")
+def structure_search_finalists_refresh(request: Request, attempt_id: str):
+    def go():
+        current = finalists_browser.view(attempt_id) or {}
+        if current.get("can_resume"):
+            # Resumes an interrupted submission; finalist attempt IDs make this idempotent.
+            finalists_browser.start_submission(attempt_id)
+        else:
+            finalists_browser.refresh(attempt_id)
+
+    return _structure_search_action(request, attempt_id, go)
 
 
 def _phase_diagram_page(request: Request, context: dict, *, status_code: int = 200):

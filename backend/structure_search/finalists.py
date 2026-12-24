@@ -5,18 +5,21 @@ finalist of a search is therefore not given a search-specific "final" step:
 it is planned exactly as any structure submitted to BMD Compute is, through
 the ordinary calculation path (``main.plan_calculation_request``, the
 machine API's entry into BMD's scientific resolution), with the Desired
-Output :data:`FINAL_EVALUATION_DESIRED_OUTPUT`. Every automatic treatment
-BMD applies to the structure (spin polarisation, DFT+U, SOC, DFT-D3, POTCARs,
-cutoffs, convergence settings) comes from that path, so compatibility with a
-known structure calculated directly is by construction, not by keeping two
-implementations in step.
+Output :data:`FINAL_EVALUATION_DESIRED_OUTPUT`, the phase-diagram static
+(``backend.calculations.phase_diagram_recipe``): BMD's ordinary Static Energy
+resolution (spin polarisation, DFT+U, SOC, POTCARs, cutoffs, the static
+k-point rule) with every dispersion correction removed and the plan refused
+if one remains (lab decision, 19 Dec 2026: no DFT-D3 in the final static).
+Compatibility with a known structure calculated directly, and with the
+phase diagram, is by construction, not by keeping two implementations in
+step.
 
 The finalist's geometry is the search's own: USPEX relaxed it through the
 search ladder at BMD geometry settings, and the ranking step (INCAR policy
 v4) is a BMD Static Energy at the static k-point standard. The final energy
-is therefore the ordinary BMD Static Energy (Desired Output ``energy_only``)
-of that structure, with every treatment BMD applies, SOC included; no extra
-relaxation (lab decision, Lee Burton, 16 Dec 2026, superseding the
+is therefore a BMD Static Energy of that structure without DFT-D3 (Desired
+Output ``phase_diagram_static``), with every other treatment BMD applies, SOC
+included; no extra relaxation (lab decision, Lee Burton, 16 Dec 2026, superseding the
 Relaxed Energy part of 9 Dec 2026).
 
 This module selects the finalists (:func:`select_finalists`, every distinct
@@ -33,7 +36,7 @@ import hashlib
 import math
 from typing import Any, Mapping
 
-FINAL_EVALUATION_DESIRED_OUTPUT = "energy_only"
+FINAL_EVALUATION_DESIRED_OUTPUT = "phase_diagram_static"
 FINAL_EVALUATION_PLANNER = "main.plan_calculation_request"
 ORIGIN_SCHEMA = "bmd_compute.structure_search_finalist_origin"
 ORIGIN_SCHEMA_VERSION = 1
@@ -45,8 +48,9 @@ def final_evaluation_record() -> dict[str, Any]:
     return {
         "method": (
             "the ordinary BMD Compute calculation of each finalist structure: Desired Output "
-            f"{FINAL_EVALUATION_DESIRED_OUTPUT} (the BMD Static Energy at the search's relaxed geometry; "
-            "no further relaxation), with every automatic treatment BMD applies to that structure, SOC included"
+            f"{FINAL_EVALUATION_DESIRED_OUTPUT} (the BMD Static Energy at the search's relaxed geometry, "
+            "without DFT-D3; no further relaxation), with every other automatic treatment BMD applies to that "
+            "structure, SOC included"
         ),
         "desired_output": FINAL_EVALUATION_DESIRED_OUTPUT,
         "planned_by": f"{FINAL_EVALUATION_PLANNER} (the ordinary calculation path; no search-specific settings)",
@@ -68,10 +72,9 @@ def final_evaluation_record() -> dict[str, Any]:
         "final_static_dispersion": {
             "rule": "the final static carries no DFT-D3 (lab decision, 19 Dec 2026): finalists are PBE single "
                     "points on PBE-D3 (0D/2D) or PBE (3D) geometries, the phase-diagram level",
-            "status": "not_yet_implemented",
-            "pending": "the D3-stripped phase-diagram static recipe (phase_diagram_static, PR #100); until it is "
-                       "merged and this Desired Output switches to it, energy_only applies BMD's DFT-D3 to 0D/2D "
-                       "finalists, so do not plan 0D/2D finalists' final statics from this record",
+            "status": "applied",
+            "recipe": "phase_diagram_static (bmd_compute.phase_diagram_static/1): every dispersion treatment "
+                      "removed, the plan refused if one remains; SOC and the other treatments as BMD applies them",
         },
         "lab_decision": {
             "topic": "Finalist final energy",

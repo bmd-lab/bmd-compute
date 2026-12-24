@@ -206,6 +206,16 @@ INDIVIDUALS = (
 )
 
 
+GATHERED = "".join(
+    f"number={number}, energy={energy}, e_above_hull=0.0, opt_property=0.0\n1.0\n{lattice}\nSi\n2\nDirect\n"
+    "0.0 0.0 0.0\n0.25 0.25 0.25\n"
+    for number, energy, lattice in (
+        (1, -10.8, "3.0 0.0 0.0\n0.0 3.0 0.0\n0.0 0.0 4.4444444444"),
+        (2, -10.9, "0.0 2.715 2.715\n2.715 0.0 2.715\n2.715 2.715 0.0"),
+    )
+)
+
+
 def test_a_completed_search_shows_its_ranked_candidates(site, state_dir, cluster):
     attempt_id = submitted_search(site, cluster)
     record = search_record(state_dir, attempt_id)
@@ -215,6 +225,7 @@ def test_a_completed_search_shows_its_ranked_candidates(site, state_dir, cluster
     results.mkdir(parents=True, exist_ok=True)
     (results / "Individuals").write_text(INDIVIDUALS)
     (results / "Parameters.txt").write_text("% atomType\nSi\n% EndAtomType\n")
+    (results / "gatheredPOSCARS").write_text(GATHERED)
     response = site.post(f"/structure-searches/{attempt_id}/results", follow_redirects=False)
     assert response.status_code == 303, response.text
     summary = browser.read_results(attempt_id)["summary"]
@@ -223,4 +234,25 @@ def test_a_completed_search_shows_its_ranked_candidates(site, state_dir, cluster
     page = site.get(f"/structure-searches/{attempt_id}").text
     assert "data-structure-search-results" in page and "Ranked Candidates" in page
     assert json.loads((browser.BrowserSearchStore.from_environment().results_dir / attempt_id
-                       / "summary.json").read_text())["files"] == ["results1/Individuals", "results1/Parameters.txt"]
+                       / "summary.json").read_text())["files"] == ["results1/Individuals", "results1/Parameters.txt",
+                                                                     "results1/gatheredPOSCARS"]
+
+
+def test_the_search_limits_are_read_from_one_place():
+    # D-007, applied to searches until they have limits of their own: a policy amendment changes
+    # SEARCH_LIMITS and this pin, nothing else.
+    assert browser.SEARCH_LIMITS == {"decision": "D-007 (BMD Lab, relayed 24 Dec 2026)", "max_active": 4,
+                                     "max_nodes": 2, "max_walltime": "168:00:00", "automatic_retries": 0}
+    assert browser.MAX_WALLTIME_SECONDS == 168 * 3600
+
+
+def test_the_walltime_field_sets_the_search_request_up_to_the_cap(site, state_dir):
+    html = site.get("/predict").text
+    assert re.search(r'<input name="search_walltime"[^>]*data-search-walltime', html)
+    assert "Search walltime (H:MM:SS, at most 168:00:00)" in html
+    data = {"formula": "MgO", "min_atoms": "2", "max_atoms": "8", "num_generations": "10"}
+    review = site.post("/predict/review", data={**data, "search_walltime": "24:00:00"}).context["prediction"]["review"]
+    assert review["resources"]["request"]["walltime"] == "24:00:00" and review["problems"] == []
+    review = site.post("/predict/review", data={**data, "search_walltime": "240:00:00"}).context["prediction"]["review"]
+    assert review["can_submit"] is False
+    assert any("at most 168:00:00" in problem for problem in review["problems"])
