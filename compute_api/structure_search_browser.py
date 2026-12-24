@@ -12,7 +12,7 @@ Production gate: the same switch as the machine API's search writes,
 it the page plans and shows the confirmation but refuses to submit; observing
 and cancelling a search already submitted always work.
 
-Submission limits (D-007, lab decision relayed 24 Dec 2026), enforced here,
+Submission limits (``SEARCH_LIMITS``: D-007, lab decision relayed 24 Dec 2026), enforced here,
 on the server, under the attempt ledger's lock:
 
 - at most ``MAX_ACTIVE_SEARCHES`` website searches being submitted, queued or
@@ -43,11 +43,30 @@ LOGGER = logging.getLogger(__name__)
 
 PRINCIPAL = "browser:structure_search"
 EXECUTION_ENV = "BMD_STRUCTURE_SEARCH_EXECUTION"
-LIMITS_DECISION = "D-007 (BMD Lab, relayed 24 Dec 2026)"
-MAX_ACTIVE_SEARCHES = 4
-MAX_NODES = 2
-MAX_WALLTIME_SECONDS = 7 * 24 * 3600
-AUTOMATIC_RETRIES = 0
+# The website's structure-search limits, in one place. Source: D-007 (BMD Lab, relayed 24 Dec 2026),
+# which was written for individual VASP jobs and is applied to searches until searches have limits
+# of their own. A policy amendment changes a value here and the test that pins it
+# (tests/test_structure_search_browser.py); every check, message and page reads these values.
+SEARCH_LIMITS: dict[str, Any] = {
+    "decision": "D-007 (BMD Lab, relayed 24 Dec 2026)",
+    "max_active": 4,  # website searches being submitted, queued or running at once
+    "max_nodes": 2,
+    "max_walltime": "168:00:00",  # H:MM:SS, as SLURM takes it
+    "automatic_retries": 0,
+}
+LIMITS_DECISION = SEARCH_LIMITS["decision"]
+MAX_ACTIVE_SEARCHES = SEARCH_LIMITS["max_active"]
+MAX_NODES = SEARCH_LIMITS["max_nodes"]
+MAX_WALLTIME = SEARCH_LIMITS["max_walltime"]
+AUTOMATIC_RETRIES = SEARCH_LIMITS["automatic_retries"]
+
+
+def _seconds(walltime: str) -> int:
+    hours, minutes, seconds = (int(part) for part in walltime.split(":"))
+    return hours * 3600 + minutes * 60 + seconds
+
+
+MAX_WALLTIME_SECONDS = _seconds(MAX_WALLTIME)
 
 RECORD_SCHEMA = "bmd_compute.structure_search_browser_record"
 RECORD_SCHEMA_VERSION = 1
@@ -63,7 +82,7 @@ _ACTIVE_LEDGER_STATES = frozenset({
 TERMINAL_STATES = ("SEARCH_COMPLETED", "SEARCH_FAILED", "SEARCH_CANCELLED", "SEARCH_TIMED_OUT")
 
 RESULTS_MAX_FOLDERS = 10
-RESULTS_FILES = ("Individuals", "BESTIndividuals", "Parameters.txt", "good_structures_POSCARS")
+RESULTS_FILES = ("Individuals", "BESTIndividuals", "Parameters.txt", "good_structures_POSCARS", "gatheredPOSCARS")
 RESULTS_MAX_BYTES = 16 * 1024 * 1024
 
 _THREADS: dict[str, threading.Thread] = {}
@@ -201,8 +220,8 @@ def limit_problems(request: Mapping[str, Any]) -> list[str]:
     if int(request.get("nodes") or 0) > MAX_NODES:
         problems.append(f"The search asks for {request.get('nodes')} nodes; at most {MAX_NODES} are allowed.")
     if walltime_seconds(str(request.get("walltime"))) > MAX_WALLTIME_SECONDS:
-        problems.append(f"The search asks for {request.get('walltime')} of walltime; at most 7 days "
-                        f"(168:00:00) are allowed.")
+        problems.append(f"The search asks for {request.get('walltime')} of walltime; at most "
+                        f"{MAX_WALLTIME} is allowed.")
     return problems
 
 
@@ -261,8 +280,7 @@ def review(formula: str, settings: Mapping[str, Any]) -> dict[str, Any]:
         "resources": resources,
         "resources_sha256": resource_request_sha256(plan),
         "active_searches": active,
-        "limits": {"decision": LIMITS_DECISION, "max_active": MAX_ACTIVE_SEARCHES, "max_nodes": MAX_NODES,
-                   "max_walltime": "168:00:00", "automatic_retries": AUTOMATIC_RETRIES},
+        "limits": dict(SEARCH_LIMITS),
         "problems": problems,
         "can_submit": not problems,
     }
@@ -578,7 +596,7 @@ def read_results(attempt_id: str, *, store: BrowserSearchStore | None = None) ->
 
 __all__ = [
     "AUTOMATIC_RETRIES", "BrowserSearchError", "BrowserSearchStore", "EXECUTION_ENV", "LIMITS_DECISION",
-    "MAX_ACTIVE_SEARCHES", "MAX_NODES", "MAX_WALLTIME_SECONDS", "PRINCIPAL", "active_searches", "cancel",
+    "MAX_ACTIVE_SEARCHES", "MAX_NODES", "MAX_WALLTIME", "MAX_WALLTIME_SECONDS", "PRINCIPAL", "SEARCH_LIMITS", "active_searches", "cancel",
     "continue_submission", "execution_enabled", "fetch_results", "limit_problems", "observe", "read_results",
     "recent", "review", "search_settings", "start", "start_submission", "submission_running", "submit_attempt",
     "view",

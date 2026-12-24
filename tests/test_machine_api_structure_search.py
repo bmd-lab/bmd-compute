@@ -162,7 +162,7 @@ def test_valid_request_returns_the_frozen_search_plan(client, tokens):
     assert frozen.digest == expected.digest and frozen.canonical == expected.canonical
     assert payload["search"]["energy_grade"] == "search-grade"
     assert payload["search"]["equivalent_to_bmd_adaptive_relaxation"] is False
-    assert payload["finalist_refinement"]["status"] == "planned, not yet available"
+    assert payload["finalist_refinement"]["status"].startswith("available")
     assert payload["resources"]["status"] == "provisional_estimate"
     assert payload["resources"]["approved"] is False
     assert payload["preparation_available"] is False and payload["submission_available"] is False

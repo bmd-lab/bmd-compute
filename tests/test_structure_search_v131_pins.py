@@ -53,19 +53,19 @@ SI_LADDER_SHA256 = {
 
 PINS = [
     ("exclusive", "Si", {},
-     "sha256:aacbd021238290abe888ed9293433c46548aa8ee739480a982486a36b74b51f1",
+     "sha256:8456b2abc2d96ec4e09d7e02f616fc32f3c0e677fcd8fccd1724f5bed3f37ca4",
      "sha256:3a4d25afc55bc485543b3561567795e13add6a5e81f9319ff08d239a28b6ecaf",
      "59c8bb094c98879d0042a96d03c4839b05f61935be6997d0ad5038f825ca2d5a"),
     ("exclusive", "SiO2", {"max_atoms": 12, "num_generations": 30},
-     "sha256:67e0031c1945f937674ccfecd02fe017052c0aa364d21b6b982f6da6288f01a3",
+     "sha256:602fe74cf0c487edf4500c6007cb6acf22f686cdce40c1e4a9b03901aec32d50",
      "sha256:3a4d25afc55bc485543b3561567795e13add6a5e81f9319ff08d239a28b6ecaf",
      "745a0cba699f169f7e71b020bca5a4071afb3b7e9c6ed1ecf8e77c5b97ae9ceb"),
     ("shared", "Si", {"min_atoms": 8, "max_atoms": 8, "num_generations": 30, "walltime": "168:00:00"},
-     "sha256:709b6753176971c0a25cff0be847d7fe796029dc6f581f51fa482fec8fdddbf5",
+     "sha256:2c5d5f8700edfb8dfa822515d1f7ba3f6c1fe14db6baa0caf672f13946218b38",
      "sha256:b2f9585aab7a4588b207f4c0c92e310dea890c55f2c9b993375b09cdc0cf2f28",
      "b86f66e4c430d43e1f4b594ef21f9f60a630935b8afcb6f0883e6a488d6ccac1"),
     ("shared", "Mg2SiO4", {},
-     "sha256:261a8b4839135c78cdf2e3b231ff60934cedec5475d8141ee35ab39916951689",
+     "sha256:59fc555967f6009d75d0a12d7194179764d392cc4833457e3e877f539f6da79f",
      "sha256:b2f9585aab7a4588b207f4c0c92e310dea890c55f2c9b993375b09cdc0cf2f28",
      "9ba7de89c3f6cf7dd0e6531ec54b10d90e480e645d2a49b030f06e4bbde47950"),
 ]
@@ -126,7 +126,7 @@ def test_v131_plans_are_unchanged_when_the_new_fields_are_omitted_or_blank():
             expected.append([digest, acknowledgement, input_sha256])
     for extra in ({}, {"excluded_nodes": None}, {"excluded_nodes": ""}):
         plans.append({"kind": "spec", "profile": "exclusive", "spec": SI8_SPEC, "extra": extra})
-        expected.append(["sha256:7c19c739571e66ea3bc6bba15d0433a0f19a87bdb03b1996ee3030addb688ac3",
+        expected.append(["sha256:1f370843832085a4d3bad338a2c19ef5ef2496b2b12a64961bbadc2605531a09",
                          "sha256:c40c7fc1c020845b26997a7a85a2a5fa1d012e48b0ca394ea2d47ef34cc63086",
                          "5c0debcaf188ae2a2d6fe4692c20c1e652188015448dfc20dccb77bcb3af21bb"])
     found = _clean_process(plans)

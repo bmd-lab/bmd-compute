@@ -127,7 +127,8 @@ def test_plan_has_every_required_section():
     assert record["resources"]["status"] == "provisional_estimate"
     assert record["resources"]["approved"] is False
     assert record["resources"]["request"]["exclusive"] is True
-    assert "SLURM submission" in record["not_implemented"]
+    # Submission, monitoring and the finalist step are implemented: the record claims nothing missing.
+    assert record["not_implemented"] == []
 
 
 def test_formula_is_recorded_as_entered_in_provenance_and_reduced_in_the_plan():

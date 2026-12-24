@@ -425,10 +425,36 @@ agent route. The flow (`compute_api/structure_search_browser.py`, routes in
    *Refresh from POWER* (read-only, at most once a minute), *Cancel Search*
    (with a confirmation box), and for a completed search *Fetch Results*:
    the USPEX tables (`search/resultsN/Individuals`, `BESTIndividuals`,
-   `Parameters.txt`, `good_structures_POSCARS`) are read from POWER
-   (read-only, bounded) and summarised as ranked candidates
+   `Parameters.txt`, `good_structures_POSCARS`, `gatheredPOSCARS`) are read
+   from POWER (read-only, bounded) and summarised as ranked candidates
    (`results.summarise_search`). The /predict page lists recent website
    searches.
+5. **Finalists** (`compute_api/structure_search_browser_finalists.py`):
+   fetching the results also selects the finalists
+   (`finalists.select_finalists_from_search`) and plans each one's final
+   static locally (`phase_diagram.planning.plan_member`, Desired Output
+   `phase_diagram_static`: BMD's Static Energy without dispersion, SOC and the
+   other treatments as BMD applies them). Nothing is submitted then. The page
+   lists the finalists, their search ΔE and each static's cores, walltime and
+   core-hours; *Submit Finalist Statics*
+   (`POST /structure-searches/{id}/finalists/confirm`, with a confirmation
+   box showing the total core-hours) submits one ordinary calculation per
+   finalist with the calculation path's own `execute_attempt`, under the same
+   principal, labelled `campaign = uspex_finalists`, with an attempt ID derived
+   from the search and the finalist, so a repeated or resumed submission never
+   runs `sbatch` twice for a finalist. A failed finalist submission is
+   recorded and not retried. *Refresh Finalists*
+   (`POST /structure-searches/{id}/finalists/refresh`, read-only) reads each
+   finished static from POWER: its final energy per atom, the energy relative
+   to the lowest finalist, a check that no `IVDW` was set, and for an SOC static
+   the moment check (`finalists.soc_moment_check`) on its OSZICAR and OUTCAR.
+
+   The finalist step is triggered by the user, not automatically: the website
+   has no background process that sees a search finish, and the number of
+   finalists, and so the cost, is known only after the search, so the user
+   confirms it as they confirmed the search. Planning refuses a finalist whose
+   ordinary Static Energy would apply SOC and whose phase-diagram static would
+   not. Finalist statics do not count towards the 4-search limit below.
 
 **Submission limits (D-007), enforced on the server:** at most 4 website
 searches being submitted, queued or running at once (the website has one
@@ -472,8 +498,8 @@ It distinguishes the USPEX search (search-grade screening and ranking) from
 the finalists: every structurally distinct candidate within 5 meV/atom of the
 lowest (no fixed count; a warning above 10, never truncated), each given the
 ordinary BMD Compute Static Energy of its structure at the search geometry, SOC
-included (`finalists.select_finalists_from_search`; automatic submission not
-implemented yet).
+included and dispersion removed (`finalists.select_finalists_from_search`;
+on the website the user confirms their submission, step 5 above).
 
 ### BMD's automatic treatments (admission v4, INCAR policy v4)
 
@@ -507,8 +533,9 @@ composition; steps 1–4 are unchanged.
 
 DFT-D3 depends on a structure's connectivity, so it is not in the search's
 fitness. Final energies do not come from the search: each finalist is planned
-as an ordinary BMD Compute Static Energy (`energy_only`) of its structure at the
-search geometry, with no further relaxation (lab decision, 16 Dec 2026)
+as an ordinary BMD Compute Static Energy of its structure at the search
+geometry with every dispersion treatment removed (`phase_diagram_static`), with
+no further relaxation (lab decisions, 16 and 19 Dec 2026)
 (`backend/structure_search/finalists.py` builds the request,
 `main.plan_calculation_request` plans it, as for any submitted structure), so
 a discovered structure and the same structure from a database get identical

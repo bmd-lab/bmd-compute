@@ -114,7 +114,7 @@ def test_new_structure_asks_only_for_a_formula(client):
     assert 'name="structure"' not in html
 
 
-def test_formula_preview_shows_search_and_planned_refinement_and_leads_to_review(client):
+def test_formula_preview_shows_search_and_finalist_refinement_and_leads_to_review(client):
     response = client.post("/predict", data={"formula": "Mg2SiO4"})
     html = response.text
     assert response.status_code == 200
@@ -123,7 +123,7 @@ def test_formula_preview_shows_search_and_planned_refinement_and_leads_to_review
     assert plan["search"]["cell_sizes"] == [7, 14]
     assert plan["search"]["energy_grade"] == "search-grade"
     assert plan["search"]["equivalent_to_bmd_adaptive_relaxation"] is False
-    assert plan["refinement"]["status"] == "planned, not yet available"
+    assert plan["refinement"]["status"].startswith("available")
     assert plan["submission_available"] is False
     assert "data-prediction-plan" in html
     # Planning submits nothing: the next step is the confirmation page (/predict/review).
@@ -138,8 +138,9 @@ def test_preview_text_separates_search_grade_ranking_from_bmd_refinement(client)
     result = re.search(r'data-prediction-step="result">(.*?)</li>', html, re.S).group(1)
     assert "search-grade" in search
     assert "not BMD&#39;s geometry relaxation" in search or "not BMD's geometry relaxation" in search
-    assert "planned, not yet available" in refinement
-    assert "adaptive geometry relaxation" in refinement
+    assert "not yet available" not in refinement
+    assert "without a dispersion correction" in refinement and "After you confirm" in refinement
+    assert "5.0 meV/atom" in refinement
     assert "cannot guarantee the global minimum" in result
     # The old wording that equated the ladder with BMD standards is gone.
     assert "whose last step uses BMD standards" not in html

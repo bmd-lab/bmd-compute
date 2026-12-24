@@ -61,6 +61,8 @@ EXPECTED_BROWSER_OPENAPI_PATHS = [
     "/structure-searches/{attempt_id}",
     "/structure-searches/{attempt_id}/cancel",
     "/structure-searches/{attempt_id}/continue",
+    "/structure-searches/{attempt_id}/finalists/confirm",
+    "/structure-searches/{attempt_id}/finalists/refresh",
     "/structure-searches/{attempt_id}/refresh",
     "/structure-searches/{attempt_id}/results",
     "/submit",

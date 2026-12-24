@@ -232,8 +232,8 @@ def test_a_candidate_whose_dimensionality_fails_is_refused_without_starting_vasp
 def test_the_finalist_record_states_the_d3_rule_and_that_stripping_is_pending():
     record = finalists.final_evaluation_record()
     assert "0D or 2D" in record["geometry_dispersion"]
-    assert record["final_static_dispersion"]["status"] == "not_yet_implemented"
-    assert "phase_diagram_static" in record["final_static_dispersion"]["pending"]
+    assert record["final_static_dispersion"]["status"] == "applied"
+    assert "phase_diagram_static" in record["final_static_dispersion"]["recipe"]
 
 
 def test_the_origin_says_how_the_geometry_was_relaxed():

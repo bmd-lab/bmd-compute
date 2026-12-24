@@ -1342,8 +1342,8 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                             <input name="num_generations" inputmode="numeric" placeholder="{{ prediction.defaults.num_generations }}" value="{{ prediction.advanced.num_generations or '' }}">
                         </div>
                         <div class="form-row">
-                            <label>Search walltime (H:MM:SS)</label>
-                            <input name="search_walltime" placeholder="{{ prediction.defaults.walltime }}" value="{{ prediction.advanced.walltime or '' }}">
+                            <label>Search walltime (H:MM:SS{% if prediction.limits %}, at most {{ prediction.limits.max_walltime }}{% endif %})</label>
+                            <input name="search_walltime" placeholder="{{ prediction.defaults.walltime }}" value="{{ prediction.advanced.walltime or '' }}" data-search-walltime>
                         </div>
                     </div>
                 </details>
@@ -1394,7 +1394,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
 
             <ol class="prediction-steps">
                 <li data-prediction-step="search"><strong>Search (search-grade).</strong> {{ plan.search.method }}, {{ plan.search.theory }}. Each candidate is screened by a five-step relaxation ladder, and USPEX ranks candidates by a search-grade single-point energy. This ladder is not BMD's geometry relaxation, and its energies are used only to rank candidates within the search.</li>
-                <li data-prediction-step="refinement"><strong>Finalist refinement (planned, not yet available).</strong> The {{ plan.refinement.candidates }} lowest-energy structurally distinct candidates will each get the ordinary BMD Compute Relaxed Energy calculation (BMD's adaptive geometry relaxation, then a static energy), with the same automatic treatments as any structure submitted directly.</li>
+                <li data-prediction-step="refinement"><strong>Finalist refinement.</strong> When the search has completed, every structurally distinct candidate within {{ plan.refinement.selection.energy_margin_mev_per_atom }} meV/atom of the lowest is a finalist. After you confirm, each finalist gets one BMD Static Energy at the search's geometry, without a dispersion correction and with the same other automatic treatments as any structure submitted directly (spin-orbit coupling included where BMD applies it).</li>
                 <li data-prediction-step="result"><strong>Result.</strong> The finalist with the lowest final static energy per atom, alongside the other ranked structures. A search cannot guarantee the global minimum.</li>
             </ol>
 
@@ -1569,7 +1569,39 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                     <tr><td>{{ c.rank }}</td><td>{{ c.id }}</td><td>{{ c.formula }}</td><td>{{ c.energy_ev_per_atom }}</td><td>{{ c.space_group_uspex }}</td><td>{{ c.volume_per_atom_a3 }}</td></tr>
                     {% endfor %}
                 </table>
-                <div class="summary-line">Energies are the search's ranking step (BMD Static standard, without SOC). Finalist refinement is a separate step. Files: {{ sm.calculation_dir }}.</div>
+                <div class="summary-line">Energies are the search's ranking step (BMD Static standard, without SOC); they rank candidates only. The final energies come from the finalist statics below. Files: {{ sm.calculation_dir }}.</div>
+            </details>
+            {% endif %}
+            {% set fin = ss.finalists %}
+            {% if fin %}
+            <details class="disclosure details-wide" open data-structure-search-finalists="{{ fin.status }}">
+                <summary>Finalists ({{ fin.members | length }} within {{ fin.selection.energy_margin_mev_per_atom }} meV/atom of the lowest)</summary>
+                {% for warning in fin.selection.warnings or [] %}<div class="preview-note">{{ warning }}</div>{% endfor %}
+                <table class="compact-table">
+                    <tr><td>Finalist</td><td>Search &Delta;E (meV/atom)</td><td>Final static</td><td>State</td><td>Final energy (eV/atom)</td><td>&Delta;E (meV/atom)</td><td>Checks</td></tr>
+                    {% for m in fin.members %}
+                    {% set out = m.outputs or {} %}
+                    <tr data-finalist="{{ m.key }}">
+                        <td>{{ m.key }}{% if m.group_size > 1 %} (+{{ m.group_size - 1 }} equivalent){% endif %}</td>
+                        <td>{{ m.relative_search_mev_per_atom }}</td>
+                        <td>{{ m.plan.modifiers | join(", ") | replace("_", " ") }}, no dispersion correction{% if m.plan.removed_dispersion_triggers %} (removed: {{ m.plan.removed_dispersion_triggers | join(", ") }}){% endif %}; {{ m.plan.cpus }} cores, {{ m.plan.walltime }}{% if m.plan.core_hours %}, about {{ m.plan.core_hours }} core-h{% endif %}</td>
+                        <td>{{ m.state | replace("_", " ") }}{% if m.job_id %}, job {{ m.job_id }}{% endif %}{% if m.scheduler and m.scheduler.summary %} ({{ m.scheduler.summary }}){% endif %}{% if m.message %}: {{ m.message }}{% endif %}</td>
+                        <td>{{ out.energy_ev_per_atom if out.energy_ev_per_atom is not none else "" }}</td>
+                        <td>{{ out.relative_mev_per_atom if out.relative_mev_per_atom is not none else "" }}</td>
+                        <td>{% if out %}{{ "no D3" if out.dispersion_absent else "D3 PRESENT" }}{% if out.soc %}; SOC moments {{ (out.soc_moment_check or {}).status | replace("_", " ") }}{% endif %}{% if out.electronic_converged is false %}; SCF not converged{% endif %}{% endif %}</td>
+                    </tr>
+                    {% endfor %}
+                </table>
+                {% if fin.ranked %}<div class="summary-line" data-finalists-result>Lowest final static energy: finalist {{ fin.ranked[0].key }} ({{ fin.ranked[0].outputs.energy_ev_per_atom }} eV/atom){% if fin.status != "complete" %}, among the finalists finished so far{% endif %}. A search cannot guarantee the global minimum.</div>{% endif %}
+                {% if fin.status == "review" %}
+                <form action="/structure-searches/{{ rec.attempt_id }}/finalists/confirm" method="post" data-finalists-confirm>
+                    <label><input type="checkbox" name="acknowledge" value="yes" {% if not ss.finalists_submission_enabled %}disabled{% endif %}> Submit {{ fin.members | length }} finalist static{{ "s" if fin.members | length != 1 }} to POWER{% if fin.total_core_hours %} (about {{ fin.total_core_hours }} core-hours in total, BMD's estimate){% endif %}.</label>
+                    <button type="submit" {% if not ss.finalists_submission_enabled %}disabled{% endif %}>Submit Finalist Statics</button>
+                </form>
+                {% if not ss.finalists_submission_enabled %}<div class="summary-line">Submission is switched off on this service.</div>{% endif %}
+                {% elif fin.status in ("submitting", "running", "complete") %}
+                <form action="/structure-searches/{{ rec.attempt_id }}/finalists/refresh" method="post"><button type="submit" data-finalists-refresh>{{ "Continue Finalist Submission" if fin.can_resume else "Refresh Finalists" }}</button></form>
+                {% endif %}
             </details>
             {% endif %}
             {% endif %}

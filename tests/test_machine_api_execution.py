@@ -851,6 +851,8 @@ def test_browser_routes_and_openapi_are_unchanged(tokens):
         "/structure-searches/{attempt_id}",
         "/structure-searches/{attempt_id}/cancel",
         "/structure-searches/{attempt_id}/continue",
+        "/structure-searches/{attempt_id}/finalists/confirm",
+        "/structure-searches/{attempt_id}/finalists/refresh",
         "/structure-searches/{attempt_id}/refresh",
         "/structure-searches/{attempt_id}/results",
         "/submit",
