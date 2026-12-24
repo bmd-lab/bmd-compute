@@ -78,7 +78,7 @@ def test_review_shows_the_exact_resource_request_and_limits_without_touching_pow
     assert "data-prediction-review-resources" in html and "leeburton-pool" in html
     assert 'name="acknowledge" value="yes"' in html
     assert f'value="{review["resources_sha256"]}"' in html
-    assert cluster.sbatch_calls == 0
+    assert cluster.sbatch_runs == 0
     assert not list(cluster.at(WORKSPACE).iterdir())
     assert browser.recent() == []
 
@@ -99,7 +99,7 @@ def test_a_confirmed_search_is_staged_promoted_and_submitted_once(site, state_di
     attempt_id = submitted_search(site, cluster)
     record = browser.BrowserSearchStore.from_environment().read(attempt_id)
     assert record["status"] == browser.STATUS_SUBMITTED and record["error"] is None
-    assert record["job_id"] and cluster.sbatch_calls == 1
+    assert record["job_id"] and cluster.sbatch_runs == 1
     assert record["principal"] == "browser:structure_search" and record["automatic_retries"] == 0
     ledger = search_record(state_dir, attempt_id)
     assert ledger["principal"] == "browser:structure_search" and ledger["state"] == "SUBMITTED"
@@ -114,7 +114,7 @@ def test_an_unacknowledged_submission_is_refused(site, state_dir, cluster):
     response = submit_form(site, reviewed(), acknowledge=False)
     assert response.status_code == 409
     assert 'data-prediction-review-error="not_acknowledged"' in response.text
-    assert cluster.sbatch_calls == 0 and browser.recent() == []
+    assert cluster.sbatch_runs == 0 and browser.recent() == []
 
 
 def test_nothing_is_submitted_when_the_switch_is_off(site, state_dir, cluster, monkeypatch):
@@ -123,7 +123,7 @@ def test_nothing_is_submitted_when_the_switch_is_off(site, state_dir, cluster, m
     response = submit_form(site, form)
     assert response.status_code == 503
     assert 'data-prediction-review-error="execution_disabled"' in response.text
-    assert cluster.sbatch_calls == 0 and browser.recent() == []
+    assert cluster.sbatch_runs == 0 and browser.recent() == []
 
 
 def test_a_changed_resource_request_is_refused(site, state_dir, cluster):
@@ -131,7 +131,7 @@ def test_a_changed_resource_request_is_refused(site, state_dir, cluster):
     response = submit_form(site, form)
     assert response.status_code == 409
     assert 'data-prediction-review-error="resources_changed"' in response.text
-    assert cluster.sbatch_calls == 0
+    assert cluster.sbatch_runs == 0
 
 
 def test_a_fifth_active_website_search_is_refused(site, state_dir, cluster):
@@ -142,7 +142,7 @@ def test_a_fifth_active_website_search_is_refused(site, state_dir, cluster):
     response = submit_form(site, reviewed())
     assert response.status_code == 409
     assert 'data-prediction-review-error="too_many_active"' in response.text
-    assert cluster.sbatch_calls == 0
+    assert cluster.sbatch_runs == 0
     assert len(store.records()) == browser.MAX_ACTIVE_SEARCHES
 
 
@@ -169,9 +169,9 @@ def test_a_rejected_submission_is_recorded_and_never_retried_automatically(site,
     attempt_id = submitted_search(site, cluster)
     record = browser.BrowserSearchStore.from_environment().read(attempt_id)
     assert record["status"] == browser.STATUS_FAILED and record["error"]["step"] == "submission"
-    assert cluster.sbatch_calls == 1
+    assert cluster.sbatch_runs == 1
     time.sleep(0.3)
-    assert cluster.sbatch_calls == 1
+    assert cluster.sbatch_runs == 1
     page = site.get(f"/structure-searches/{attempt_id}").text
     assert "data-structure-search-failure" in page
 
