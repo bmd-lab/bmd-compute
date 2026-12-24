@@ -16,5 +16,9 @@ dependencies:
   # emmet-core, jobflow, spglib and their pinned supporting packages) comes
   # only from the shared constraints file, which also defines the POWER
   # runtime. It is not listed again here so the two cannot drift.
+  # Web-service-only packages (the Materials Project client for the phase
+  # diagram) come from constraints/web-service.txt and pin nothing that the
+  # scientific constraints pin.
   - pip:
       - -r constraints/scientific-runtime.txt
+      - -r constraints/web-service.txt
