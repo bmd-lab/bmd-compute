@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import ast
 import json
+import math
 import os
 import re
 import warnings
@@ -320,6 +321,58 @@ def test_small_meshes_get_gaussian_smearing_from_bmd_not_pymatgen(modifiers):
     assert generator.user_incar_settings["ISMEAR"] == -5
 
 
+@pytest.mark.parametrize("modifiers", [frozenset(), frozenset({Modifier.GAMMA_ONLY})], ids=["box", "gamma-only"])
+def test_pbe_dos_small_meshes_get_gaussian_smearing_from_bmd_not_pymatgen(modifiers):
+    # static_smearing/2: the PBE DOS keeps the static's tetrahedron method and
+    # BMD, not pymatgen's too-few-k-points fallback, sets ISMEAR = 0 below 4 k-points.
+    from pymatgen.io.vasp.sets import BadInputSetWarning
+
+    from backend.calculations import dos_smearing
+    from backend.workflows import build_dos_input_set_generator
+
+    structure = N2_BOX if not modifiers else SI
+    generator = build_dos_input_set_generator(structure, modifiers=modifiers)
+    assert type(generator).__name__ == dos_smearing.GENERATOR_CLASS_NAME
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        input_set = generator.get_input_set(structure, potcar_spec=True)
+    assert tuple(input_set.kpoints.kpts[0]) == (1, 1, 1)
+    assert (input_set.incar["ISMEAR"], input_set.incar["SIGMA"]) == (0, 0.05)
+    assert not [w for w in caught if issubclass(w.category, BadInputSetWarning) and "tetrahedron" in str(w.message)]
+    assert generator.user_incar_settings["ISMEAR"] == -5
+
+
+def test_pbe_dos_keeps_the_tetrahedron_method_on_larger_meshes():
+    from backend.workflows import build_dos_input_set_generator
+
+    generator = build_dos_input_set_generator(SI)
+    input_set = generator.get_input_set(SI, potcar_spec=True)
+    assert math.prod(input_set.kpoints.kpts[0]) >= bmd_standard.TETRAHEDRON_MINIMUM_KPOINTS
+    assert (input_set.incar["ISMEAR"], input_set.incar["SIGMA"]) == (-5, 0.05)
+
+
+def test_pbe_dos_generator_round_trips_through_serialisation():
+    import json
+
+    from monty.json import MontyDecoder
+
+    from backend.calculations import dos_smearing
+    from backend.workflows import build_dos_input_set_generator
+
+    document = json.loads(json.dumps(build_dos_input_set_generator(SI).as_dict()))
+    assert document["@module"] == "backend.calculations.dos_smearing"
+    restored = MontyDecoder().process_decoded(document)
+    assert type(restored).__name__ == dos_smearing.GENERATOR_CLASS_NAME
+
+
+def test_hse_dos_is_not_given_the_pbe_dos_generator():
+    from backend.calculations import dos_smearing
+    from backend.workflows import build_dos_input_set_generator
+
+    generator = build_dos_input_set_generator(SI, theory=Theory.HSE06)
+    assert type(generator).__name__ != dos_smearing.GENERATOR_CLASS_NAME
+
+
 # --------------------------------------------------------------- D10: records
 
 
@@ -328,7 +381,7 @@ def test_standard_record():
     assert record["id"] == BMD_STANDARD_ID and record["version"] == BMD_STANDARD_VERSION
     rules = record["sub_rules"]
     assert rules["static_energy_cutoff"] == {"id": "bmd_compute.static_energy_cutoff", "version": 1}
-    assert rules["static_smearing"] == {"id": "bmd_compute.static_smearing", "version": 1}
+    assert rules["static_smearing"] == {"id": "bmd_compute.static_smearing", "version": 2}
     assert rules["plane_wave_cutoff"] == {"id": "bmd_compute.plane_wave_cutoff", "version": 1}
     assert rules["static_kpoints"] == {"id": "bmd_compute.static_kpoints", "version": 1}
     assert {"method_considerations", "dft_u", "geometry_relaxation", "geometry_convergence", "custodian",

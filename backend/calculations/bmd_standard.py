@@ -24,7 +24,10 @@ This module owns three things:
    the stage's SIGMA (0.05 eV for the Static Energy): the same values pymatgen
    used to substitute silently, now a declared, recorded BMD rule. The same
    rule as the PBE band structure's explicit ISMEAR = 0 (``hse_band_sigma`` and
-   ``test_smearing_consistency``).
+   ``test_smearing_consistency``). Version 2 (25 Dec 2026) applies it also to
+   the PBE Density of States, which restarts from the static with its
+   smearing (``backend.calculations.dos_smearing``); generated inputs are
+   unchanged, only who sets them.
 3. **Inherited defaults**: values that BMD's generated inputs take from
    atomate2 / pymatgen versions pinned in
    ``constraints/scientific-runtime.txt`` (``UPSTREAM``) without BMD writing them. They are
@@ -47,7 +50,9 @@ from typing import Any, Mapping
 BMD_STANDARD_ID = "bmd_compute.bmd_standard"
 # Version 1: the first declared standard (D5 static cutoff, D7 explicit
 # tetrahedron rule, D8 declared inherited defaults).
-BMD_STANDARD_VERSION = 1
+# Version 2: the explicit small-mesh smearing rule also set by BMD for the PBE
+# Density of States (static_smearing/2); no generated input changes.
+BMD_STANDARD_VERSION = 2
 
 # --------------------------------------------------------------------------
 # 1. Static Energy cutoff
@@ -77,7 +82,7 @@ STATIC_ENERGY_CUTOFF_DECISION = {
 # --------------------------------------------------------------------------
 
 STATIC_SMEARING_RULE_ID = "bmd_compute.static_smearing"
-STATIC_SMEARING_RULE_VERSION = 1
+STATIC_SMEARING_RULE_VERSION = 2
 STATIC_ISMEAR = -5
 STATIC_SIGMA_EV = 0.05
 # VASP's tetrahedron method needs at least four k-points (pymatgen's check).
@@ -207,9 +212,15 @@ def static_smearing_record() -> dict[str, Any]:
         "below_minimum": {
             "ISMEAR": SMALL_MESH_ISMEAR,
             "SIGMA": "unchanged (the stage's own SIGMA)",
-            "set_by": "BMD (backend.calculations.static_kpoints.BmdStaticSetGenerator), not pymatgen",
+            "set_by": (
+                "BMD (backend.calculations.static_kpoints.BmdStaticSetGenerator and "
+                "backend.calculations.dos_smearing.BmdDosSetGenerator), not pymatgen"
+            ),
         },
-        "applies_to": "every semilocal (PBE-family) Static Energy, final and preparatory",
+        "applies_to": (
+            "every semilocal (PBE-family) Static Energy, final and preparatory, and the "
+            "PBE Density of States, which keeps the preceding static's smearing"
+        ),
         "lab_decision": dict(STATIC_SMEARING_DECISION),
     }
 

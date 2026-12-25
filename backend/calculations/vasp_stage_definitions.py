@@ -274,7 +274,7 @@ _STAGE_DEFINITIONS: dict[StageType, VaspStageDefinition] = {
             "pymatgen/atomate2 static policy (reciprocal density 64). BMD stage options requesting "
             "gamma or mesh settings take precedence. The tetrahedron method is kept on every mesh "
             "with at least 4 k-points; on a smaller mesh BMD itself sets ISMEAR = 0 "
-            "(bmd_compute.static_smearing/1, backend.calculations.bmd_standard).",
+            "(bmd_compute.static_smearing/2, backend.calculations.bmd_standard).",
             spacing_per_angstrom=0.020,
         ),
     ),
@@ -289,7 +289,9 @@ _STAGE_DEFINITIONS: dict[StageType, VaspStageDefinition] = {
         ),
         kpoints_policy=_kpoints(
             "uniform",
-            "Uses atomate2 NonSCFSetGenerator uniform mode with any selected BMD k-point override.",
+            "Uses atomate2 NonSCFSetGenerator uniform mode with any selected BMD k-point override. "
+            "The DOS keeps the static's tetrahedron method; on a mesh with fewer than 4 k-points BMD "
+            "itself sets ISMEAR = 0 (bmd_compute.static_smearing/2, backend.calculations.dos_smearing).",
         ),
     ),
     StageType.BAND_STRUCTURE: VaspStageDefinition(
