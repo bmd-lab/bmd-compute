@@ -14,11 +14,11 @@ accident. `tests/test_declared_methodology.py` checks the scientifically
 meaningful values against generated inputs.
 
 **The BMD standard** (`backend/calculations/bmd_standard.py`). One version,
-`BMD_STANDARD_VERSION` (currently 1), identifies the numbers and rules on this
+`BMD_STANDARD_VERSION` (currently 2), identifies the numbers and rules on this
 page, and every calculation plan records it (plan digest and plan response
 `policies`, submission provenance) together with
 the sub-rule ids it is made of (`plane_wave_cutoff/1`, `static_kpoints/1`,
-`static_energy_cutoff/1`, `static_smearing/1`, method considerations, DFT+U,
+`static_energy_cutoff/1`, `static_smearing/2`, method considerations, DFT+U,
 geometry relaxation and convergence, Custodian, phase-diagram static). The
 structure-search INCAR ladder, search admission and finalist selection, and
 the phonon workflow keep their own versions. The standard also declares the
@@ -375,7 +375,7 @@ follows previous-stage band-gap evidence.
 | --- | --- |
 | Plane-wave cutoff | `ENCUT = max(620 eV, plane_wave_cutoff/1 of its POTCARs)`, and never below the relaxation that produced its structure (`bmd_compute.static_energy_cutoff` v1, decided 19 Dec 2026) |
 | Electronic algorithm | `ALGO = Normal` |
-| Smearing | tetrahedron with Bloechl corrections, `ISMEAR = -5` (`SIGMA = 0.05`); on a mesh with fewer than 4 k-points (for example a molecule in a large box, or Gamma only) BMD sets `ISMEAR = 0`, `SIGMA = 0.05` itself (`bmd_compute.static_smearing` v1) |
+| Smearing | tetrahedron with Bloechl corrections, `ISMEAR = -5` (`SIGMA = 0.05`); on a mesh with fewer than 4 k-points (for example a molecule in a large box, or Gamma only) BMD sets `ISMEAR = 0`, `SIGMA = 0.05` itself (`bmd_compute.static_smearing` v2) |
 | DOS sampling | `NEDOS = 4001`, `LORBIT = 11` |
 | K-points | Gamma-centred, spacing 0.020 Å⁻¹, ceil rule (section 4) |
 
@@ -389,7 +389,10 @@ rebuilt at 620 eV, exactly as recorded.
 ### PBE Density of States and Band Structure (Custom only)
 
 Non-self-consistent (`ICHARG = 11`) from the preceding PBE Static Energy
-charge density, at that static's `ENCUT` (at least 620 eV). DOS uses `ISMEAR = -5`; Band Structure uses
+charge density, at that static's `ENCUT` (at least 620 eV). DOS uses `ISMEAR = -5`; on a mesh with
+fewer than 4 k-points BMD itself sets `ISMEAR = 0`, keeping `SIGMA = 0.05`
+(`bmd_compute.static_smearing` v2, the same rule as the Static Energy; before
+25 Dec 2026 pymatgen made this substitution with only a warning). Band Structure uses
 `ISMEAR = 0`, `SIGMA = 0.05` and `ISYM = 0` on the high-symmetry path.
 
 ### HSE06

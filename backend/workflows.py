@@ -1428,6 +1428,8 @@ def build_dos_input_set_generator(
 
     from atomate2.vasp.sets.core import NonSCFSetGenerator
 
+    from backend.calculations.dos_smearing import bmd_dos_generator_class
+
     # Keep the DOS grid and basis compatible with the preceding static CHGCAR.
     dos_incar = _static_restart_incar_settings(
         spin_polarized=spin_polarized,
@@ -1439,7 +1441,8 @@ def build_dos_input_set_generator(
         magmom_structure=magmom_structure,
     )
 
-    return NonSCFSetGenerator(
+    # BMD sets the small-mesh smearing itself (bmd_compute.static_smearing/2).
+    return bmd_dos_generator_class(NonSCFSetGenerator)(
         mode="uniform",
         user_potcar_functional=potcar_functional,
         user_kpoints_settings=ksettings_for_modifiers(
