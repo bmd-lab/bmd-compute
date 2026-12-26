@@ -1,8 +1,9 @@
 # Publication Methods for every result: gap specification
 
 Status: **specification, decided 26 Dec 2026** (section 10a). PR 1 (gap 5,
-gap 2 with the standard-cell check, and the two stale statements) is
-implemented on this branch; the rest is not. Approved for specification by
+gap 2 with the standard-cell check, and the two stale statements) is merged
+(#111). PR 2 (the section 8 references and gap 4, without gap 3) is
+implemented on its own branch; gap 3 and gap 1 are not. Approved for specification by
 Lee Burton ("Spec it"). Prepared by Claude, an AI agent, from `main` at
 `1588592` (v1.10.0).
 
@@ -659,6 +660,22 @@ Q2?", Lee answered: "Yes, with the check".
   of this document.
 - USPEX citations stay pending: reading the USPEX 25.0 manual on POWER is
   not yet approved.
+- PR 2 scope (26 Dec 2026, via the supervising session): the section 8
+  references and gap 4 together; gap 3 waits on question 3.
+  - Crossref is used to verify by DOI. `ong2008_phasediagram` is verified:
+    pymatgen-core 2026.7.16's own `PhaseDiagram` docstring names it, and it
+    also names Ong et al. 2010 (Electrochem. Commun.), added as pending.
+  - **Materials Project citation, a finding:** MP's documentation now gives
+    Horton et al., Nat. Mater. (2025), DOI 10.1038/s41563-025-02272-0, as
+    "the" Materials Project citation; Jain et al. 2013 appears there only on
+    one app page. MP's "how to cite" page refused automated access. So
+    `jain2013_mp` stays pending, `horton2025_mp` is added as pending, and
+    which one to cite (perhaps per database version, question 5) is left
+    for review. MP's documentation names no paper for the API, so
+    `ong2015_mpapi` stays pending.
+  - GGA+U fitting papers and the USPEX papers: pending, cited by no rule.
+  - The section 5 POTCAR row is corrected: atomate2 0.1.5's own default
+    functional is PBE_54; BMD sets PBE_64.
 
 ## 11. Noticed in passing (not part of this spec)
 

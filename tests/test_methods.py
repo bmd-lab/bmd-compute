@@ -182,11 +182,25 @@ def test_a_verified_entry_cannot_change_without_the_lock():
     assert any("togo2023_jpcm" in p and "lock" in p for p in registry_problems(registry, lock))
 
 
-def test_every_registered_reference_is_verified_and_guidance_cites_only_verified_entries():
+PENDING_REFERENCES = {  # docs/methods-gaps-spec.md section 8: candidates not yet verified, cited by no rule
+    "oganov2006_uspex", "oganov2011_uspex", "lyakhov2013_uspex", "jain2013_mp", "horton2025_mp",
+    "ong2015_mpapi", "ong2010_olivine", "wang2006_ggau", "jain2011_ggau",
+}
+
+
+def test_every_registered_reference_is_verified_or_pending_and_guidance_cites_only_verified_entries():
     registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
-    assert {entry["status"] for entry in registry["references"].values()} == {"verified"}
+    statuses = {key: entry["status"] for key, entry in registry["references"].items()}
+    assert {key for key, status in statuses.items() if status == "pending"} == PENDING_REFERENCES
+    assert set(statuses.values()) == {"verified", "pending"}
     for key, entry in registry["references"].items():
-        assert entry["verified"]["source"] and entry["verified"]["date"], key
+        if entry["status"] == "verified":
+            assert entry["verified"]["source"] and entry["verified"]["date"], key
+        else:
+            assert set(entry) == {"status", "label", "doi_candidate"}, key
+    cited = {key for software in registry["software"].values() for rule in software["guidance"] for key in rule["cite"]}
+    cited |= {key for method in registry["methods"].values() for key in method.get("cite", [])}
+    assert not cited & PENDING_REFERENCES
     registry["references"]["perdew1996_pbe"] = {"status": "pending", "label": "PBE", "doi_candidate": "10.1103/x"}
     registry["software"]["phonopy"]["guidance"][0]["cite"].append("perdew1996_pbe")
     assert any("unverified reference perdew1996_pbe" in p for p in registry_problems(registry, lock_payload(registry)))
@@ -296,7 +310,7 @@ def test_si_phonon_methods_text(tmp_path):
         f"augmented-wave (PAW) method [7, 8] with the {SI_POTCAR} dataset."
     )
     assert "Perdew, Burke and Ernzerhof (PBE) [9]." in general
-    assert "atomate2 0.1.5 [10]" in general and "pymatgen 2026.5.4 [11]" in general
+    assert "atomate2 0.1.5 [10]" in general and "pymatgen 2026.5.4 (pymatgen-core 2026.7.16) [11]" in general
     assert "spin" not in general
     assert geometry == (
         "The structure was relaxed in two successive passes. In the first, the ionic positions, cell shape and cell volume "
