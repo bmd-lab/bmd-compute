@@ -124,7 +124,12 @@ are never used.
   smearing, band paths). A rule that holds only for particular releases
   carries `applies`, verified version ranges with the source each was read
   in; like software guidance, a range is widened only after the new release
-  has been read, and the lock refuses an unverified change.
+  has been read, and the lock refuses an unverified change. A rule whose
+  reference is still pending lists it in `pending_cite`, never in `cite`:
+  the Methods text then says the reference is pending and cites nothing for
+  it. Once verified (`tools/verify_citations.py accept`), the key moves to
+  `cite`. The two r2SCAN-only rules (`d3_bj_r2scan`, `mp_r2scan_input_set`;
+  `docs/r2scan-standard-spec.md` section 6) work this way.
 
 Selection is offline and deterministic; numbering is by first mention and a
 reference shared by several stages or software has one number.

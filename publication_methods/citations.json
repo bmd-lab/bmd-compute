@@ -1322,6 +1322,46 @@
     "source": "Crossref record of the DOI (title, authors, journal, volume, issue, pages, year); APS publisher page journals.aps.org/prb/abstract/10.1103/PhysRevB.40.3616 (title, authors, volume, issue, first page, published 15 August 1989): the paper that introduced the method; VASP Wiki ISMEAR names the method for ISMEAR > 0 without a reference",
     "date": "2026-12-26"
    }
+  },
+  "kingsbury2022_r2scan_workflow": {
+   "status": "pending",
+   "label": "Kingsbury, Gupta, Bartel, Munro, Dwaraknath, Horton & Persson, Phys. Rev. Materials 6, 013801 (2022)",
+   "doi_candidate": "10.1103/PhysRevMaterials.6.013801"
+  },
+  "kingsbury2022_mixing": {
+   "status": "pending",
+   "label": "Kingsbury, Rosen, Gupta, Munro, Ong, Jain, Dwaraknath, Horton & Persson, npj Comput. Mater. 8, 195 (2022)",
+   "doi_candidate": "10.1038/s41524-022-00881-w"
+  },
+  "ehlert2021_r2scan_d4": {
+   "status": "pending",
+   "label": "Ehlert, Huniar, Ning, Furness, Sun, Kaplan, Perdew & Brandenburg, J. Chem. Phys. 154, 061101 (2021)",
+   "doi_candidate": "10.1063/5.0041008"
+  },
+  "fu2018_scan_magnetism": {
+   "status": "pending",
+   "label": "Fu & Singh, Phys. Rev. Lett. 121, 207201 (2018)",
+   "doi_candidate": "10.1103/PhysRevLett.121.207201"
+  },
+  "mejiarodriguez2020_metagga_solids": {
+   "status": "pending",
+   "label": "Mejía-Rodríguez & Trickey, Phys. Rev. B 102, 121109 (2020)",
+   "doi_candidate": "10.1103/PhysRevB.102.121109"
+  },
+  "swathilakshmi2023_r2scan_tmo": {
+   "status": "pending",
+   "label": "Swathilakshmi, Devi & Sai Gautam, J. Chem. Theory Comput. 19, 4202 (2023)",
+   "doi_candidate": "10.1021/acs.jctc.3c00030"
+  },
+  "saigautam2018_scan_tmo": {
+   "status": "pending",
+   "label": "Sai Gautam & Carter, Phys. Rev. Materials 2, 095401 (2018)",
+   "doi_candidate": "10.1103/PhysRevMaterials.2.095401"
+  },
+  "kothakonda2023_r2scan_stability": {
+   "status": "pending",
+   "label": "Kothakonda, Kaplan, Isaacs, Bartel, Furness, Ning, Wolverton, Perdew & Sun, ACS Mater. Au 3, 102 (2023)",
+   "doi_candidate": "10.1021/acsmaterialsau.2c00059"
   }
  },
  "software": {
@@ -1604,6 +1644,31 @@
    "description": "high-symmetry phonon band path of Hinuma et al. (SeeK-path)",
    "cite": [
     "hinuma2017_seekpath"
+   ]
+  },
+  "d3_bj_r2scan": {
+   "description": "DFT-D3 dispersion correction, Becke–Johnson damping (IVDW = 12), with the r2SCAN damping parameters",
+   "cite": [
+    "grimme2010_d3",
+    "grimme2011_d3bj"
+   ],
+   "parameters": {
+    "VDW_S8": 0.78981345,
+    "VDW_A1": 0.49484001,
+    "VDW_A2": 5.73083694
+   },
+   "parameters_source": "simple-dftd3 assets/parameters.toml, entry [parameter.r2scan] d3.bj (s6 = 1.0 by the file's default), which cites doi 10.1063/5.0041008; retrieved 2026-12-26. Not yet checked in that paper or its supporting information (docs/r2scan-standard-spec.md section 4.2): ehlert2021_r2scan_d4 stays pending until it is.",
+   "note": "VASP has no built-in D3 parameters for r2SCAN (VASP wiki, DFT-D3 page), so the run must set VDW_S8, VDW_A1 and VDW_A2; the Methods text names this rule only when the executed values equal these. The source of the values, ehlert2021_r2scan_d4, is pending: it moves from pending_cite to cite once the values are checked in the paper.",
+   "pending_cite": [
+    "ehlert2021_r2scan_d4"
+   ]
+  },
+  "mp_r2scan_input_set": {
+   "description": "the Materials Project r2SCAN input set (pymatgen MP24RelaxSet/MP24StaticSet), applied consistently, with BMD's stricter convergence settings where they differ",
+   "cite": [],
+   "note": "Rendered only for r2SCAN runs whose submission records BMD standard version 3 or later (docs/r2scan-standard-spec.md sections 2.5 and 6; decided by Lee Burton, 26 Dec 2026). Its reference, kingsbury2022_r2scan_workflow, is pending: it moves from pending_cite to cite once verified, and until then the Methods text names the input set without a reference and says the reference is pending.",
+   "pending_cite": [
+    "kingsbury2022_r2scan_workflow"
    ]
   }
  }
