@@ -1025,9 +1025,153 @@
    "doi_candidate": "10.1063/1.4812323"
   },
   "horton2025_mp": {
-   "status": "pending",
-   "label": "Horton et al., Nat. Mater. (2025)",
-   "doi_candidate": "10.1038/s41563-025-02272-0"
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Horton",
+     "M. K."
+    ],
+    [
+     "Huck",
+     "P."
+    ],
+    [
+     "Yang",
+     "R. X."
+    ],
+    [
+     "Munro",
+     "J. M."
+    ],
+    [
+     "Dwaraknath",
+     "S."
+    ],
+    [
+     "Ganose",
+     "A. M."
+    ],
+    [
+     "Kingsbury",
+     "R. S."
+    ],
+    [
+     "Wen",
+     "M."
+    ],
+    [
+     "Shen",
+     "J. X."
+    ],
+    [
+     "Mathis",
+     "T. S."
+    ],
+    [
+     "Kaplan",
+     "A. D."
+    ],
+    [
+     "Berket",
+     "K."
+    ],
+    [
+     "Riebesell",
+     "J."
+    ],
+    [
+     "George",
+     "J."
+    ],
+    [
+     "Rosen",
+     "A. S."
+    ],
+    [
+     "Spotte-Smith",
+     "E. W. C."
+    ],
+    [
+     "McDermott",
+     "M. J."
+    ],
+    [
+     "Cohen",
+     "O. A."
+    ],
+    [
+     "Dunn",
+     "A."
+    ],
+    [
+     "Kuner",
+     "M. C."
+    ],
+    [
+     "Rignanese",
+     "G.-M."
+    ],
+    [
+     "Petretto",
+     "G."
+    ],
+    [
+     "Waroquiers",
+     "D."
+    ],
+    [
+     "Griffin",
+     "S. M."
+    ],
+    [
+     "Neaton",
+     "J. B."
+    ],
+    [
+     "Chrzan",
+     "D. C."
+    ],
+    [
+     "Asta",
+     "M."
+    ],
+    [
+     "Hautier",
+     "G."
+    ],
+    [
+     "Cholia",
+     "S."
+    ],
+    [
+     "Ceder",
+     "G."
+    ],
+    [
+     "Ong",
+     "S. P."
+    ],
+    [
+     "Jain",
+     "A."
+    ],
+    [
+     "Persson",
+     "K. A."
+    ]
+   ],
+   "title": "Accelerated data-driven materials science with the Materials Project",
+   "journal": "Nat. Mater.",
+   "volume": "24",
+   "issue": "10",
+   "pages": "1522–1532",
+   "year": 2025,
+   "doi": "10.1038/s41563-025-02272-0",
+   "verified": {
+    "source": "Crossref record of the DOI (title, authors, journal, volume, issue, pages, year); Materials Project documentation, 'Citation' section (docs.materialsproject.org, read 26 Dec 2026): 'To cite the Materials Project' names this paper, same 33 authors in the same order, Nature Materials 2025, same DOI; the Nature page returned HTTP 503 on three attempts. Chosen by Lee Burton, 26 Dec 2026, as the Materials Project citation",
+    "date": "2026-12-26"
+   }
   },
   "ong2015_mpapi": {
    "status": "pending",

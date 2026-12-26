@@ -531,7 +531,8 @@ read in the release itself.
 | `oganov2006_uspex` | USPEX method | Oganov & Glass, J. Chem. Phys. 124, 244704 (2006) | 10.1063/1.2210932 |
 | `oganov2011_uspex` | USPEX method | Oganov, Lyakhov & Valle, Acc. Chem. Res. 44, 227 (2011) | 10.1021/ar1001318 |
 | `lyakhov2013_uspex` | USPEX method | Lyakhov, Oganov, Stokes & Zhu, Comput. Phys. Commun. 184, 1172 (2013) | 10.1016/j.cpc.2012.12.009 |
-| `jain2013_mp` | Materials Project database | Jain et al., APL Mater. 1, 011002 (2013) | 10.1063/1.4812323 |
+| `horton2025_mp` | Materials Project database (decided 26 Dec 2026; verified) | Horton et al., Nat. Mater. 24, 1522 (2025) | 10.1038/s41563-025-02272-0 |
+| `jain2013_mp` | Materials Project database (superseded; pending, unwired) | Jain et al., APL Mater. 1, 011002 (2013) | 10.1063/1.4812323 |
 | `ong2015_mpapi` | Materials API (if MP's guidance asks for it) | Ong et al., Comput. Mater. Sci. 97, 209 (2015) | 10.1016/j.commatsci.2014.10.037 |
 | `ong2008_phasediagram` | pymatgen phase-diagram construction (if pymatgen's guidance for `PhaseDiagram` names it) | Ong, Wang, Kang & Ceder, Chem. Mater. 20, 1798 (2008) | 10.1021/cm702327g |
 | `wang2006_ggau` | MP GGA+U values (fitting) | Wang, Maxisch & Ceder, Phys. Rev. B 73, 195107 (2006) | 10.1103/PhysRevB.73.195107 |
@@ -669,9 +670,13 @@ Q2?", Lee answered: "Yes, with the check".
     Horton et al., Nat. Mater. (2025), DOI 10.1038/s41563-025-02272-0, as
     "the" Materials Project citation; Jain et al. 2013 appears there only on
     one app page. MP's "how to cite" page refused automated access. So
-    `jain2013_mp` stays pending, `horton2025_mp` is added as pending, and
-    which one to cite (perhaps per database version, question 5) is left
-    for review. MP's documentation names no paper for the API, so
+    `jain2013_mp` stays pending and unwired. **Decided** (Lee Burton,
+    26 Dec 2026, "i'm also happy to update the MP reference to the Horton
+    2025 paper"): the Materials Project citation is `horton2025_mp`,
+    verified against Crossref and MP's own documentation (the Nature page
+    was unavailable, HTTP 503). No rule cites the Materials Project yet;
+    the phase-diagram and search Methods (gap 1) cite `horton2025_mp`
+    wherever MP data are used. MP's documentation names no paper for the API, so
     `ong2015_mpapi` stays pending.
   - GGA+U fitting papers and the USPEX papers: pending, cited by no rule.
   - The section 5 POTCAR row is corrected: atomate2 0.1.5's own default

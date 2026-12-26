@@ -183,7 +183,7 @@ def test_a_verified_entry_cannot_change_without_the_lock():
 
 
 PENDING_REFERENCES = {  # docs/methods-gaps-spec.md section 8: candidates not yet verified, cited by no rule
-    "oganov2006_uspex", "oganov2011_uspex", "lyakhov2013_uspex", "jain2013_mp", "horton2025_mp",
+    "oganov2006_uspex", "oganov2011_uspex", "lyakhov2013_uspex", "jain2013_mp",
     "ong2015_mpapi", "ong2010_olivine", "wang2006_ggau", "jain2011_ggau",
 }
 
