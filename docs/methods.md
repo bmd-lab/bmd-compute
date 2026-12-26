@@ -102,15 +102,24 @@ are never used.
 `publication_methods/citations.json`, in three parts:
 
 - `references`: bibliographic entries. `verified` entries were checked once,
-  when added, against the sources named in the entry. A `pending` entry (none
-  at present) holds only a label and a DOI candidate; a text that needs one
+  when added, against the sources named in the entry. A `pending` entry holds
+  only a label and a DOI candidate (the candidates of
+  `docs/methods-gaps-spec.md` section 8: USPEX, the superseded Materials Project
+  paper and the API paper, GGA+U fitting, and the second pymatgen
+  phase-diagram paper); no rule cites one. The Materials Project citation
+  is Horton et al. 2025 (`horton2025_mp`, verified; lab decision 26 Dec
+  2026), for the phase-diagram and search Methods once they render; a text that needs one
   shows "Reference pending verification", and it is left out of the BibTeX.
 - `software`: version-specific citation guidance as each release states it.
   Historical ranges are kept; a version outside every range is flagged, not
   matched to the nearest range. Phonopy, from `doc/citation.md` at the release
   tags: 2.15.0 to before 2.17.2, Togo & Tanaka (2015); 2.17.2 to before 2.20.0,
   Togo & Tanaka (2015) and Togo (2023, JPSJ); 2.20.0 to 4.11.0 (including
-  4.8.1), Togo et al. (2023, JPCM) and Togo (2023, JPSJ).
+  4.8.1), Togo et al. (2023, JPCM) and Togo (2023, JPSJ). pymatgen is named
+  with the pymatgen-core version beside it when that was recorded
+  ("pymatgen 2026.5.4 (pymatgen-core 2026.7.16)"), because pymatgen-core
+  ships the code BMD uses; its citation guidance stays keyed to the
+  meta-package version, and method rules gate on pymatgen-core.
 - `methods`: method-dependent references (PAW, functionals, D3, DFT+U,
   smearing, band paths). A rule that holds only for particular releases
   carries `applies`, verified version ranges with the source each was read
@@ -129,7 +138,7 @@ of each software's guidance and of the method rules. The registry is refused
 On a machine with network access, from the repository root:
 
 ```
-python tools/verify_citations.py check        # offline structure and lock check; lists pending entries
+python tools/verify_citations.py check        # offline structure, lock and version-range check; lists pending entries
 python tools/verify_citations.py lookup KEY   # Crossref's record for KEY's DOI
 python tools/verify_citations.py accept KEY   # pending -> verified from Crossref, lock updated
 ```
@@ -138,8 +147,11 @@ Compare the Crossref record with the publisher's page before accepting, and
 review the diff before committing. Software guidance is read in the release
 itself, edited by hand, then locked with `python tools/verify_citations.py lock`.
 
-Every reference in the registry is verified (sources are recorded in each
-entry's `verified.source`). Crossref was not reachable when M1 was built, so
+Every reference a rule cites is verified (sources are recorded in each
+entry's `verified.source`). `check` also fails when a rule's `applies` range
+does not cover the version pinned in `constraints/scientific-runtime.txt`, so
+raising a pin means re-reading that source (CONTRIBUTING.md, "Raising a pin";
+the inherited defaults are listed in `docs/methodology.md` section 11). Crossref was not reachable when M1 was built, so
 the entries were checked against publisher pages (APS, AIP, Wiley, ACS),
 bibliographic databases (PubMed, NASA ADS, Scilit, institutional records) and,
 for which paper a VASP method cites, the VASP documentation. Running

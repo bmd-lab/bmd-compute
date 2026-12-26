@@ -798,3 +798,29 @@ and copied from `<POTCAR repository>/POT_PAW_PBE_64/<symbol>/POTCAR` to
 `Specific/POTCAR_<El>`. Each file's header must name the expected symbol
 before it is copied; its ENMAX (read from the PSCTR parameter block, as
 pymatgen reads it) and SHA-256 are recorded.
+
+## 11. Inherited defaults that are scientific choices
+
+BMD keeps the pymatgen/atomate2 defaults unless this document says
+otherwise. The defaults below are scientific choices rather than mechanics,
+so each is listed with its value, what sets it, the pinned versions it was
+read at and its citation. Output flags and mechanics stay in section 9.
+The same rows are held as data in `publication_methods/declared_defaults.json`,
+and `tests/test_declared_defaults.py` checks them against
+`constraints/scientific-runtime.txt` and the installed pinned stack (read
+26 Dec 2026).
+
+| Default | Value | Set by (pinned) | Citation |
+| --- | --- | --- | --- |
+| Electronic band path | Setyawan–Curtarolo, on the cell as given (not standardised); line density 40 (BMD) | pymatgen-core 2026.7.16 `HighSymmKpath` default `path_type`; atomate2 0.1.5 passes no `kpath_kwargs` | Setyawan & Curtarolo 2010 (verified) |
+| Phonon q-path | Hinuma et al. (SeeK-path) | BMD sets atomate2 0.1.5 `kpath_scheme="seekpath"`; seekpath 2.1.0 | Hinuma et al. 2017 (verified) |
+| DOS and Static Energy smearing | `ISMEAR = -5`; below 4 k-points BMD sets `ISMEAR = 0` with the stage's `SIGMA` (`static_smearing/2`), in place of pymatgen's own fallback, which only warned | BMD rule over pymatgen-core 2026.7.16 input sets | Blöchl, Jepsen & Andersen 1994 (verified) |
+| k-point density rules | Γ-centred; static: spacing 0.020 Å⁻¹ (BMD); relaxation: reciprocal density 64; PBE DOS: reciprocal density 100 (adopted) | `static_kpoints/1`; atomate2 0.1.5 `_BASE_VASP_SET` and `NonSCFSetGenerator`; pymatgen-core `automatic_density_by_vol` | none needed for a density rule; Γ-centred meshes are stated, not cited |
+| DFT+U values | Materials Project GGA+U set as shipped in pymatgen-core `MPRelaxSet.yaml` (Co, Cr, Fe, Mn, Mo, Ni, V, W d states, when O or F is present) | pymatgen-core 2026.7.16 `MPRelaxSet.yaml`, SHA-256 `c9b0a519…3083`, recorded per submission | pending: the source papers are not yet verified (see `docs/methods-gaps-spec.md` §4 and §8) |
+| Starting magnetic moments | Materials Project defaults: ferromagnetic, per-element `MAGMOM` (for example 5 µB on Fe, Mn and Ni), 0.6 µB for elements without a listed value (section 6) | pymatgen-core 2026.7.16 `MPRelaxSet` | none: a starting guess, not a method |
+| POTCAR symbol choices | atomate2 `_BASE_VASP_SET` choices (pymatgen's `MPScanRelaxSet` with atomate2's own updates) on PBE_64; BMD sets PBE_64 in place of atomate2's PBE_54 (section 5) | atomate2 0.1.5 | PAW references (verified) |
+
+When a pin is raised, `tests/test_declared_defaults.py` fails until each
+affected row is re-read at the new release, and a method rule with a
+verified version range (such as the electronic band path) fails until the
+range is re-verified (`tools/verify_citations.py check` names it).

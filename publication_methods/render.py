@@ -431,11 +431,23 @@ def _versions(evidence: dict, submission_spec: dict | None) -> dict[str, str]:
     return {str(k): str(v) for k, v in (prepared or {}).items() if isinstance(v, str)}
 
 
-def software_mention(name: str, version: str | None, citations: Citations, notes: list[str], *, cite: bool = True) -> str:
+def _pymatgen_core_detail(versions: dict) -> str | None:
+    """pymatgen-core ships the code BMD uses (input sets, k-paths, phase diagrams): show its version beside
+    pymatgen's when it was recorded (spec question 6)."""
+    core = versions.get("pymatgen-core")
+    return f"pymatgen-core {core}" if core else None
+
+
+def software_mention(name: str, version: str | None, citations: Citations, notes: list[str], *, cite: bool = True,
+                     detail: str | None = None) -> str:
+    """``display version (detail) [n]``. ``detail`` names a recorded companion package (pymatgen-core for
+    pymatgen); citation guidance stays keyed to ``name`` and ``version`` alone."""
     registry = citations.registry
     display = registry["software"][name]["display"]
     guidance = software_guidance(name, version, registry)
     label = f"{display} {version}" if version else display
+    if detail:
+        label += f" ({detail})"
     if guidance["status"] == "mapped":
         return label + (citations.cite(guidance["cite"]) if cite else "")
     if guidance["status"] == "unmapped":
@@ -519,7 +531,8 @@ def build_methods(evidence: dict | None, *, result: dict | None = None, submissi
         if part not in everywhere:
             first.append(f"The {_join(kinds)} calculations included {part}.")
     workflow = [software_mention("atomate2", versions.get("atomate2"), citations, notes),
-                software_mention("pymatgen", versions.get("pymatgen"), citations, notes)]
+                software_mention("pymatgen", versions.get("pymatgen"), citations, notes,
+                                 detail=_pymatgen_core_detail(versions))]
     first.append(f"Calculations were set up and run with {workflow[0]}, with input generation and analysis by {workflow[1]}.")
     paragraphs.append(" ".join(first))
 

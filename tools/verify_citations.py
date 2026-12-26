@@ -2,7 +2,8 @@
 
 Run from the repository root:
 
-    python tools/verify_citations.py check          # offline: registry structure and lock
+    python tools/verify_citations.py check          # offline: registry structure, lock, and version ranges
+                                                    # that must cover constraints/scientific-runtime.txt
     python tools/verify_citations.py lookup KEY     # show Crossref's record for KEY's DOI (network)
     python tools/verify_citations.py accept KEY     # pending KEY -> verified from Crossref, update the lock
     python tools/verify_citations.py lock           # rewrite the lock after a reviewed manual edit
@@ -25,7 +26,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from publication_methods.registry import LOCK_PATH, REGISTRY_PATH, lock_payload, registry_problems  # noqa: E402
+from publication_methods.registry import (  # noqa: E402
+    LOCK_PATH, REGISTRY_PATH, lock_payload, method_applies, registry_problems,
+)
 
 CROSSREF = "https://api.crossref.org/works/"
 
@@ -38,6 +41,35 @@ def _load() -> tuple[dict, dict | None]:
 
 def _write(path: Path, value: dict) -> None:
     path.write_text(json.dumps(value, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+
+
+def pinned_versions() -> dict[str, str]:
+    """``name==version`` lines of constraints/scientific-runtime.txt."""
+
+    path = ROOT / "constraints" / "scientific-runtime.txt"
+    return dict(
+        line.strip().split("==", 1)
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if "==" in line and not line.lstrip().startswith("#")
+    )
+
+
+def pin_problems(registry: dict, pins: dict[str, str]) -> list[str]:
+    """Method rules whose verified ``applies`` range does not cover the pinned runtime."""
+
+    problems = []
+    for name, method in sorted((registry.get("methods") or {}).items()):
+        if "applies" not in method:
+            continue
+        status = method_applies(name, pins, registry)
+        if status["status"] != "mapped":
+            pinned = ", ".join(f"{k} {v}" for k, v in sorted((status.get("versions") or {}).items()))
+            missing = ", ".join(status.get("missing") or [])
+            problems.append(
+                f"method {name}: no verified range covers the pinned "
+                f"{pinned or 'runtime (missing ' + missing + ')'}; re-read its source at that release, "
+                "widen 'applies', then run lock")
+    return problems
 
 
 def crossref(doi: str) -> dict:
@@ -75,7 +107,7 @@ def main(argv: list[str]) -> int:
     command = argv[0] if argv else "check"
     registry, lock = _load()
     if command == "check":
-        problems = registry_problems(registry, lock)
+        problems = registry_problems(registry, lock) + pin_problems(registry, pinned_versions())
         pending = sorted(k for k, v in registry["references"].items() if v.get("status") == "pending")
         for problem in problems:
             print("PROBLEM", problem)

@@ -1003,6 +1003,228 @@
     "source": "VASP Wiki LSORBIT (the reference for spin–orbit coupling); TU Wien repositum record (title, issue)",
     "date": "2026-11-29"
    }
+  },
+  "oganov2006_uspex": {
+   "status": "pending",
+   "label": "Oganov & Glass, J. Chem. Phys. 124, 244704 (2006)",
+   "doi_candidate": "10.1063/1.2210932"
+  },
+  "oganov2011_uspex": {
+   "status": "pending",
+   "label": "Oganov, Lyakhov & Valle, Acc. Chem. Res. 44, 227 (2011)",
+   "doi_candidate": "10.1021/ar1001318"
+  },
+  "lyakhov2013_uspex": {
+   "status": "pending",
+   "label": "Lyakhov, Oganov, Stokes & Zhu, Comput. Phys. Commun. 184, 1172 (2013)",
+   "doi_candidate": "10.1016/j.cpc.2012.12.009"
+  },
+  "jain2013_mp": {
+   "status": "pending",
+   "label": "Jain et al., APL Mater. 1, 011002 (2013)",
+   "doi_candidate": "10.1063/1.4812323"
+  },
+  "horton2025_mp": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Horton",
+     "M. K."
+    ],
+    [
+     "Huck",
+     "P."
+    ],
+    [
+     "Yang",
+     "R. X."
+    ],
+    [
+     "Munro",
+     "J. M."
+    ],
+    [
+     "Dwaraknath",
+     "S."
+    ],
+    [
+     "Ganose",
+     "A. M."
+    ],
+    [
+     "Kingsbury",
+     "R. S."
+    ],
+    [
+     "Wen",
+     "M."
+    ],
+    [
+     "Shen",
+     "J. X."
+    ],
+    [
+     "Mathis",
+     "T. S."
+    ],
+    [
+     "Kaplan",
+     "A. D."
+    ],
+    [
+     "Berket",
+     "K."
+    ],
+    [
+     "Riebesell",
+     "J."
+    ],
+    [
+     "George",
+     "J."
+    ],
+    [
+     "Rosen",
+     "A. S."
+    ],
+    [
+     "Spotte-Smith",
+     "E. W. C."
+    ],
+    [
+     "McDermott",
+     "M. J."
+    ],
+    [
+     "Cohen",
+     "O. A."
+    ],
+    [
+     "Dunn",
+     "A."
+    ],
+    [
+     "Kuner",
+     "M. C."
+    ],
+    [
+     "Rignanese",
+     "G.-M."
+    ],
+    [
+     "Petretto",
+     "G."
+    ],
+    [
+     "Waroquiers",
+     "D."
+    ],
+    [
+     "Griffin",
+     "S. M."
+    ],
+    [
+     "Neaton",
+     "J. B."
+    ],
+    [
+     "Chrzan",
+     "D. C."
+    ],
+    [
+     "Asta",
+     "M."
+    ],
+    [
+     "Hautier",
+     "G."
+    ],
+    [
+     "Cholia",
+     "S."
+    ],
+    [
+     "Ceder",
+     "G."
+    ],
+    [
+     "Ong",
+     "S. P."
+    ],
+    [
+     "Jain",
+     "A."
+    ],
+    [
+     "Persson",
+     "K. A."
+    ]
+   ],
+   "title": "Accelerated data-driven materials science with the Materials Project",
+   "journal": "Nat. Mater.",
+   "volume": "24",
+   "issue": "10",
+   "pages": "1522–1532",
+   "year": 2025,
+   "doi": "10.1038/s41563-025-02272-0",
+   "verified": {
+    "source": "Crossref record of the DOI (title, authors, journal, volume, issue, pages, year); Materials Project documentation, 'Citation' section (docs.materialsproject.org, read 26 Dec 2026): 'To cite the Materials Project' names this paper, same 33 authors in the same order, Nature Materials 2025, same DOI; the Nature page returned HTTP 503 on three attempts. Chosen by Lee Burton, 26 Dec 2026, as the Materials Project citation",
+    "date": "2026-12-26"
+   }
+  },
+  "ong2015_mpapi": {
+   "status": "pending",
+   "label": "Ong et al., Comput. Mater. Sci. 97, 209 (2015)",
+   "doi_candidate": "10.1016/j.commatsci.2014.10.037"
+  },
+  "ong2008_phasediagram": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Ong",
+     "S. P."
+    ],
+    [
+     "Wang",
+     "L."
+    ],
+    [
+     "Kang",
+     "B."
+    ],
+    [
+     "Ceder",
+     "G."
+    ]
+   ],
+   "title": "Li−Fe−P−O2 Phase Diagram from First Principles Calculations",
+   "journal": "Chem. Mater.",
+   "volume": "20",
+   "issue": "5",
+   "pages": "1798–1807",
+   "year": 2008,
+   "doi": "10.1021/cm702327g",
+   "verified": {
+    "source": "Crossref record of the DOI (title, authors, journal, volume, issue, pages, year; the title's <sub> markup removed); pymatgen-core 2026.7.16 pymatgen/analysis/phase_diagram.py PhaseDiagram docstring and duecredit (names this paper for the phase-diagram construction; same authors, journal, volume, issue and pages); the ACS publisher page refused automated access",
+    "date": "2026-12-26"
+   }
+  },
+  "ong2010_olivine": {
+   "status": "pending",
+   "label": "Ong, Jain, Hautier, Kang & Ceder, Electrochem. Commun. 12, 427 (2010)",
+   "doi_candidate": "10.1016/j.elecom.2010.01.010"
+  },
+  "wang2006_ggau": {
+   "status": "pending",
+   "label": "Wang, Maxisch & Ceder, Phys. Rev. B 73, 195107 (2006)",
+   "doi_candidate": "10.1103/PhysRevB.73.195107"
+  },
+  "jain2011_ggau": {
+   "status": "pending",
+   "label": "Jain et al., Phys. Rev. B 84, 045115 (2011)",
+   "doi_candidate": "10.1103/PhysRevB.84.045115"
   }
  },
  "software": {

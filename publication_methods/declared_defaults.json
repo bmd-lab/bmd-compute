@@ -1,0 +1,139 @@
+{
+ "schema": "bmd_compute.declared_defaults",
+ "schema_version": 1,
+ "purpose": "Inherited defaults that are scientific choices (docs/methodology.md section 11; docs/methods-gaps-spec.md section 5). Each row names its value, what sets it, the pinned versions it was read at, its citation, and the live values tests/test_declared_defaults.py reads from the installed pinned stack. Raising a pin fails that test until the row is re-read at the new release.",
+ "read": "2026-12-26",
+ "defaults": [
+  {
+   "id": "electronic_band_path",
+   "default": "Electronic band path",
+   "value": "Setyawan–Curtarolo, on the cell as given (not standardised); line density 40 (BMD)",
+   "set_by": "pymatgen-core HighSymmKpath default path_type; atomate2 passes no kpath_kwargs; line density from backend/calculations/vasp_stage_definitions.py",
+   "pins": {
+    "pymatgen-core": "2026.7.16",
+    "atomate2": "0.1.5"
+   },
+   "method": "electronic_kpath",
+   "citation": "Setyawan & Curtarolo 2010 (verified)",
+   "live": {
+    "highsymmkpath_path_type": "setyawan_curtarolo",
+    "line_density": 40
+   }
+  },
+  {
+   "id": "phonon_qpath",
+   "default": "Phonon q-path",
+   "value": "Hinuma et al. (SeeK-path)",
+   "set_by": "BMD sets atomate2 kpath_scheme=\"seekpath\" (backend/phonons/workflow.py)",
+   "pins": {
+    "atomate2": "0.1.5",
+    "seekpath": "2.1.0"
+   },
+   "method": "phonon_qpath",
+   "citation": "Hinuma et al. 2017 (verified)",
+   "live": {
+    "kpath_scheme": "seekpath"
+   }
+  },
+  {
+   "id": "dos_smearing",
+   "default": "DOS and Static Energy smearing",
+   "value": "ISMEAR = -5 (tetrahedron); below 4 k-points BMD sets ISMEAR = 0 with the stage's SIGMA (static_smearing/2), in place of pymatgen's own fallback, which only warned",
+   "set_by": "BMD rule bmd_compute.static_smearing over pymatgen-core input sets (backend/calculations/bmd_standard.py)",
+   "pins": {
+    "pymatgen-core": "2026.7.16"
+   },
+   "method": "tetrahedron_blochl",
+   "citation": "Blöchl, Jepsen & Andersen 1994 (verified)",
+   "live": {
+    "ISMEAR": -5,
+    "small_mesh_ISMEAR": 0,
+    "minimum_kpoints": 4
+   }
+  },
+  {
+   "id": "kpoint_density",
+   "default": "k-point density rules",
+   "value": "Γ-centred; static: spacing 0.020 Å⁻¹ (BMD); relaxation: reciprocal density 64; PBE DOS: reciprocal density 100 (adopted)",
+   "set_by": "BMD static_kpoints/1; atomate2 _BASE_VASP_SET; atomate2 NonSCFSetGenerator; pymatgen-core automatic_density_by_vol",
+   "pins": {
+    "atomate2": "0.1.5",
+    "pymatgen-core": "2026.7.16"
+   },
+   "method": null,
+   "citation": "none needed for a density rule; Γ-centred meshes are stated, not cited",
+   "live": {
+    "static_spacing_per_angstrom": 0.02,
+    "relaxation_reciprocal_density": 64,
+    "pbe_dos_reciprocal_density": 100
+   }
+  },
+  {
+   "id": "dft_u_values",
+   "default": "DFT+U values",
+   "value": "Materials Project GGA+U set as shipped in pymatgen-core MPRelaxSet.yaml (U_eff on the d states of Co, Cr, Fe, Mn, Mo, Ni, V and W, when O or F is present)",
+   "set_by": "pymatgen-core MPRelaxSet.yaml, read unchanged by backend/calculations/dft_u_policy.py",
+   "pins": {
+    "pymatgen-core": "2026.7.16"
+   },
+   "method": null,
+   "citation": "pending: the source papers of these values are not yet verified (docs/methods-gaps-spec.md sections 4 and 8; question 3 is open)",
+   "live": {
+    "mprelaxset_yaml_sha256": "c9b0a519588fb3709509a9f9964632692584905e2961a0fe2e5f657561913083",
+    "ldauu": {
+     "F": {
+      "Co": 3.32,
+      "Cr": 3.7,
+      "Fe": 5.3,
+      "Mn": 3.9,
+      "Mo": 4.38,
+      "Ni": 6.2,
+      "V": 3.25,
+      "W": 6.2
+     },
+     "O": {
+      "Co": 3.32,
+      "Cr": 3.7,
+      "Fe": 5.3,
+      "Mn": 3.9,
+      "Mo": 4.38,
+      "Ni": 6.2,
+      "V": 3.25,
+      "W": 6.2
+     }
+    }
+   }
+  },
+  {
+   "id": "starting_magnetic_moments",
+   "default": "Starting magnetic moments",
+   "value": "Materials Project defaults: ferromagnetic, per-element values from MPRelaxSet MAGMOM (for example 5 µB on Fe, Mn and Ni), 0.6 µB for elements without a listed value",
+   "set_by": "pymatgen-core MPRelaxSet MAGMOM",
+   "pins": {
+    "pymatgen-core": "2026.7.16"
+   },
+   "method": null,
+   "citation": "none: a starting guess, not a method; stated as such",
+   "live": {
+    "mprelaxset_magmom_sha256": "4c4bf749f9cdf8e0fea741405abd1beae40dd51d3b9c5bf1c5101c04d814d81d",
+    "unlisted_default": 0.6
+   }
+  },
+  {
+   "id": "potcar_choices",
+   "default": "POTCAR symbol choices",
+   "value": "atomate2 _BASE_VASP_SET symbol choices (pymatgen's MPScanRelaxSet with atomate2's own POTCAR updates) on the PBE_64 set; BMD sets PBE_64 in place of atomate2's PBE_54",
+   "set_by": "atomate2 _BASE_VASP_SET POTCAR; BMD potcar_functional (backend/calculations/builder.py)",
+   "pins": {
+    "atomate2": "0.1.5"
+   },
+   "method": "paw",
+   "citation": "PAW references (verified)",
+   "live": {
+    "base_potcar_sha256": "8dd441384a93baa3d10d5ea87afbdef5f12d017a0a6914c388f72ce7c9d9a77c",
+    "atomate2_potcar_functional": "PBE_54",
+    "bmd_potcar_functional": "PBE_64"
+   }
+  }
+ ]
+}
