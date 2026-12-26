@@ -31,6 +31,7 @@ from phase_diagram.compatibility import (
     rule_mesh,
     select_hull_runs,
     static_kpoint_rule_reason,
+    treatment_conflicts,
 )
 from phase_diagram.groups import GroupStore
 from phase_diagram.hull import HullEntry, build_hull, plot_figure
@@ -173,17 +174,51 @@ def test_a_noncollinear_soc_static_counts_as_spin_polarised():
     assert excluded == [] and len(on_hull) == 1
 
 
-def test_gga_and_gga_plus_u_are_not_mixed():
+def _fe_o(*, metal_majority):
+    """Fe-O statics as the PBE(+U) service makes them: Fe metal without +U, oxides with MP's 5.3 eV."""
+
     records = [
         _record(1, {"Fe": 2}, -16.0),
         _record(2, {"Fe": 4, "O": 6}, -60.0, u={"Fe": 5.3}),
-        _record(3, {"Fe": 1, "O": 1}, -14.0, u={"Fe": 5.3}),
-        _record(4, {"O": 2}, -9.8),
+        _record(3, {"O": 2}, -9.8),
     ]
+    if metal_majority:
+        records += [_record(4, {"Fe": 4}, -31.8), _record(5, {"Fe": 2}, -15.9)]
+    else:
+        records += [_record(4, {"Fe": 1, "O": 1}, -14.0, u={"Fe": 5.3}),
+                    _record(5, {"Fe": 3, "O": 4}, -50.0, u={"Fe": 5.3})]
+    return records
+
+
+@pytest.mark.parametrize("metal_majority", [True, False], ids=["metal_majority", "oxide_majority"])
+def test_gga_and_gga_plus_u_are_refused_not_dropped(metal_majority):
+    records = _fe_o(metal_majority=metal_majority)
     on_hull, excluded = select_hull_runs(records)
-    assert {r.job_id for r in on_hull} == {"2", "3", "4"}
-    assert [r.job_id for r in excluded] == ["1"]
-    assert "Fe +U = 0 eV differs from the 5.3 eV" in excluded[0].reasons[0]
+    # Nothing is dropped for its +U value: every run passes the per-run checks.
+    assert excluded == [] and len(on_hull) == 5
+    conflicts = treatment_conflicts(on_hull)
+    assert [(c["element"], c["kind"]) for c in conflicts] == [("Fe", compatibility.CONFLICT_DFT_U)]
+    groups = {value: sorted(r.job_id for r in runs) for value, runs in conflicts[0]["groups"].items()}
+    if metal_majority:
+        assert groups == {"0 eV": ["1", "4", "5"], "5.3 eV": ["2"]}
+    else:
+        assert groups == {"0 eV": ["1"], "5.3 eV": ["2", "4", "5"]}
+    message = compatibility.conflict_message(conflicts[0])
+    assert message.startswith("Fe: the statics use different +U values (0 eV: ")
+    assert "5.3 eV: " in message and "no hull is built" in message and "no correction scheme" in message
+
+
+def test_one_u_value_per_element_is_compatible():
+    records = [r for r in _fe_o(metal_majority=False) if r.job_id != "1"]
+    on_hull, _ = select_hull_runs(records)
+    assert treatment_conflicts(on_hull) == []
+
+
+def test_an_unreadable_u_value_is_a_per_run_reason():
+    record = _record(1, {"Fe": 1, "O": 1}, -14.0, u={"Fe": 5.3})
+    record.outputs["parameters"]["LDAUU"] = ["x", 0.0]
+    _on_hull, excluded = select_hull_runs([record])
+    assert compatibility.REASON_U_UNREADABLE in excluded[0].reasons
 
 
 def test_one_potcar_per_element():
@@ -192,9 +227,14 @@ def test_one_potcar_per_element():
         _record(2, {"Cu": 1}, -4.0),
         _record(3, {"Cu": 2}, -8.0),
     ]
-    _on_hull, excluded = select_hull_runs(records)
-    assert [r.job_id for r in excluded] == ["1"]
-    assert "Cu POTCAR Cu_pv differs from Cu" in excluded[0].reasons[0]
+    on_hull, excluded = select_hull_runs(records)
+    assert excluded == []
+    conflicts = treatment_conflicts(on_hull)
+    assert [(c["element"], c["kind"]) for c in conflicts] == [("Cu", compatibility.CONFLICT_POTCAR)]
+    assert compatibility.conflict_message(conflicts[0]) == (
+        "Cu: the statics use different POTCARs (Cu: 2, 3; Cu_pv: 1). Energies from different PAW datasets "
+        "are not comparable, so no hull is built."
+    )
 
 
 # --- hull ---------------------------------------------------------------------------
@@ -560,6 +600,20 @@ def test_refresh_reads_finished_statics_and_builds_the_hull(store):
     assert hull["excluded"] == [] and hull["not_finished"] == []
 
 
+def test_a_group_with_mixed_u_values_builds_no_hull(store):
+    group_id = _create(store)
+    record = _run_to_completion(store, group_id)
+    for member in record["members"]:
+        if member["formula"] == "Cu":
+            member["outputs"]["parameters"].update(LDAU=True, LDAUU=[3.0])
+    hull = service.hull_for_group(record)
+    assert hull["status"] == "mixed_treatments"
+    assert hull["rows"] == [] and hull["stable"] == [] and hull["excluded"] == []
+    [message] = hull["conflicts"]
+    assert message.startswith("Cu: the statics use different +U values (0 eV: ")
+    assert "3 eV: Cu (" in message and "BMD job 4242" in message
+
+
 def test_a_later_group_reuses_matching_statics(store):
     first = _create(store)
     _run_to_completion(store, first)
@@ -750,6 +804,23 @@ def test_complete_page_shows_the_hull(client, store):
     assert 'data-phase-diagram-section="hull"' in html
     assert "Stable phases:" in html and "data-phase-diagram-figure" in html
     assert "Spin-polarised PBE single points on BMD-relaxed (possibly PBE-D3) or MP-relaxed geometries" in html
+
+
+def test_complete_page_explains_a_refused_hull(client, store):
+    group_id = _create(store)
+    _run_to_completion(store, group_id)
+
+    def give_cu_a_u(record):
+        for member in record["members"]:
+            if member["formula"] == "Cu":
+                member["outputs"]["parameters"].update(LDAU=True, LDAUU=[3.0])
+
+    store.update(group_id, give_cu_a_u)
+    html = client.get(f"/phase-diagram/{group_id}").text
+    assert "data-phase-diagram-mixed" in html and "Not built" in html
+    assert "No hull is built: these statics cannot share one diagram." in html
+    assert "Cu: the statics use different +U values" in html
+    assert "data-phase-diagram-figure" not in html and "Stable phases:" not in html
 
 
 def test_gas_label_on_diagrams_with_a_gas_element(store):

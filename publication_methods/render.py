@@ -9,8 +9,10 @@ not been verified is shown as pending and left out of the BibTeX.
 
 from __future__ import annotations
 
+import json
 import math
 import re
+from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from publication_methods.registry import load_registry, method_applies, method_references, software_guidance
@@ -170,6 +172,46 @@ def _energy(value: Any) -> str:
     return f"{_number(value)} eV"
 
 
+# The Materials Project GGA+U set as BMD applies it, read from the one declared copy:
+# publication_methods/declared_defaults.json, row ``dft_u_values`` (tests/test_declared_defaults.py pins it,
+# and the SHA-256 of the whole pinned MPRelaxSet.yaml, so LDAUL = 2 and LDAUJ = 0 are pinned with it). The
+# Materials Project fitted these values with the datasets in ``mprelaxset_potcars``, not with the
+# atomate2/PBE_64 datasets BMD uses (r2SCAN spec section 9.2, Lee Burton, 26 Dec 2026). Their source papers
+# stay pending (docs/methods-gaps-spec.md gap 3).
+DECLARED_DEFAULTS_PATH = Path(__file__).with_name("declared_defaults.json")
+
+
+def _mp_gga_u() -> tuple[dict[str, float], dict[str, str]]:
+    """(U_eff by element, MP POTCAR by element) for elements whose oxide and fluoride values agree."""
+
+    rows = json.loads(DECLARED_DEFAULTS_PATH.read_text(encoding="utf-8"))["defaults"]
+    live = next(row for row in rows if row["id"] == "dft_u_values")["live"]
+    oxide, fluoride = live["ldauu"]["O"], live["ldauu"]["F"]
+    u_eff = {el: float(u) for el, u in oxide.items() if el in fluoride and math.isclose(u, fluoride[el], abs_tol=1e-9)}
+    return u_eff, dict(live["mprelaxset_potcars"])
+
+
+def _mp_u_source(applied: list[tuple[str, str, float]]) -> str | None:
+    """Where the U values come from, if every applied U_eff is the Materials Project value on d states.
+
+    ``applied`` holds (element, executed POTCAR symbol, U_eff) for each element with a non-zero U on d states.
+    """
+
+    mp_u, mp_potcars = _mp_gga_u()
+    if not applied or any(
+        element not in mp_u or element not in mp_potcars or not math.isclose(u_eff, mp_u[element], abs_tol=1e-6)
+        for element, _symbol, u_eff in applied
+    ):
+        return None
+    mp_sets = _join([mp_potcars[element] for element, _symbol, _u in applied])
+    differing = [symbol for element, symbol, _u in applied if symbol and symbol != mp_potcars[element]]
+    text = ("the U values are the Materials Project GGA+U values (pymatgen-core MPRelaxSet.yaml), which the "
+            f"Materials Project fitted with its own PAW datasets ({mp_sets})")
+    if differing:
+        text += f", not with the {_join(differing)} dataset{'s' if len(differing) > 1 else ''} used here"
+    return text
+
+
 def _treatments(stage: dict, citations: Citations, notes: list[str]) -> list[str]:
     """Spin, spin-orbit coupling, DFT+U and dispersion, as executed."""
 
@@ -180,15 +222,23 @@ def _treatments(stage: dict, citations: Citations, notes: list[str]) -> list[str
         parts.append("spin polarisation")
     if _setting(stage, "LDAU") is True:
         ldautype = _setting(stage, "LDAUTYPE")
-        species = [p.get("element") for p in (stage.get("vasp") or {}).get("potcars") or []]
+        potcars = (stage.get("vasp") or {}).get("potcars") or []
+        species = [p.get("element") for p in potcars]
+        symbols = [(p.get("titel") or "").split()[1] if len((p.get("titel") or "").split()) > 1 else None
+                   for p in potcars]
         values = []
-        for element, l_value, u, j in zip(species, *(_setting(stage, n) or [] for n in ("LDAUL", "LDAUU", "LDAUJ"))):
+        applied = []
+        for element, symbol, l_value, u, j in zip(
+                species, symbols, *(_setting(stage, n) or [] for n in ("LDAUL", "LDAUU", "LDAUJ"))):
             if isinstance(l_value, int) and l_value >= 0 and not math.isclose(u - j, 0.0, abs_tol=1e-9):
                 values.append(f"U_eff = {_number(round(u - j, 6))} eV on {element} {ORBITALS.get(l_value, l_value)}")
+                applied.append((element, symbol, round(u - j, 6) if l_value == 2 else float("nan")))
         if ldautype == 2:
+            source = _mp_u_source(applied)
+            detail = _join(values) + (f"; {source}" if source else "")
             parts.append("the rotationally invariant DFT+U approach of Dudarev et al."
                          + citations.cite(method_references("dft_u_dudarev")["cite"])
-                         + (f" ({_join(values)})" if values else ""))
+                         + (f" ({detail})" if values else ""))
         else:
             notes.append(f"{stage_name(stage)} used DFT+U with LDAUTYPE = {ldautype}, which has no registry entry.")
             parts.append("DFT+U" + (f" ({_join(values)})" if values else ""))

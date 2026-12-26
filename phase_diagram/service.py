@@ -589,8 +589,8 @@ def refresh_group(
 def hull_for_group(record: dict, *, with_plot: bool = True) -> dict:
     """Compatibility check and convex hull over the group's finished statics."""
 
-    from phase_diagram.compatibility import RunRecord, select_hull_runs
-    from phase_diagram.hull import HullEntry, build_hull
+    from phase_diagram.compatibility import RunRecord, conflict_message, select_hull_runs, treatment_conflicts
+    from phase_diagram.hull import HullEntry, build_hull, refused_hull
 
     runs = []
     labels = {}
@@ -608,6 +608,18 @@ def hull_for_group(record: dict, *, with_plot: bool = True) -> dict:
         runs.append(run)
         labels[id(run)] = member
     on_hull, excluded = select_hull_runs(runs)
+
+    def describe(run) -> str:
+        member = labels[id(run)]
+        source = member["source"]
+        name = (
+            f"BMD job {source.get('job_id')}"
+            if source.get("kind") == "bmd_run"
+            else str(source.get("material_id"))
+        )
+        return f"{member['formula']} ({name})"
+
+    conflicts = treatment_conflicts(on_hull)
     entries = []
     for run in on_hull:
         member = labels[id(run)]
@@ -626,7 +638,13 @@ def hull_for_group(record: dict, *, with_plot: bool = True) -> dict:
                 data={"job_id": run.job_id, "geometry_source": source.get("kind")},
             )
         )
-    payload = build_hull(tuple(record["elements"]), entries, with_plot=with_plot)
+    if conflicts:
+        payload = refused_hull(
+            tuple(record["elements"]),
+            [conflict_message(conflict, describe) for conflict in conflicts],
+        )
+    else:
+        payload = build_hull(tuple(record["elements"]), entries, with_plot=with_plot)
     payload["excluded"] = [
         {
             "label": (
