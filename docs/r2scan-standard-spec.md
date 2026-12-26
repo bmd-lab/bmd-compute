@@ -480,6 +480,7 @@ experiment are used for comparison only.
 | V4 Fe metal | bcc Fe | the itinerant-moment limit (4.4) | moment reported vs experiment (2.2 μB) and MP; documented, not "passed" |
 | V5 phonons (optional) | Si, Au | r2SCAN phonon noise (section 3) | no imaginary modes at Γ beyond the acoustic-sum tolerance |
 | V6 search (optional) | Si or Au USPEX with the r2SCAN step 4/5 | the ladder runs at the new standard | finalists reproduce the known ground state |
+| V7 CuAu-1 (planned, r2SCAN only) | fcc Cu, Cu3Au, CuAu, CuAu3, fcc Au: five BMD Compute calculations (Relaxed Energy) | the first released BMD formation energies for Cu–Au | formation energies per atom of Cu3Au, CuAu and CuAu3 against fcc Cu and fcc Au reported, with their signs and ordering, beside Wei, Mbaye, Ferreira and Zunger, Phys. Rev. B 36, 4163 (1987) (bmd-lean data source D-WEI1987; itself a computed data set, used for comparison only) |
 
 Comparisons recorded per material: total energy per atom vs cell size,
 lattice parameters, formation energies, magnetic moments, and the same
@@ -501,9 +502,16 @@ Anchor: a recent PBE Au SOC static used about 15 core-hours
 | V4 | inside V1/V3 |
 | V5 | 200–1,000 |
 | V6 | depends on the search size; ask separately |
+| V7 CuAu-1 | 50–300 |
 
 Order: V0 alone first; then V1; then V2 and V3. Each step is a separate
 approval.
+
+**CuAu-1** (V7) was set aside from the PBE service and moved to this
+campaign by Lee Burton on 26 Dec 2026: "set them aside please bring them back
+for the r2scan". It runs only under the r2SCAN standard; there are no PBE runs
+of it. It needs the r2SCAN implementation (section 10, PR 4) and, like every
+step, Lee's approval for each sbatch.
 
 ## 8. Versioning and in-flight work
 
