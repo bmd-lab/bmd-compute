@@ -11,9 +11,9 @@ from __future__ import annotations
 
 import math
 import re
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
-from publication_methods.registry import load_registry, method_references, software_guidance
+from publication_methods.registry import load_registry, method_applies, method_references, software_guidance
 
 METHODS_SCHEMA = "bmd_compute.methods"
 METHODS_SCHEMA_VERSION = 1
@@ -339,7 +339,57 @@ def _available(stage: dict) -> bool:
     return bool((stage.get("vasp") or {}).get("available"))
 
 
-def electronic_sentences(stages: list[dict], citations: Citations, notes: list[str]) -> list[str]:
+def band_path_phrase(stage: dict, versions: dict, citations: Citations, notes: list[str],
+                     cell_check: Callable | None = None) -> str:
+    """The band path, named and cited only as far as the evidence shows.
+
+    The Setyawan–Curtarolo convention is pymatgen-core's ``HighSymmKpath`` default, and atomate2 passes no
+    ``kpath_kwargs``; that holds for the releases in the rule's verified ``applies`` ranges. The text names
+    the convention only when the recorded pymatgen-core and atomate2 versions are inside such a range and
+    no ``KPOINTS`` label contradicts it (labels can rule a convention out, never establish it). It then
+    checks whether the cell was the convention's standard primitive cell (``standard_cell``).
+    """
+
+    rule = method_references("electronic_kpath")
+    applies = method_applies("electronic_kpath", versions)
+    vocabulary = set((rule.get("label_vocabulary") or {}).get("labels") or [])
+    labels = stage.get("kpoints_labels") or {}
+    foreign = sorted(set(labels.get("labels") or []) - vocabulary) if labels.get("available") and vocabulary else []
+    name = stage_name(stage)
+    if applies["status"] == "unrecorded":
+        missing = applies["missing"]
+        notes.append(f"The band-path convention of {name} could not be confirmed: the "
+                     f"{' and '.join(missing)} version{'s were' if len(missing) > 1 else ' was'} not recorded for this run. "
+                     "Check which convention generated the path before citing one.")
+    elif applies["status"] == "unmapped":
+        recorded = ", ".join(f"{package} {version}" for package, version in applies["versions"].items())
+        notes.append(f"The band-path convention of {name} could not be confirmed: {recorded} has no verified "
+                     "band-path record in the registry. Check which convention generated the path before citing one.")
+    elif foreign:
+        notes.append(f"The k-point labels of {name} ({', '.join(foreign)}) are not Setyawan–Curtarolo labels, so "
+                     "that convention is not named. Check which convention generated the path before citing one.")
+    if applies["status"] not in ("mapped", "universal") or foreign:
+        return "along a high-symmetry k-point path"
+    check = (cell_check or _default_cell_check)((stage.get("vasp") or {}).get("initial_structure"), versions)
+    if check.get("status") == "differs":
+        notes.append(f"The cell of {name} is not the Setyawan–Curtarolo standard primitive cell (pymatgen-core "
+                     f"{check['versions']['pymatgen-core']}, spglib {check['versions']['spglib']}). The convention's "
+                     "path is defined for that cell, so its labels may not mark the intended high-symmetry points; "
+                     "check the path before use.")
+    elif check.get("status") != "matches":
+        notes.append(f"Whether the cell of {name} is the Setyawan–Curtarolo standard primitive cell could not be "
+                     f"checked: {check.get('reason') or 'no reason recorded'}.")
+    return "along the high-symmetry path of Setyawan and Curtarolo" + citations.cite(rule["cite"])
+
+
+def _default_cell_check(initial_structure, versions):
+    from publication_methods.standard_cell import sc_standard_cell_check
+
+    return sc_standard_cell_check(initial_structure, versions)
+
+
+def electronic_sentences(stages: list[dict], citations: Citations, notes: list[str], versions: dict | None = None,
+                         cell_check: Callable | None = None) -> list[str]:
     sentences = []
     for stage in stages:
         kind = stage.get("stage_type")
@@ -356,7 +406,7 @@ def electronic_sentences(stages: list[dict], citations: Citations, notes: list[s
             sentences.append(f"The {prefix}electronic density of states was computed {how}{using}.")
         elif kind == "band_structure":
             kpoints = (stage.get("vasp") or {}).get("kpoints") or {}
-            path = "along the high-symmetry path of Setyawan and Curtarolo" + citations.cite(method_references("electronic_kpath")["cite"])
+            path = band_path_phrase(stage, versions or {}, citations, notes, cell_check)
             settings = _electronic_settings(stage, citations, notes)
             if restart:
                 text = f"The {prefix}band structure was computed non-self-consistently from the converged charge density {path}"
@@ -395,8 +445,12 @@ def software_mention(name: str, version: str | None, citations: Citations, notes
     return label
 
 
-def build_methods(evidence: dict | None, *, result: dict | None = None, submission_spec: dict | None = None) -> dict:
-    """The Methods section of one completed result."""
+def build_methods(evidence: dict | None, *, result: dict | None = None, submission_spec: dict | None = None,
+                  cell_check: Callable | None = None) -> dict:
+    """The Methods section of one completed result.
+
+    ``cell_check``: the standard-cell comparison for band structures (``standard_cell``); injectable for tests.
+    """
 
     registry = load_registry()
     citations, notes = Citations(registry), []
@@ -475,7 +529,8 @@ def build_methods(evidence: dict | None, *, result: dict | None = None, submissi
                                   relaxation=relaxation)
     if geometry:
         paragraphs.append(geometry)
-    electronic = electronic_sentences([s for s in executed if s.get("stage_type") in ("static", "dos", "band_structure")], citations, notes)
+    electronic = electronic_sentences([s for s in executed if s.get("stage_type") in ("static", "dos", "band_structure")],
+                                      citations, notes, versions, cell_check)
     if electronic:
         paragraphs.append(" ".join(electronic))
     phonon_stage = next((s for s in executed if s.get("stage_type") == "phonon_forces"), None)

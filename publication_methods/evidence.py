@@ -2,7 +2,8 @@
 
 Reads, for each stage of the workflow, the settings VASP actually executed (the header of the stage's
 ``vasprun.xml``: generator, INCAR, k-points, parameters and PAW datasets; never the ionic steps), the
-POWER runtime record ``runtime_environment.json`` and, for phonons, the header, supercell and
+POWER runtime record ``runtime_environment.json``, for band structures the starting cell and the
+k-point labels of ``KPOINTS`` (evidence for the band-path convention) and, for phonons, the header, supercell and
 displacements of ``phonopy.yaml`` and the header of one displacement force calculation.
 
 Standard library only and self-contained: the results service appends this file's source to the
@@ -55,8 +56,12 @@ def _methods_value(element):
         return text
 
 
-def methods_vasprun_header(path):
-    """The executed settings in a ``vasprun.xml``, up to (not including) the first ionic step."""
+def methods_vasprun_header(path, with_structure=False):
+    """The executed settings in a ``vasprun.xml``, up to (not including) the first ionic step.
+
+    ``with_structure``: also the starting cell VASP was given (``initialpos``: lattice vectors in Å,
+    fractional coordinates and the species of every site), which precedes the first ionic step.
+    """
 
     evidence = {"source": "vasprun.xml", "available": False}
     if path and not _methods_os.path.isfile(path) and _methods_os.path.isfile(path + ".gz"):
@@ -65,6 +70,7 @@ def methods_vasprun_header(path):
         evidence["problem"] = "vasprun.xml was not found"
         return evidence
     generator, incar, parameters, kpoints, potcars = {}, {}, {}, {}, []
+    species, basis, positions = [], [], []
     tags, names = [], []
     source = None
     try:
@@ -80,7 +86,12 @@ def methods_vasprun_header(path):
             names.pop()
             parent = tags[-1] if tags else None
             name = element.get("name")
-            if element.tag in ("i", "v") and name:
+            if with_structure and element.tag == "v" and not name and parent == "varray" and \
+                    names[-1] in ("basis", "positions") and _methods_initial_structure(tags, names):
+                values = [_methods_float(x) for x in (element.text or "").split()]
+                if len(values) == 3 and None not in values:
+                    (basis if names[-1] == "basis" else positions).append(values)
+            elif element.tag in ("i", "v") and name:
                 if parent == "generator":
                     generator[name] = _methods_text(element.text)
                 elif parent == "incar":
@@ -95,12 +106,16 @@ def methods_vasprun_header(path):
                 cells = [(c.text or "").strip() for c in element.findall("c")]
                 if len(cells) >= 5:
                     potcars.append({"element": cells[1], "titel": " ".join(cells[4].split())})
+            elif with_structure and element.tag == "rc" and "atoms" in names and "atominfo" in tags:
+                cells = [(c.text or "").strip() for c in element.findall("c")]
+                if cells and cells[0]:
+                    species.append(_methods_text(cells[0]))
             elif element.tag == "kpoints" and parent == "modeling":
                 kpoints.setdefault("style", "explicit")
                 kpoints["count"] = len(element.findall("./varray[@name='kpointlist']/v"))
                 weights = [(v.text or "").strip() for v in element.findall("./varray[@name='weights']/v")]
                 kpoints["zero_weight_count"] = sum(1 for w in weights if _methods_float(w) == 0.0)
-            if element.tag in ("incar", "generator", "atominfo", "kpoints"):
+            if element.tag in ("incar", "generator", "atominfo", "kpoints", "structure"):
                 element.clear()
     except (OSError, EOFError, _methods_et.ParseError, ValueError) as exc:
         evidence["problem"] = f"vasprun.xml could not be read: {type(exc).__name__}"
@@ -116,6 +131,65 @@ def methods_vasprun_header(path):
         kpoints=kpoints,
         potcars=potcars,
     )
+    if with_structure:
+        complete = len(basis) == 3 and species and len(positions) == len(species)
+        evidence["initial_structure"] = (
+            {"available": True, "lattice": basis, "species": species, "frac_coords": positions} if complete
+            else {"available": False, "problem": "the starting cell was not found in vasprun.xml"})
+    return evidence
+
+
+def _methods_initial_structure(tags, names):
+    """Whether the element being read is inside ``<structure name="initialpos">``."""
+
+    return any(tag == "structure" and name == "initialpos" for tag, name in zip(tags, names))
+
+
+METHODS_KPOINTS_MAX_BYTES = 4 * 1024 * 1024
+METHODS_MAX_LABELS = 200
+
+
+def methods_kpoints_labels(stage_dir):
+    """The k-point labels written in a stage's ``KPOINTS`` (or ``KPOINTS.gz``), as pymatgen writes them.
+
+    Line mode: ``kx ky kz ! label``. Explicit lists with labels (HSE06 zero-weight paths):
+    ``kx ky kz weight label``; points pymatgen leaves unlabelled (``None`` or empty) are skipped.
+    """
+
+    evidence = {"source": "KPOINTS", "available": False}
+    path = _methods_os.path.join(stage_dir, "KPOINTS")
+    if not _methods_os.path.isfile(path) and _methods_os.path.isfile(path + ".gz"):
+        path = path + ".gz"
+    if not stage_dir or not _methods_os.path.isfile(path):
+        evidence["problem"] = "KPOINTS was not found"
+        return evidence
+    try:
+        opener = _methods_gzip.open if path.endswith(".gz") else open
+        with opener(path, "rb") as handle:
+            data = handle.read(METHODS_KPOINTS_MAX_BYTES + 1)
+        if len(data) > METHODS_KPOINTS_MAX_BYTES:
+            evidence["problem"] = "KPOINTS is unexpectedly large"
+            return evidence
+        lines = data.decode("utf-8", errors="replace").splitlines()
+    except (OSError, EOFError) as exc:
+        evidence["problem"] = f"KPOINTS could not be read: {type(exc).__name__}"
+        return evidence
+    style = lines[2].strip().lower()[:1] if len(lines) > 2 else ""
+    labels = set()
+    for line in lines[3:]:
+        if "!" in line:
+            label = line.split("!", 1)[1].strip()
+        else:
+            tokens = line.split()
+            if len(tokens) < 5 or any(_methods_float(t) is None for t in tokens[:4]):
+                continue
+            label = tokens[4]
+        if label and label != "None":
+            labels.add(_methods_text(label))
+    evidence.update(available=bool(labels), style="line" if style == "l" else "explicit",
+                    labels=sorted(labels)[:METHODS_MAX_LABELS])
+    if not labels:
+        evidence["problem"] = "KPOINTS has no k-point labels"
     return evidence
 
 
@@ -286,6 +360,10 @@ def collect_methods_evidence(context):
                                                                "problem": "no displacement force calculation found"}
             entry["force_calculations"] = count
             entry["force_calculations_declared"] = sorted(totals)
+        elif stage.get("stage_type") == "band_structure":
+            entry["vasp"] = methods_vasprun_header(_methods_os.path.join(directory, "vasprun.xml"), with_structure=True)
+            entry["kpoints_labels"] = methods_kpoints_labels(directory) if directory else \
+                {"source": "KPOINTS", "available": False, "problem": "no stage directory"}
         else:
             entry["vasp"] = methods_vasprun_header(_methods_os.path.join(directory, "vasprun.xml"))
         stages.append(entry)

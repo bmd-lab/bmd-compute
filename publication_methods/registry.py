@@ -9,6 +9,12 @@ Three parts, kept separate:
   Historical ranges are kept. A recorded version outside every range is reported as unmapped, never
   matched to the nearest range.
 * ``methods``: method-dependent references (functional, PAW, dispersion, DFT+U, smearing, band paths).
+  A rule that holds only for particular package releases (the band-path convention is a pymatgen-core
+  default) carries ``applies``: verified version ranges with the source each was read in. Outside every
+  range, or without recorded versions, the rule is not applied and the text says so.
+
+Every rule here assumes VASP: BMD Compute runs VASP only. A second code needs rules of its own; it
+must not inherit these.
 
 Selection is offline and deterministic. The lock holds a SHA-256 of every verified entry and of each
 software's guidance, so a verified entry cannot change without being verified again.
@@ -90,6 +96,25 @@ def registry_problems(registry: dict, lock: dict | None) -> list[str]:
     for name, method in (registry.get("methods") or {}).items():
         if not method.get("cite") and not method.get("note"):
             problems.append(f"method {name}: no reference and no note saying why")
+        if "applies" in method:
+            applies = method.get("applies")
+            if not isinstance(applies, list) or not applies:
+                problems.append(f"method {name}: applies must be a non-empty list of verified version ranges")
+            for rule in applies if isinstance(applies, list) else []:
+                requires = (rule or {}).get("requires") if isinstance(rule, dict) else None
+                if not isinstance(requires, dict) or not requires:
+                    problems.append(f"method {name}: an applies range without required packages")
+                    continue
+                if not rule.get("source"):
+                    problems.append(f"method {name}: an applies range without the source it was read in")
+                for package, versions in requires.items():
+                    if not isinstance(versions, dict) or parse_version(versions.get("min")) is None:
+                        problems.append(f"method {name}: applies range for {package} without a minimum version")
+        if "label_vocabulary" in method:
+            vocabulary = method.get("label_vocabulary")
+            if (not isinstance(vocabulary, dict) or not vocabulary.get("source")
+                    or not isinstance(vocabulary.get("labels"), list) or not vocabulary["labels"]):
+                problems.append(f"method {name}: label_vocabulary needs labels and the source they were read in")
     for name, software in (registry.get("software") or {}).items():
         for rule in software.get("guidance") or []:
             versions = rule.get("versions") or {}
@@ -167,6 +192,31 @@ def software_guidance(name: str, version: str | None, registry: dict | None = No
         if version_in_range(version, rule.get("versions") or {}):
             return {"status": "mapped", "cite": list(rule.get("cite") or []), "source": rule.get("source")}
     return {"status": "unmapped", "cite": []}
+
+
+def method_applies(name: str, versions: dict, registry: dict | None = None) -> dict:
+    """Whether a method rule applies at the recorded package ``versions``.
+
+    A rule without ``applies`` is not version specific: ``{"status": "universal"}``. Otherwise
+    ``"mapped"`` (every required package recorded and inside one verified range, with that range's
+    ``source``), ``"unrecorded"`` (a required package has no recorded version; ``missing`` names them)
+    or ``"unmapped"`` (recorded, but outside every verified range). Never matched to the nearest range.
+    """
+
+    method = method_references(name, registry)
+    ranges = method.get("applies")
+    if not ranges:
+        return {"status": "universal"}
+    required = sorted({package for rule in ranges for package in (rule.get("requires") or {})})
+    missing = [package for package in required if not versions.get(package)]
+    if missing:
+        return {"status": "unrecorded", "missing": missing}
+    for rule in ranges:
+        requires = rule.get("requires") or {}
+        if all(version_in_range(versions.get(package), bounds) for package, bounds in requires.items()):
+            return {"status": "mapped", "source": rule.get("source"),
+                    "versions": {package: versions.get(package) for package in sorted(requires)}}
+    return {"status": "unmapped", "versions": {package: versions.get(package) for package in required}}
 
 
 def method_references(name: str, registry: dict | None = None) -> dict:

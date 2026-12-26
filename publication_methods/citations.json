@@ -1190,7 +1190,76 @@
    "description": "high-symmetry band path of Setyawan and Curtarolo (pymatgen HighSymmKpath default, used by atomate2 line mode)",
    "cite": [
     "setyawan2010_kpath"
-   ]
+   ],
+   "applies": [
+    {
+     "requires": {
+      "pymatgen-core": {
+       "min": "2026.7.16",
+       "max": "2026.7.16"
+      },
+      "atomate2": {
+       "min": "0.1.5",
+       "max": "0.1.5"
+      }
+     },
+     "source": "pymatgen-core 2026.7.16 pymatgen/symmetry/bandstructure.py (HighSymmKpath path_type defaults to \"setyawan_curtarolo\"; pymatgen/io/vasp/sets.py passes only kpath_kwargs, which are empty unless given); atomate2 0.1.5 atomate2/vasp/sets (line_density and zero_weighted_line_density only, no kpath_kwargs); read 26 Dec 2026"
+    }
+   ],
+   "label_vocabulary": {
+    "labels": [
+     "A",
+     "A_1",
+     "B",
+     "B_1",
+     "C",
+     "C_1",
+     "D",
+     "D_1",
+     "E",
+     "F",
+     "F_1",
+     "F_2",
+     "F_3",
+     "H",
+     "H_1",
+     "H_2",
+     "I",
+     "I_1",
+     "K",
+     "L",
+     "L_1",
+     "L_2",
+     "M",
+     "M_1",
+     "M_2",
+     "N",
+     "N_1",
+     "P",
+     "P_1",
+     "P_2",
+     "Q",
+     "Q_1",
+     "R",
+     "S",
+     "T",
+     "U",
+     "W",
+     "X",
+     "X_1",
+     "X_2",
+     "Y",
+     "Y_1",
+     "Y_2",
+     "Y_3",
+     "Z",
+     "Z_1",
+     "\\Gamma",
+     "\\Sigma",
+     "\\Sigma_1"
+    ],
+    "source": "pymatgen-core 2026.7.16 pymatgen/symmetry/kpath.py KPathSetyawanCurtarolo: every k-point label of every lattice type; read 26 Dec 2026"
+   }
   },
   "phonon_qpath": {
    "description": "high-symmetry phonon band path of Hinuma et al. (SeeK-path)",

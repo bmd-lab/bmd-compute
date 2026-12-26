@@ -551,11 +551,14 @@ packages or input-altering atomate2 settings differ from preparation.
 Output-writing flags (for example `LCHARG`, `LWAVE`, `LVTOT`, `LAECHG`, `LELF`)
 are not part of the declared methodology.
 
-## 10. Structure searches (USPEX) — provisional, not yet in use
+## 10. Structure searches (USPEX) — provisional
 
 Status: **the five-step ladder is retained provisionally as the search's
-screening and ranking methodology (Lee Burton, 6 Nov 2026).** No structure
-search can be started from bmd-compute yet; the design is in
+screening and ranking methodology (Lee Burton, 6 Nov 2026).** Searches can
+be submitted from the website (New structure, `/structure-searches`) and the
+machine API when the service runs with
+`BMD_STRUCTURE_SEARCH_EXECUTION=enabled` (`docs/deployment.md`); the
+methodology itself stays provisional and is not validated. The design is in
 `structure_search.md`. Execution status (7 Nov 2026): a frozen search plan
 can be staged on POWER and verified there, and promoted to submission-ready
 with its job script and resource acknowledgement (both validated for Si, plan
