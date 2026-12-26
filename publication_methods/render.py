@@ -16,7 +16,7 @@ from typing import Any, Callable, Iterable
 from publication_methods.registry import load_registry, method_applies, method_references, software_guidance
 
 METHODS_SCHEMA = "bmd_compute.methods"
-METHODS_SCHEMA_VERSION = 1
+METHODS_SCHEMA_VERSION = 2  # v2: ``subject`` ("calculation" or "structure_search")
 MAX_LISTED_AUTHORS = 10
 
 STAGE_NOUNS = {
@@ -469,8 +469,7 @@ def build_methods(evidence: dict | None, *, result: dict | None = None, submissi
     evidence = evidence if isinstance(evidence, dict) else {}
     stages = [s for s in evidence.get("stages") or [] if isinstance(s, dict)]
     if not stages or not any(_available(s) for s in stages):
-        return {"schema": METHODS_SCHEMA, "schema_version": METHODS_SCHEMA_VERSION, "status": "unavailable",
-                "reason": "The executed settings could not be read from this run's outputs."}
+        return unavailable_methods("calculation", "The executed settings could not be read from this run's outputs.")
     for stage in stages:
         if not _available(stage):
             notes.append(f"The executed settings of {stage_name(stage)} could not be read; it is not described.")
@@ -551,6 +550,18 @@ def build_methods(evidence: dict | None, *, result: dict | None = None, submissi
         paragraphs.append(phonon_paragraph(phonon_stage, evidence, versions, citations, notes,
                                            relaxation=relaxation))
 
+    return finish_methods("calculation", paragraphs, citations, notes)
+
+
+def unavailable_methods(subject: str, reason: str) -> dict:
+    return {"schema": METHODS_SCHEMA, "schema_version": METHODS_SCHEMA_VERSION, "subject": subject,
+            "status": "unavailable", "reason": reason}
+
+
+def finish_methods(subject: str, paragraphs: list[str], citations: Citations, notes: list[str]) -> dict:
+    """The Methods document of any subject: one numbering, pending references noted, text and BibTeX."""
+
+    registry = citations.registry
     for number, key in citations.pending():
         notes.append(f"Reference [{number}] ({registry['references'][key]['label']}) is pending verification and is not in the BibTeX.")
     references = [reference_entry(number, key, registry["references"][key]) for number, key in enumerate(citations.order, start=1)]
@@ -558,6 +569,7 @@ def build_methods(evidence: dict | None, *, result: dict | None = None, submissi
     return {
         "schema": METHODS_SCHEMA,
         "schema_version": METHODS_SCHEMA_VERSION,
+        "subject": subject,
         "status": "complete" if not notes else "review",
         "paragraphs": paragraphs,
         "references": references,

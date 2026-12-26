@@ -1589,7 +1589,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                         <td>{{ m.key }}{% if m.group_size > 1 %} (+{{ m.group_size - 1 }} equivalent){% endif %}</td>
                         <td>{{ m.relative_search_mev_per_atom }}</td>
                         <td>{{ m.plan.modifiers | join(", ") | replace("_", " ") }}, no dispersion correction{% if m.plan.removed_dispersion_triggers %} (removed: {{ m.plan.removed_dispersion_triggers | join(", ") }}){% endif %}; {{ m.plan.cpus }} cores, {{ m.plan.walltime }}{% if m.plan.core_hours %}, about {{ m.plan.core_hours }} core-h{% endif %}</td>
-                        <td>{{ m.state | replace("_", " ") }}{% if m.job_id %}, job {{ m.job_id }}{% endif %}{% if m.scheduler and m.scheduler.summary %} ({{ m.scheduler.summary }}){% endif %}{% if m.message %}: {{ m.message }}{% endif %}</td>
+                        <td>{{ m.state | replace("_", " ") }}{% if m.job_id %}, job {{ m.job_id }}{% if out %} <form action="/resume" method="post" style="display:inline" data-finalist-resume="{{ m.job_id }}"><input type="hidden" name="job_id" value="{{ m.job_id }}"><input type="hidden" name="load_results" value="true"><button type="submit">Open Results</button></form>{% endif %}{% endif %}{% if m.scheduler and m.scheduler.summary %} ({{ m.scheduler.summary }}){% endif %}{% if m.message %}: {{ m.message }}{% endif %}</td>
                         <td>{{ out.energy_ev_per_atom if out.energy_ev_per_atom is not none else "" }}</td>
                         <td>{{ out.relative_mev_per_atom if out.relative_mev_per_atom is not none else "" }}</td>
                         <td>{% if out %}{{ "no D3" if out.dispersion_absent else "D3 PRESENT" }}{% if out.soc %}; SOC moments {{ (out.soc_moment_check or {}).status | replace("_", " ") }}{% endif %}{% if out.electronic_converged is false %}; SCF not converged{% endif %}{% endif %}</td>
@@ -1608,6 +1608,8 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                 {% endif %}
             </details>
             {% endif %}
+            {% set methods = ss.methods %}
+            {% include "_methods_card.html" %}
             {% endif %}
         </section>
 
@@ -3473,41 +3475,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
             {% endif %}
 
             {% set methods = results_summary.methods %}
-            {% if methods and methods.status in ("complete", "review") %}
-            <div class="prep-panel methods-panel" data-methods-section>
-                <div class="prep-title">Methods</div>
-                <div class="input-pane methods-pane">
-                    <a
-                        class="input-copy-button methods-bibtex-button"
-                        download="methods_references.bib"
-                        href="data:application/x-bibtex;charset=utf-8,{{ methods.bibtex | urlencode }}">BibTeX</a>
-                    <button type="button" class="input-copy-button" data-copy-input>Copy</button>
-                    <div class="methods-text">
-                        {% for paragraph in methods.paragraphs %}
-                        <p>{{ paragraph }}</p>
-                        {% endfor %}
-                        <div class="methods-references-title">References</div>
-                        <ol class="methods-references">
-                            {% for reference in methods.references %}
-                            <li class="{{ 'methods-reference-pending' if reference.pending else '' }}">
-                                <span class="methods-reference-number">[{{ reference.number }}]</span>
-                                {{ reference.text }}
-                            </li>
-                            {% endfor %}
-                        </ol>
-                    </div>
-                    <pre class="input-preview" hidden>{{ methods.text }}</pre>
-                </div>
-                {% if methods.notes %}
-                <div class="methods-notes-title">Check before use</div>
-                <ul class="methods-notes">
-                    {% for note in methods.notes %}
-                    <li>{{ note }}</li>
-                    {% endfor %}
-                </ul>
-                {% endif %}
-            </div>
-            {% endif %}
+            {% include "_methods_card.html" %}
 
             <details class="disclosure details-wide">
                 <summary>Results Diagnostics</summary>

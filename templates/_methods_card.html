@@ -1,0 +1,37 @@
+{# The Methods card (schema bmd_compute.methods v2), shared by the result and structure-search pages.
+   Expects ``methods`` in scope; renders nothing unless its status is complete or review. #}
+{% if methods and methods.status in ("complete", "review") %}
+<div class="prep-panel methods-panel" data-methods-section>
+    <div class="prep-title">Methods</div>
+    <div class="input-pane methods-pane">
+        <a
+            class="input-copy-button methods-bibtex-button"
+            download="methods_references.bib"
+            href="data:application/x-bibtex;charset=utf-8,{{ methods.bibtex | urlencode }}">BibTeX</a>
+        <button type="button" class="input-copy-button" data-copy-input>Copy</button>
+        <div class="methods-text">
+            {% for paragraph in methods.paragraphs %}
+            <p>{{ paragraph }}</p>
+            {% endfor %}
+            <div class="methods-references-title">References</div>
+            <ol class="methods-references">
+                {% for reference in methods.references %}
+                <li class="{{ 'methods-reference-pending' if reference.pending else '' }}">
+                    <span class="methods-reference-number">[{{ reference.number }}]</span>
+                    {{ reference.text }}
+                </li>
+                {% endfor %}
+            </ol>
+        </div>
+        <pre class="input-preview" hidden>{{ methods.text }}</pre>
+    </div>
+    {% if methods.notes %}
+    <div class="methods-notes-title">Check before use</div>
+    <ul class="methods-notes">
+        {% for note in methods.notes %}
+        <li>{{ note }}</li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+</div>
+{% endif %}

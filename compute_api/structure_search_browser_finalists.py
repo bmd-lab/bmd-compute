@@ -162,6 +162,18 @@ def planned_with(attempt_id: str, search: dict, store: BrowserSearchStore) -> di
     }
 
 
+def _analysis_versions() -> dict[str, str]:
+    from importlib import metadata
+
+    versions = {}
+    for package in ("pymatgen", "pymatgen-core"):
+        try:
+            versions[package] = metadata.version(package)
+        except metadata.PackageNotFoundError:
+            continue
+    return versions
+
+
 def select(attempt_id: str, *, member_planner: Callable | None = None, soc_kept: Callable | None = None) -> dict:
     """Select and plan the finalists of a completed website search (local; nothing is submitted)."""
 
@@ -232,6 +244,8 @@ def select(attempt_id: str, *, member_planner: Callable | None = None, soc_kept:
         "selection": {key: value for key, value in selection.items() if key != "finalists"},
         "members": members, "status": STATUS_REVIEW,
         "planned_with": planned_with(attempt_id, search, store),
+        # The packages that ran the selection (StructureMatcher), for the search's Methods section.
+        "analysis_versions": _analysis_versions(),
         "total_core_hours": round(sum(m["plan"]["core_hours"] or 0 for m in members), 2),
         "created_at": now, "updated_at": now, "confirmed_at": None,
     }

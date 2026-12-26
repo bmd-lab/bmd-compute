@@ -69,9 +69,14 @@ def test_copy_button_feedback_distinguishes_success_from_failure():
 
 
 def test_generated_input_copy_controls_still_target_rendered_preview_text():
-    # The generated-input panes and the Methods section of a completed result.
-    assert TEMPLATE_SOURCE.count('class="input-copy-button" data-copy-input') == 6
-    assert TEMPLATE_SOURCE.count("data-copy-input") == 7
+    # The generated-input panes, plus the shared Methods card (templates/_methods_card.html), which the
+    # result page and the structure-search page include.
+    card = Path("templates/_methods_card.html").read_text(encoding="utf-8")
+    assert TEMPLATE_SOURCE.count('class="input-copy-button" data-copy-input') == 5
+    assert card.count('class="input-copy-button" data-copy-input') == 1
+    assert TEMPLATE_SOURCE.count("data-copy-input") == 6
+    assert TEMPLATE_SOURCE.count('{% include "_methods_card.html" %}') == 2
+    assert 'class="input-preview" hidden>{{ methods.text }}</pre>' in card
     assert 'var preview = pane ? pane.querySelector(".input-preview") : null;' in TEMPLATE_SOURCE
     assert 'var text = preview ? preview.textContent : "";' in TEMPLATE_SOURCE
     assert "{{ generated_inputs.incar }}" in TEMPLATE_SOURCE
