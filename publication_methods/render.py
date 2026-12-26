@@ -212,6 +212,39 @@ def _mp_u_source(applied: list[tuple[str, str, float]]) -> str | None:
     return text
 
 
+def _note_pending_cite(rule_name: str, subject: str, notes: list[str]) -> None:
+    """Say which reference a rule still waits for; pending entries are never rendered as references."""
+
+    registry = load_registry()
+    for key in method_references(rule_name, registry).get("pending_cite") or []:
+        notes.append(f"The reference for {subject} ({registry['references'][key]['label']}) is pending "
+                     "verification and is not cited.")
+
+
+def _r2scan_d3(stage: dict, ivdw: int, citations: Citations, notes: list[str]) -> str:
+    """DFT-D3 on an r2SCAN stage: named with the r2SCAN rule only when the executed parameters are its own.
+
+    VASP has no built-in D3 parameters for r2SCAN, so the run must set them; the rule
+    ``d3_bj_r2scan`` registers the values (docs/r2scan-standard-spec.md section 4.2).
+    """
+
+    rule = method_references("d3_bj_r2scan")
+    registered = rule.get("parameters") or {}
+    executed = {name: _setting(stage, name) for name in registered}
+    if ivdw == 12 and all(_close(executed[name], value) for name, value in registered.items()):
+        _note_pending_cite("d3_bj_r2scan", "the r²SCAN D3(BJ) damping parameters", notes)
+        return ("the DFT-D3 dispersion correction with Becke–Johnson damping and the r²SCAN damping parameters"
+                + citations.cite(rule["cite"]))
+    damping = "zero damping" if ivdw == 11 else "Becke–Johnson damping"
+    recorded = ", ".join(f"{name} = {_number(value)}" for name, value in executed.items() if value is not None)
+    notes.append(f"{stage_name(stage)} used DFT-D3 ({damping}) with r²SCAN, but its damping parameters "
+                 + (f"({recorded}) are not" if recorded else "were not recorded, so they cannot be shown to be")
+                 + " the registered r²SCAN values; no r²SCAN D3 parameter reference is given.")
+    return (f"the DFT-D3 dispersion correction with {damping}"
+            + citations.cite(method_references("d3_zero" if ivdw == 11 else "d3_bj")["cite"])
+            + (f" ({recorded})" if recorded else ""))
+
+
 def _treatments(stage: dict, citations: Citations, notes: list[str]) -> list[str]:
     """Spin, spin-orbit coupling, DFT+U and dispersion, as executed."""
 
@@ -243,7 +276,9 @@ def _treatments(stage: dict, citations: Citations, notes: list[str]) -> list[str
             notes.append(f"{stage_name(stage)} used DFT+U with LDAUTYPE = {ldautype}, which has no registry entry.")
             parts.append("DFT+U" + (f" ({_join(values)})" if values else ""))
     ivdw = _setting(stage, "IVDW")
-    if ivdw in (11, 12):
+    if ivdw in (11, 12) and functional(stage) == "r2scan":
+        parts.append(_r2scan_d3(stage, ivdw, citations, notes))
+    elif ivdw in (11, 12):
         rule = "d3_zero" if ivdw == 11 else "d3_bj"
         damping = "zero damping" if ivdw == 11 else "Becke–Johnson damping"
         parts.append(f"the DFT-D3 dispersion correction with {damping}" + citations.cite(method_references(rule)["cite"]))
@@ -507,6 +542,14 @@ def software_mention(name: str, version: str | None, citations: Citations, notes
     return label
 
 
+def _bmd_standard_version(submission_spec: dict | None) -> int:
+    """The BMD standard version the submission records (``bmd_standard.version``), or 0 if none."""
+
+    record = (submission_spec or {}).get("bmd_standard")
+    version = record.get("version") if isinstance(record, dict) else None
+    return version if isinstance(version, int) and not isinstance(version, bool) else 0
+
+
 def build_methods(evidence: dict | None, *, result: dict | None = None, submission_spec: dict | None = None,
                   cell_check: Callable | None = None) -> dict:
     """The Methods section of one completed result.
@@ -567,6 +610,11 @@ def build_methods(evidence: dict | None, *, result: dict | None = None, submissi
             kinds = sorted({STAGE_NOUNS[s['stage_type']] for s in executed if functional(s) == name})
             parts.append(f"{phrase}{citations.cite(method_references(rule)['cite'])} for the {_join(kinds)} calculations")
         first.append(f"Exchange and correlation were described with {_join(parts)}.")
+    if any(functional(s) == "r2scan" for s in executed) and _bmd_standard_version(submission_spec) >= 3:
+        _note_pending_cite("mp_r2scan_input_set", "the Materials Project r²SCAN input set", notes)
+        first.append("Input settings followed the Materials Project r²SCAN input set"
+                     + citations.cite(method_references("mp_r2scan_input_set")["cite"])
+                     + ", applied consistently, with BMD's stricter convergence settings where they differ.")
     treatments: dict[str, list[str]] = {}
     for stage in executed:
         for part in _treatments(stage, citations, notes):

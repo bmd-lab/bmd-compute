@@ -19,6 +19,7 @@ from publication_methods.registry import (
     REGISTRY_PATH,
     load_registry,
     lock_payload,
+    method_references,
     registry_problems,
     software_guidance,
 )
@@ -184,6 +185,10 @@ def test_a_verified_entry_cannot_change_without_the_lock():
 
 PENDING_REFERENCES = {  # docs/methods-gaps-spec.md section 8: candidates not yet verified, cited by no rule
     "jain2013_mp", "ong2015_mpapi", "ong2010_olivine", "wang2006_ggau", "jain2011_ggau",
+    # docs/r2scan-standard-spec.md section 6: waited for by the r2SCAN rules (pending_cite) or the limitations text
+    "kingsbury2022_r2scan_workflow", "kingsbury2022_mixing", "ehlert2021_r2scan_d4", "fu2018_scan_magnetism",
+    "mejiarodriguez2020_metagga_solids", "swathilakshmi2023_r2scan_tmo", "saigautam2018_scan_tmo",
+    "kothakonda2023_r2scan_stability",
 }
 
 
@@ -200,6 +205,8 @@ def test_every_registered_reference_is_verified_or_pending_and_guidance_cites_on
     cited = {key for software in registry["software"].values() for rule in software["guidance"] for key in rule["cite"]}
     cited |= {key for method in registry["methods"].values() for key in method.get("cite", [])}
     assert not cited & PENDING_REFERENCES
+    waiting = {key for method in registry["methods"].values() for key in method.get("pending_cite", [])}
+    assert waiting <= PENDING_REFERENCES
     registry["references"]["perdew1996_pbe"] = {"status": "pending", "label": "PBE", "doi_candidate": "10.1103/x"}
     registry["software"]["phonopy"]["guidance"][0]["cite"].append("perdew1996_pbe")
     assert any("unverified reference perdew1996_pbe" in p for p in registry_problems(registry, lock_payload(registry)))
@@ -733,3 +740,70 @@ def test_mp_u_values_with_mp_datasets_claim_no_difference(tmp_path):
     general = _dft_u_static_methods(tmp_path, [3.32, 0.0], ((1, "Co", "PAW_PBE Co 06Sep2000"),
                                                            (1, "O", "PAW_PBE O 08Apr2002")))
     assert "fitted with its own PAW datasets (Co))" in general and "used here" not in general
+
+
+# --- r2SCAN-only rules (docs/r2scan-standard-spec.md sections 4.2 and 6) ------------------------------------
+
+R2SCAN_D3_BJ = {"VDW_S8": 0.78981345, "VDW_A1": 0.49484001, "VDW_A2": 5.73083694}
+
+
+def _r2scan_static_methods(tmp_path, extra, submission_spec=None):
+    static = {"ENCUT": 680.0, "EDIFF": 1e-06, "ISMEAR": -5, "SIGMA": 0.05, "NSW": 0, "ISPIN": 2,
+              "METAGGA": "R2scan", **extra}
+    (tmp_path / "s1").mkdir()
+    (tmp_path / "s1" / "vasprun.xml").write_text(vasprun_header_xml(static), encoding="utf-8")
+    evidence = ev.collect_methods_evidence({"run_dir": str(tmp_path), "stages": [
+        {"index": 1, "stage_type": "static", "theory": "r2scan", "modifiers": [], "dir": str(tmp_path / "s1")}]})
+    return build_methods(evidence, result={"status": "success"}, submission_spec=submission_spec)
+
+
+def test_r2scan_d3_bj_with_the_registered_parameters_names_the_r2scan_rule(tmp_path):
+    methods = _r2scan_static_methods(tmp_path, {"IVDW": 12, **R2SCAN_D3_BJ})
+    general = methods["paragraphs"][0]
+    assert "r²SCAN meta-generalised-gradient approximation" in general
+    assert "Becke–Johnson damping and the r²SCAN damping parameters [" in general
+    keys = {r["key"] for r in methods["references"]}
+    assert {"grimme2010_d3", "grimme2011_d3bj"} <= keys and "ehlert2021_r2scan_d4" not in keys
+    # Ehlert et al. stays pending until its D3(BJ) values are checked in the paper: named in a note, never cited.
+    assert any("r²SCAN D3(BJ) damping parameters (Ehlert" in n and "pending verification" in n
+               for n in methods["notes"])
+
+
+def test_r2scan_d3_without_the_registered_parameters_cites_no_r2scan_values(tmp_path):
+    methods = _r2scan_static_methods(tmp_path, {"IVDW": 12})
+    general = methods["paragraphs"][0]
+    assert "DFT-D3 dispersion correction with Becke–Johnson damping [" in general
+    assert "r²SCAN damping parameters" not in general
+    assert "ehlert2021_r2scan_d4" not in {r["key"] for r in methods["references"]}
+    assert any("were not recorded" in n and "r²SCAN" in n for n in methods["notes"])
+
+
+def test_r2scan_d3_with_other_parameters_shows_them(tmp_path):
+    methods = _r2scan_static_methods(tmp_path, {"IVDW": 12, **R2SCAN_D3_BJ, "VDW_A2": 4.8})
+    assert "VDW_A2 = 4.8)" in methods["paragraphs"][0]
+    assert any("are not the registered r²SCAN values" in n for n in methods["notes"])
+
+
+def test_the_registered_r2scan_d3_values_match_the_spec():
+    rule = method_references("d3_bj_r2scan")
+    assert rule["parameters"] == R2SCAN_D3_BJ
+    assert rule["cite"] == ["grimme2010_d3", "grimme2011_d3bj"] and rule["pending_cite"] == ["ehlert2021_r2scan_d4"]
+
+
+@pytest.mark.parametrize("version, expected", [(3, True), (2, False), (None, False)])
+def test_the_mp_r2scan_input_set_is_named_only_under_standard_3(tmp_path, version, expected):
+    spec = {"bmd_standard": {"id": "bmd_compute.bmd_standard", "version": version}} if version else None
+    methods = _r2scan_static_methods(tmp_path, {}, submission_spec=spec)
+    named = "followed the Materials Project r²SCAN input set, applied consistently" in methods["paragraphs"][0]
+    assert named is expected
+    assert "kingsbury2022_r2scan_workflow" not in {r["key"] for r in methods["references"]}
+    assert any("(Kingsbury, Gupta" in n and "pending" in n for n in methods["notes"]) is expected
+
+
+def test_a_pbe_run_under_standard_3_does_not_claim_the_r2scan_input_set(tmp_path):
+    (tmp_path / "s1").mkdir()
+    (tmp_path / "s1" / "vasprun.xml").write_text(vasprun_header_xml(STATIC), encoding="utf-8")
+    evidence = ev.collect_methods_evidence({"run_dir": str(tmp_path), "stages": [
+        {"index": 1, "stage_type": "static", "theory": "pbe", "modifiers": [], "dir": str(tmp_path / "s1")}]})
+    methods = build_methods(evidence, result={"status": "success"}, submission_spec={"bmd_standard": {"version": 3}})
+    assert "r²SCAN input set" not in methods["paragraphs"][0]

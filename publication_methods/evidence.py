@@ -197,7 +197,7 @@ def methods_kpoints_labels(stage_dir):
 METHODS_PARAMETERS = frozenset({
     "ENCUT", "EDIFF", "EDIFFG", "IBRION", "ISIF", "NSW", "ISMEAR", "SIGMA", "ISPIN", "LSORBIT", "LNONCOLLINEAR",
     "GGA", "METAGGA", "LHFCALC", "HFSCREEN", "AEXX", "IVDW", "LDAU", "LDAUTYPE", "LDAUL", "LDAUU", "LDAUJ",
-    "ICHARG", "PREC", "LREAL", "LASPH", "ALGO", "NELM", "KSPACING",
+    "ICHARG", "PREC", "LREAL", "LASPH", "ALGO", "NELM", "KSPACING", "VDW_S6", "VDW_S8", "VDW_A1", "VDW_A2",
 })
 
 

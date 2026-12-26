@@ -11,7 +11,8 @@ Three parts, kept separate:
 * ``methods``: method-dependent references (functional, PAW, dispersion, DFT+U, smearing, band paths).
   A rule that holds only for particular package releases (the band-path convention is a pymatgen-core
   default) carries ``applies``: verified version ranges with the source each was read in. Outside every
-  range, or without recorded versions, the rule is not applied and the text says so.
+  range, or without recorded versions, the rule is not applied and the text says so. A rule that waits
+  for a pending reference lists it in ``pending_cite`` (never ``cite``); the text says it is pending.
 
 Every rule here assumes VASP: BMD Compute runs VASP only. A second code needs rules of its own; it
 must not inherit these.
