@@ -211,6 +211,17 @@ report a missing `INPUT.txt`; it starts the algorithm and crashes with an
 `IndexError` in `calculate_formation_energies`. bmd-compute must always write
 a complete, validated `INPUT.txt`.
 
+"Complete" means every keyword bmd-compute relies on
+(`backend/structure_search/input_writer.py`: composition, cell sizes,
+population, generations, stopping criterion, optional seed, pressure, the
+ladder's `abinitioCode` and `KresolStart`, and the execution settings).
+Keywords it does not write take USPEX 25.0's defaults; in particular the
+variation-operator fractions (the `frac…` keywords) are USPEX 25.0's
+defaults. The `input_writer` docstring's "never leaves a
+value to a USPEX default" refers to the keywords it writes; correcting that
+docstring changes the runtime package digest, so it waits for a `backend/`
+change.
+
 Tools inside the image: `sh`, `bash`, `flock`, `timeout`, `sleep`, `tail`,
 `awk` present; `python3` and `srun` missing.
 

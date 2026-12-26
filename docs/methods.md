@@ -19,7 +19,8 @@ Only execution evidence, read from the completed run directory
 | Phonon force settings | the `vasprun.xml` header of the first `phonon_static_<i>_of_<N>` calculation |
 | Phonopy version, symmetry tolerance, supercell matrix and size, displacements | `phonopy.yaml` of the phonon analysis |
 | Phonon DOS integration method | first line of `phonon_dos.yaml` |
-| Package versions (atomate2, pymatgen, SeeK-path, Phonopy) | `runtime_environment.json` (POWER, at execution); for runs without it, the parity-checked `runtime_parity` versions in `submission.json` |
+| Band-structure starting cell and k-point labels | the `initialpos` structure in the band stage's `vasprun.xml` header; the labels in its `KPOINTS` (or `KPOINTS.gz`) |
+| Package versions (atomate2, pymatgen, pymatgen-core, spglib, SeeK-path, Phonopy) | `runtime_environment.json` (POWER, at execution); for runs without it, the parity-checked `runtime_parity` versions in `submission.json` |
 | Geometry-convergence check | the result's existing `geometry_convergence` summary |
 | Whether the final relaxation converged (as its vasprun.xml shows), and its final cell | the result's `geometry_relaxation` diagnostic, or (older runs) the result's own convergence flags and final structure when the reported output is that relaxation |
 
@@ -39,9 +40,10 @@ say how publication figures were made.
 ### Where it runs
 
 `publication_methods/` is a web-service package outside `backend/`, so it is
-not part of the runtime package staged to POWER: the runtime manifest (80
-files, `09f75d91…`) and every prepared attempt are unchanged, and nothing in
-`backend/` imports it. Results load exactly as before
+not part of the runtime package staged to POWER: the runtime manifest and
+every prepared attempt are unchanged (pinned by
+`tests/test_methods.py::test_the_methods_package_stays_outside_the_runtime_package`;
+86 files, `594603c9…` at v1.10.0), and nothing in `backend/` imports it. Results load exactly as before
 (`backend.results.load_results_for_completed_job`). The page handlers then
 call `publication_methods.context.with_methods`, which:
 
@@ -62,6 +64,32 @@ A setting that was not recorded is left out of the prose and listed under
 **Check before use**, never filled with an assumed value. The same list flags
 pending references, versions without verified citation guidance, and a stage
 whose executed functional differs from its specification.
+
+**Band paths.** The electronic band path is the Setyawan–Curtarolo path
+because that is pymatgen-core's `HighSymmKpath` default and atomate2 passes
+no `kpath_kwargs`: a property of particular releases, not of BMD Compute.
+The text therefore names and cites that convention only when the recorded
+pymatgen-core and atomate2 versions are inside the verified range of the
+`electronic_kpath` rule (`applies` in the registry; today exactly
+pymatgen-core 2026.7.16 and atomate2 0.1.5) and no label in the stage's
+`KPOINTS` falls outside the convention's label set (read from pymatgen-core's
+`KPathSetyawanCurtarolo`). Labels can only rule the convention out; they
+never establish it. Otherwise the text says "along a high-symmetry k-point
+path", cites nothing for it, and says why under **Check before use**.
+When the convention is named, the web service also checks whether the
+stage's starting cell was the convention's standard primitive cell, with
+pymatgen-core's own comparison (`KPathSetyawanCurtarolo`,
+`HighSymmKpath`'s default tolerances; `publication_methods/standard_cell.py`),
+and flags a cell that differs: pymatgen generates the path for whatever cell
+it is given, and BMD does not standardise it. The check runs only when the
+service has the pymatgen-core and spglib versions recorded for the run;
+otherwise it says it could not be checked (lab decision, Lee Burton,
+26 Dec 2026). Nothing runs on POWER for it.
+
+**VASP only.** BMD Compute runs VASP only (Lee Burton, 26 Dec 2026), and
+every citation rule in the registry assumes VASP: the executed settings are
+read from `vasprun.xml`, and the method rules are keyed to VASP tags. A
+second code would need rules of its own and must not inherit these.
 
 **Recorded, not installed, versions.** Citations follow the version recorded
 for the calculation. For Phonopy that is the version that wrote
@@ -84,7 +112,10 @@ are never used.
   Togo & Tanaka (2015) and Togo (2023, JPSJ); 2.20.0 to 4.11.0 (including
   4.8.1), Togo et al. (2023, JPCM) and Togo (2023, JPSJ).
 - `methods`: method-dependent references (PAW, functionals, D3, DFT+U,
-  smearing, band paths).
+  smearing, band paths). A rule that holds only for particular releases
+  carries `applies`, verified version ranges with the source each was read
+  in; like software guidance, a range is widened only after the new release
+  has been read, and the lock refuses an unverified change.
 
 Selection is offline and deterministic; numbering is by first mention and a
 reference shared by several stages or software has one number.

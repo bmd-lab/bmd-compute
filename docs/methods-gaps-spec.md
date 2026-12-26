@@ -1,8 +1,22 @@
 # Publication Methods for every result: gap specification
 
-Status: **specification only, for review.** Nothing here is implemented.
-Approved for specification by Lee Burton ("Spec it"). Prepared by Claude, an
-AI agent, from `main` at `1588592` (v1.10.0).
+Status: **specification, decided 26 Dec 2026** (section 10a). PR 1 (gap 5,
+gap 2 with the standard-cell check, and the two stale statements) is
+implemented on this branch; the rest is not. Approved for specification by
+Lee Burton ("Spec it"). Prepared by Claude, an AI agent, from `main` at
+`1588592` (v1.10.0).
+
+**Purpose.** Lee Burton has set the principle that "everything in bmd needs
+to be built around the methods laid down in bmd-compute". The Methods output
+is therefore the record the rest of BMD cites for how a result was made, not
+a convenience for papers: it must be complete for every result bmd-compute
+generates, and every statement in it must trace to recorded evidence.
+
+**VASP only.** "bmd-compute is only set up to work with vasp currently"
+(Lee Burton, 26 Dec 2026). Every citation rule in the registry, and every
+design below, assumes VASP: settings are read from `vasprun.xml` and rules are
+keyed to VASP tags. A second code would need its own evidence reader and
+rules, and must not inherit these silently.
 
 Requirement (Lee Burton): "bmd-compute upon completion is supposed to provide
 a publication output for anything succesfully generated". The criteria are the
@@ -334,14 +348,22 @@ today's pinned stack, but it is not evidence-based:
    label outside the Setyawan–Curtarolo vocabulary (held as data beside the
    rule, from the paper's tables, verified with it) suppresses the citation
    and adds a note. With missing labels the version gate alone decides.
-4. **Standard cell.** While the version gate passes, a note is added once
-   for band structures: "The Setyawan–Curtarolo path is defined for the
-   standard primitive cell; the calculation used the cell it was given,
-   which was not standardised." Question 2 covers whether to go further.
+4. **Standard cell** (decided, question 2: a service-side check). When the
+   convention is named, the web service compares the band stage's recorded
+   starting cell (`initialpos` in its `vasprun.xml` header) with the
+   Setyawan–Curtarolo standard primitive cell, using pymatgen-core's own
+   construction and comparison (`KPathSetyawanCurtarolo`, `numpy.allclose`
+   of the lattice matrices, `HighSymmKpath`'s default tolerances, which are
+   what ran). A cell that differs gets a "Check before use" note. The check
+   runs only when the service has the pymatgen-core and spglib versions
+   recorded for the run; otherwise the note says it could not be checked.
+   Nothing runs on POWER and the runtime digest is unchanged
+   (`publication_methods/standard_cell.py`).
 
 **Files:** `publication_methods/citations.json`, `citations.lock.json`,
-`registry.py` (the `applies` schema and checks), `render.py` and
-`evidence.py` (labels).
+`registry.py` (the `applies` and `label_vocabulary` schema and checks,
+`method_applies`), `render.py` (`band_path_phrase`), `evidence.py` (labels
+and starting cell of band stages), `standard_cell.py` (new).
 
 **Tests:**
 
@@ -614,6 +636,29 @@ Each question has a recommendation, which is the agent's.
 
    Then verify the references (on a networked machine, and on POWER for the
    USPEX manual).
+
+## 10a. Decisions (Lee Burton, 26 Dec 2026)
+
+Asked "Accept the Methods-spec recommendations, with the cell check for
+Q2?", Lee answered: "Yes, with the check".
+
+- Questions 1 and 4–9: as recommended above.
+- Question 2, changed: a **service-side standard-cell check** (section 3,
+  design point 4), not a fixed note.
+- Band-path convention: Lee confirmed the pymatgen default
+  (Setyawan–Curtarolo), with no switch to Hinuma et al. paths: "band paths
+  is pymatgen default" (Lee Burton, 26 Dec 2026).
+- Question 3 (wording for the MP U values, fitted with MP's POTCARs and used
+  here with the atomate2/PBE_64 datasets): **open**. Lee is undecided, so it
+  is not resolved in PR 1 and gap 3 waits on it.
+- The two stale statements of section 11 are fixed in PR 1, docs only. The
+  `input_writer` docstring is in `backend/`, so editing it would change the
+  runtime digest; PR 1 corrects the statement in `docs/structure_search.md`
+  instead and leaves the docstring for a later `backend/` change.
+- VASP-only scope and the purpose of the Methods output: recorded at the top
+  of this document.
+- USPEX citations stay pending: reading the USPEX 25.0 manual on POWER is
+  not yet approved.
 
 ## 11. Noticed in passing (not part of this spec)
 

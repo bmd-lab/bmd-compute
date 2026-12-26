@@ -446,12 +446,19 @@ def test_pbe_band_structure_path_and_explicit_hse_band_kpoints(tmp_path):
     evidence = ev.collect_methods_evidence({"run_dir": str(tmp_path), "stages": [
         {"index": 1, "stage_type": "static", "theory": "pbe", "modifiers": [], "dir": str(tmp_path / "s1")},
         {"index": 2, "stage_type": "band_structure", "theory": "hse06", "modifiers": [], "dir": str(tmp_path / "s2")}]})
-    methods = build_methods(evidence, result={"status": "success"})
+    # The band-path convention is named only from recorded versions (tests/test_methods_band_path.py).
+    pinned = {"runtime_parity": {"packages": {"pymatgen-core": "2026.7.16", "atomate2": "0.1.5", "spglib": "2.7.0"}}}
+    methods = build_methods(evidence, result={"status": "success"}, submission_spec=pinned,
+                            cell_check=lambda structure, versions: {"status": "matches"})
     assert "PBE (PBE) [" not in methods["paragraphs"][0]
     assert "for the static calculations" in methods["paragraphs"][0]
     assert "for the band-structure calculations" in methods["paragraphs"][0]
     assert ("The HSE06 band structure was computed self-consistently, with 40 zero-weight k-points along the "
             "high-symmetry path of Setyawan and Curtarolo [") in methods["paragraphs"][1]
+    unrecorded = build_methods(evidence, result={"status": "success"})
+    assert ("with 40 zero-weight k-points along a high-symmetry k-point path added to the weighted mesh"
+            in unrecorded["paragraphs"][1])
+    assert "Setyawan" not in unrecorded["text"]
 
 
 def test_unreadable_outputs_give_no_methods_text(tmp_path):
