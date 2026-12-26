@@ -1,6 +1,9 @@
 # Moving the BMD standard from PBE(+U) to r2SCAN: specification
 
-Status: **specification only, nothing implemented, nothing submitted.**
+Status: **specification, decided 26 Dec 2026**: Lee Burton accepted all 14
+recommendations of section 11 ("i agree with all of them", 26 Dec 2026).
+Nothing is implemented and nothing is submitted. The stopgap PR (section 9)
+comes first; the implementation PRs follow in the order of section 10.
 Approved for specification by Lee Burton on 26 Dec 2026 ("but yes start a
 new session and begin please", after "look its a lull between christmas and
 new year, this is probably the best time to actually do a leap forward like
@@ -619,6 +622,10 @@ PRs 1 and 2 can start now; 3 waits on question 3; 4 waits on questions
 ## 11. Questions for Lee
 
 Each question has a recommendation, which is the agent's.
+
+**Decided (Lee Burton, 26 Dec 2026): every recommendation below is accepted
+as it stands** ("i agree with all of them", answering a summary of this
+section that asked whether he accepted the 14 recommendations).
 
 1. **Wording of the standard.** (a) "MP r2SCAN input set (`MP24RelaxSet`),
    applied consistently, with BMD's stricter convergence settings where they
