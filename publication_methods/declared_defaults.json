@@ -80,6 +80,16 @@
    "citation": "pending: the source papers of these values are not yet verified (docs/methods-gaps-spec.md sections 4 and 8; question 3 is open)",
    "live": {
     "mprelaxset_yaml_sha256": "c9b0a519588fb3709509a9f9964632692584905e2961a0fe2e5f657561913083",
+   "mprelaxset_potcars": {
+    "Co": "Co",
+    "Cr": "Cr_pv",
+    "Fe": "Fe_pv",
+    "Mn": "Mn_pv",
+    "Mo": "Mo_pv",
+    "Ni": "Ni_pv",
+    "V": "V_pv",
+    "W": "W_pv"
+   },
     "ldauu": {
      "F": {
       "Co": 3.32,

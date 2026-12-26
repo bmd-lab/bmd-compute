@@ -144,6 +144,9 @@ def test_dft_u_values_live():
     yaml_path = Path(pymatgen_vasp.__file__).resolve().parent / "MPRelaxSet.yaml"
     assert hashlib.sha256(yaml_path.read_bytes()).hexdigest() == live["mprelaxset_yaml_sha256"]
     assert MPRelaxSet.CONFIG["INCAR"]["LDAUU"] == live["ldauu"]
+    # The PAW datasets the Materials Project fitted these values with (named in the Methods DFT+U clause).
+    assert {el: MPRelaxSet.CONFIG["POTCAR"][el] for el in live["mprelaxset_potcars"]} == live["mprelaxset_potcars"]
+    assert set(live["mprelaxset_potcars"]) == set(live["ldauu"]["O"]) == set(live["ldauu"]["F"])
 
 
 def test_starting_magnetic_moments_live():

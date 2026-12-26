@@ -1745,11 +1745,16 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                     <div class="summary-line">Raw energies with no correction scheme, from the statics above that pass the compatibility check (same recipe policy, PBE with PBE_64 POTCARs, the static k-point rule, spin-polarised, no dispersion correction, converged, and one POTCAR and one +U value per element).</div>
                 </div>
                 <div class="stage-status">
-                    {% if hull.status == "ok" %}<span class="pill ready">Built</span>{% else %}<span class="pill warning">Not enough data</span>{% endif %}
+                    {% if hull.status == "ok" %}<span class="pill ready">Built</span>{% elif hull.status == "mixed_treatments" %}<span class="pill warning">Not built</span>{% else %}<span class="pill warning">Not enough data</span>{% endif %}
                 </div>
             </div>
             {% if hull.status == "empty" %}
             <p class="summary-line" data-phase-diagram-empty>No finished static passes the compatibility check, so no hull can be built.</p>
+            {% elif hull.status == "mixed_treatments" %}
+            <div data-phase-diagram-mixed>
+                <p class="summary-line">No hull is built: these statics cannot share one diagram.</p>
+                <ul>{% for message in hull.conflicts %}<li>{{ message }}</li>{% endfor %}</ul>
+            </div>
             {% elif hull.status == "missing_endpoints" %}
             <p class="summary-line" data-phase-diagram-missing>The hull needs an energy for each pure element. Missing: {{ hull.missing_endpoints | join(", ") }}.</p>
             {% else %}

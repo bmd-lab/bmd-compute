@@ -26,18 +26,21 @@ Per-run requirements (a missing value is a mismatch, never a match):
 
 Consistency across the hull: for each element, all runs containing it must
 use the same POTCAR and the same +U value (no +U counts as 0). Mixing GGA and
-GGA+U energies needs a correction scheme, which v1 deliberately does not
-apply. Where runs disagree, the treatment used by most runs is kept (ties: the
-larger U, then the alphabetically first POTCAR) and the others are excluded
-with the reason.
+GGA+U energies needs a correction scheme, which BMD deliberately does not
+apply. Where the runs that pass the per-run checks disagree, **no hull is
+built**: ``treatment_conflicts`` lists every disagreement and the service
+refuses the diagram with that list (Lee Burton, 26 Dec 2026, r2SCAN spec
+section 9.1). Until then the minority treatment was dropped silently, which
+either removed a metal endpoint (no diagram) or removed every oxide (a
+diagram without the compounds asked about). A +U value or POTCAR that cannot
+be read is a per-run reason, never a match.
 """
 
 from __future__ import annotations
 
 import math
-from collections import Counter
 from dataclasses import dataclass, field
-from typing import Any, Iterable
+from typing import Any, Mapping
 
 from backend.calculations.phase_diagram_recipe import POLICY as REQUIRED_RECIPE
 REQUIRED_POTCAR_FUNCTIONAL = "PBE_64"
@@ -62,6 +65,11 @@ REASON_POTCAR_SET = f"POTCAR set is not {REQUIRED_POTCAR_FUNCTIONAL}"
 REASON_KPOINTS_OLD = "static k-mesh predates the 0.020 Å⁻¹ standard"
 REASON_KPOINTS_OVERRIDDEN = "static k-mesh overridden; does not follow the 0.020 Å⁻¹ standard"
 REASON_NO_ENERGY = "no final energy"
+REASON_U_UNREADABLE = "+U values could not be read"
+REASON_POTCAR_UNREADABLE = "POTCARs could not be read"
+
+CONFLICT_DFT_U = "dft_u"
+CONFLICT_POTCAR = "potcar"
 
 
 @dataclass
@@ -208,52 +216,92 @@ def per_run_reasons(record: RunRecord) -> list[str]:
     kpoint_reason = static_kpoint_rule_reason(outputs.get("kpoints_text"), outputs.get("initial_lattice"))
     if kpoint_reason:
         reasons.append(kpoint_reason)
+    elements = set(record.composition)
+    potcars = potcar_by_element(outputs)
+    if not elements <= set(potcars):
+        reasons.append(REASON_POTCAR_UNREADABLE)
+    elif not all(math.isfinite(u) for u in u_by_element(outputs).values()):
+        reasons.append(REASON_U_UNREADABLE)
     return reasons
 
 
-def _majority(values: Iterable, *, tie_key) -> Any:
-    counts = Counter(values)
-    return sorted(counts.items(), key=lambda item: (-item[1], tie_key(item[0])))[0][0]
-
-
 def select_hull_runs(records: list[RunRecord]) -> tuple[list[RunRecord], list[RunRecord]]:
-    """Split records into (on the hull, excluded); excluded ones carry reasons."""
+    """Split records into (passing the per-run checks, excluded); excluded ones carry reasons.
+
+    The runs that pass may still disagree with each other on +U or POTCAR;
+    ``treatment_conflicts`` decides whether they can share one hull.
+    """
 
     for record in records:
         record.reasons = per_run_reasons(record)
-    candidates = [record for record in records if not record.reasons]
-
-    elements = sorted({element for record in candidates for element in record.composition})
-    for element in elements:
-        holders = [record for record in candidates if element in record.composition]
-        u_values = {id(r): u_by_element(r.outputs).get(element, float("nan")) for r in holders}
-        finite = [round(u, 6) for u in u_values.values() if math.isfinite(u)]
-        chosen_u = _majority(finite, tie_key=lambda u: -u) if finite else None
-        potcars = {id(r): potcar_by_element(r.outputs).get(element) for r in holders}
-        known = [p for p in potcars.values() if p]
-        chosen_potcar = _majority(known, tie_key=lambda p: p) if known else None
-        for record in holders:
-            u = u_values[id(record)]
-            if chosen_u is None or not math.isfinite(u) or abs(u - chosen_u) > _U_TOLERANCE:
-                record.reasons.append(
-                    f"{element} +U = {u:g} eV differs from the {chosen_u:g} eV used by the other runs"
-                    " (GGA and GGA+U energies are not mixed)"
-                    if chosen_u is not None and math.isfinite(u)
-                    else f"{element} +U value could not be read"
-                )
-            potcar = potcars[id(record)]
-            if chosen_potcar is None or potcar != chosen_potcar:
-                record.reasons.append(
-                    f"{element} POTCAR {potcar or 'unknown'} differs from {chosen_potcar} used by the other runs"
-                )
-        candidates = [record for record in candidates if not record.reasons]
-
     on_hull = [record for record in records if not record.reasons]
     excluded = [record for record in records if record.reasons]
     return on_hull, excluded
 
 
+def _u_label(u: float) -> str:
+    return f"{u:g} eV"
+
+
+def treatment_conflicts(records: list[RunRecord]) -> list[dict[str, Any]]:
+    """Every element whose runs disagree on +U or on POTCAR; empty if they may share a hull.
+
+    Each conflict is ``{"element", "kind", "groups"}``, where ``kind`` is
+    ``CONFLICT_DFT_U`` or ``CONFLICT_POTCAR`` and ``groups`` maps each value
+    (``"5.3 eV"``, ``"0 eV"`` or a POTCAR label) to the runs using it, in the
+    order given. Run ``per_run_reasons`` first: unreadable values are per-run
+    reasons, not conflicts.
+    """
+
+    conflicts: list[dict[str, Any]] = []
+    elements = sorted({element for record in records for element in record.composition})
+    for element in elements:
+        holders = [record for record in records if element in record.composition]
+        by_u: dict[float, list[RunRecord]] = {}
+        by_potcar: dict[str, list[RunRecord]] = {}
+        for record in holders:
+            u = round(u_by_element(record.outputs).get(element, float("nan")), 6)
+            match = next((known for known in by_u if abs(known - u) <= _U_TOLERANCE), u)
+            by_u.setdefault(match, []).append(record)
+            by_potcar.setdefault(str(potcar_by_element(record.outputs).get(element)), []).append(record)
+        if len(by_u) > 1:
+            conflicts.append({
+                "element": element,
+                "kind": CONFLICT_DFT_U,
+                "groups": {_u_label(u): runs for u, runs in sorted(by_u.items())},
+            })
+        if len(by_potcar) > 1:
+            conflicts.append({
+                "element": element,
+                "kind": CONFLICT_POTCAR,
+                "groups": dict(sorted(by_potcar.items())),
+            })
+    return conflicts
+
+
+def conflict_message(conflict: Mapping[str, Any], describe=lambda record: record.job_id) -> str:
+    """One sentence for a conflict; ``describe`` names a run (default: its job ID)."""
+
+    element = conflict["element"]
+    groups = "; ".join(
+        f"{value}: {', '.join(describe(record) for record in runs)}"
+        for value, runs in conflict["groups"].items()
+    )
+    if conflict["kind"] == CONFLICT_DFT_U:
+        return (
+            f"{element}: the statics use different +U values ({groups}). BMD does not mix GGA and GGA+U "
+            "energies and applies no correction scheme, so no hull is built. The r2SCAN standard in "
+            "preparation removes +U and this limitation."
+        )
+    return (
+        f"{element}: the statics use different POTCARs ({groups}). Energies from different PAW "
+        "datasets are not comparable, so no hull is built."
+    )
+
+
 __all__ = [
+    "CONFLICT_DFT_U",
+    "CONFLICT_POTCAR",
     "HULL_REQUIRED_STATIC_KPOINT_RULES",
     "REQUIRED_POTCAR_FUNCTIONAL",
     "REQUIRED_RECIPE",
@@ -262,5 +310,7 @@ __all__ = [
     "rule_mesh",
     "select_hull_runs",
     "static_kpoint_rule_reason",
+    "conflict_message",
+    "treatment_conflicts",
     "u_by_element",
 ]

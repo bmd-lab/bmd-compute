@@ -431,6 +431,8 @@ def test_hse06_soc_dft_u_and_d3_treatments_and_their_references(tmp_path):
     assert "HSE06 screened hybrid functional" in general
     assert "spin–orbit coupling (non-collinear)" in general
     assert "Dudarev et al. [" in general and "U_eff = 5.3 eV on Ni d" in general
+    # 5.3 eV is not MP's Ni value (6.2 eV), so no source is claimed for it.
+    assert "Materials Project GGA+U values" not in general
     assert "DFT-D3 dispersion correction with Becke–Johnson damping" in general
     assert "PAW_PBE Ni_pv 06Sep2000 and PAW_PBE O 08Apr2002 datasets" in general
     keys = {r["key"] for r in methods["references"]}
@@ -707,3 +709,27 @@ def test_without_the_relaxation_diagnostic_the_reported_relaxation_is_used(tmp_p
     static = {"ionic_convergence": True, "electronic_convergence": True}
     from publication_methods.render import final_relaxation_record
     assert final_relaxation_record(static, ["relax", "static"]) is None
+
+
+def _dft_u_static_methods(tmp_path, u_values, potcars):
+    static = {"ENCUT": 620.0, "EDIFF": 1e-06, "ISMEAR": -5, "SIGMA": 0.05, "NSW": 0, "ISPIN": 2,
+              "LDAU": True, "LDAUTYPE": 2, "LDAUL": [2, -1], "LDAUU": u_values, "LDAUJ": [0.0, 0.0]}
+    (tmp_path / "s1").mkdir()
+    (tmp_path / "s1" / "vasprun.xml").write_text(vasprun_header_xml(static, potcars=potcars), encoding="utf-8")
+    evidence = ev.collect_methods_evidence({"run_dir": str(tmp_path), "stages": [
+        {"index": 1, "stage_type": "static", "theory": "pbe", "modifiers": ["dft_u"], "dir": str(tmp_path / "s1")}]})
+    return build_methods(evidence, result={"status": "success"})["paragraphs"][0]
+
+
+def test_mp_u_values_are_named_with_the_datasets_they_were_fitted_with(tmp_path):
+    general = _dft_u_static_methods(tmp_path, [5.3, 0.0], ((1, "Fe", "PAW_PBE Fe 06Sep2000"),
+                                                          (1, "O", "PAW_PBE O 08Apr2002")))
+    assert ("U_eff = 5.3 eV on Fe d; the U values are the Materials Project GGA+U values (pymatgen-core "
+            "MPRelaxSet.yaml), which the Materials Project fitted with its own PAW datasets (Fe_pv), "
+            "not with the Fe dataset used here)") in general
+
+
+def test_mp_u_values_with_mp_datasets_claim_no_difference(tmp_path):
+    general = _dft_u_static_methods(tmp_path, [3.32, 0.0], ((1, "Co", "PAW_PBE Co 06Sep2000"),
+                                                           (1, "O", "PAW_PBE O 08Apr2002")))
+    assert "fitted with its own PAW datasets (Co))" in general and "used here" not in general

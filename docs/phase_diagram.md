@@ -75,7 +75,14 @@ relaxed a structure (GGA, GGA+U or r2SCAN geometries are all accepted). The
    are read on POWER (read-only), checked for compatibility (recipe policy, no
    `IVDW`, spin-polarised, PBE with PBE_64, the static k-point rule, converged,
    one POTCAR and one +U per element) and combined with pymatgen's
-   `PhaseDiagram`. Raw energies, no correction scheme.
+   `PhaseDiagram`. Raw energies, no correction scheme. If the statics that
+   pass the per-run checks disagree on +U or on POTCAR for any element (for
+   example Fe metal without +U and Fe oxides with MP's 5.3 eV), **no hull is
+   built**: the page lists each disagreement and the statics on each side.
+   Nothing is dropped silently (Lee Burton, 26 Dec 2026,
+   `docs/r2scan-standard-spec.md` section 9.1; until then the majority value
+   was kept and the minority excluded, which removed either the metal
+   endpoint or every oxide).
 
 **Reuse:** a static is reused only from an earlier phase-diagram group, with
 the same recipe policy and resolved settings, on a structure that matches
