@@ -105,7 +105,7 @@ from backend.workflow_summary import (
     workflow_label_from_spec,
 )
 from backend.structure_search.planning import StructureSearchPlanRequest, plan_structure_search
-from publication_methods.context import with_methods
+from publication_methods.context import with_methods, with_search_methods
 from compute_api.router import build_machine_api_router
 from compute_api import structure_search_browser
 from compute_api import structure_search_browser_finalists as finalists_browser
@@ -1898,6 +1898,7 @@ def _structure_search_page(request: Request, attempt_id: str, *, error=None, sta
     context["error"] = error
     context["finalists"] = finalists_browser.view(attempt_id)
     context["finalists_submission_enabled"] = structure_search_browser.execution_enabled()
+    context = with_search_methods(context, attempt_id)
     return templates.TemplateResponse(
         request=request,
         name="index.html",

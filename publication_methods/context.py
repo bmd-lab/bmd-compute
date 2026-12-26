@@ -21,6 +21,7 @@ from typing import Callable
 
 LOGGER = logging.getLogger(__name__)
 EVIDENCE_SOURCE = Path(__file__).with_name("evidence.py")
+SEARCH_EVIDENCE_SOURCE = Path(__file__).with_name("search_evidence.py")
 EVIDENCE_JSON_START = "__BMD_METHODS_EVIDENCE_START__"
 EVIDENCE_JSON_END = "__BMD_METHODS_EVIDENCE_END__"
 EVIDENCE_TIMEOUT_S = 120
@@ -191,3 +192,124 @@ def with_methods(
 def clear_methods_cache() -> None:
     with _CACHE_LOCK:
         _CACHE.clear()
+        _SEARCH_CACHE.clear()
+
+
+# ----------------------------------------------------------------- structure searches
+
+_SEARCH_CACHE: OrderedDict[str, dict] = OrderedDict()
+
+
+def remote_search_evidence_source(search_dir: str, finalist_contexts: dict[str, dict]) -> str:
+    """One self-contained script: the search's evidence and every finished finalist static's evidence."""
+
+    search_json = json.dumps({"search_dir": search_dir}, sort_keys=True, allow_nan=False)
+    finalists_json = json.dumps(finalist_contexts, sort_keys=True, allow_nan=False)
+    return (
+        methods_evidence_source()
+        + "\n\n" + SEARCH_EVIDENCE_SOURCE.read_text(encoding="utf-8")
+        + "\n\nif __name__ == '__main__':\n"
+        + "    _methods_evidence = {\n"
+        + f"        'search': collect_search_evidence(_methods_json.loads({search_json!r})),\n"
+        + "        'finalists': {key: collect_methods_evidence(value) for key, value in\n"
+        + f"                      _methods_json.loads({finalists_json!r}).items()}},\n"
+        + "    }\n"
+        + f"    print({EVIDENCE_JSON_START!r})\n"
+        + "    print(_methods_json.dumps(_methods_evidence, separators=(',', ':'), allow_nan=False))\n"
+        + f"    print({EVIDENCE_JSON_END!r})\n"
+    )
+
+
+def finalist_contexts(finalists: dict | None) -> dict[str, dict]:
+    """Finished finalist statics (one static stage in each output directory), keyed by finalist."""
+
+    contexts = {}
+    for member in (finalists or {}).get("members") or []:
+        output_dir = str(member.get("output_dir") or "").rstrip("/")
+        if not output_dir or (member.get("outputs") or {}).get("energy_ev_per_atom") is None:
+            continue
+        contexts[str(member["key"])] = {"run_dir": output_dir, "stages": [{
+            "index": 1, "stage_type": "static", "theory": None,
+            "modifiers": sorted((member.get("plan") or {}).get("modifiers") or []), "dir": output_dir}]}
+    return contexts
+
+
+def _search_cache_key(attempt_id: str, finalists: dict | None) -> str:
+    members = (finalists or {}).get("members") or []
+    finished = sorted(str(m.get("key")) for m in members
+                      if (m.get("outputs") or {}).get("energy_ev_per_atom") is not None)
+    return "|".join([attempt_id, str((finalists or {}).get("status")), str((finalists or {}).get("updated_at")),
+                     ",".join(finished)])
+
+
+def search_plan_and_location(attempt_id: str) -> tuple[dict, dict, str]:
+    """The frozen plan record (checked against the attempt's digest), the cluster and the search directory."""
+
+    from backend.structure_search.search_plan import PLAN_FILE, load_plan_text
+    from backend.structure_search.staging import SEARCH_SUBDIR
+    from compute_api.structure_search_browser import BrowserSearchStore
+    from compute_api.structure_search_execution import SearchAttemptLedger
+
+    store = BrowserSearchStore.from_environment()
+    ledger = SearchAttemptLedger(store.root)
+    record = ledger.read(attempt_id)
+    if not record or record.get("state") != "SEARCH_COMPLETED":
+        raise RuntimeError("the search has not completed")
+    directory = ledger.preparations_dir / record["attempt_id"] / record["preparation"]["directory"]
+    plan = load_plan_text((directory / PLAN_FILE).read_text(encoding="utf-8"))
+    if plan.digest != record["plan_digest"]:
+        raise RuntimeError("the frozen plan does not match the attempt's plan digest")
+    spec = record["staging"]["spec"]
+    return plan.record, spec["cluster"], posixpath.join(str(spec["paths"]["run_dir"]).rstrip("/"), SEARCH_SUBDIR)
+
+
+def collect_search_evidence(attempt_id: str, finalists: dict | None, *,
+                            runner_factory: Callable | None = None) -> tuple[dict, dict, dict]:
+    """The plan, the search evidence and the finalist evidence, with one read-only remote command."""
+
+    from backend.config import DEFAULT_REMOTE_PYTHON
+    from backend.remote_runtime import connected_remote_runner, connection_profile_from_cluster
+    from compute_api import execution
+
+    plan, cluster, search_dir = search_plan_and_location(attempt_id)
+    with connected_remote_runner(profile=connection_profile_from_cluster(cluster),
+                                 runner_factory=runner_factory or execution.RUNNER_FACTORY) as runner:
+        command = runner.run_python(remote_search_evidence_source(search_dir, finalist_contexts(finalists)),
+                                    python=DEFAULT_REMOTE_PYTHON, check=False, timeout_s=EVIDENCE_TIMEOUT_S)
+    if not command.ok:
+        raise RuntimeError(f"the search evidence collector exited with code {command.returncode}")
+    evidence = evidence_from_stdout(command.stdout)
+    return plan, evidence.get("search") or {}, evidence.get("finalists") or {}
+
+
+def with_search_methods(view_context: dict, attempt_id: str, *, collect: Callable | None = None) -> dict:
+    """``view_context`` (a structure-search page context) with ``methods`` added once the search has
+    completed and its results are fetched. Never raises: any failure leaves the page as it was.
+
+    ``collect``: ``(attempt_id, finalists) -> (plan, search_evidence, finalist_evidence)``; injectable
+    for tests (default :func:`collect_search_evidence`).
+    """
+
+    if not isinstance(view_context, dict) or view_context.get("state") != "SEARCH_COMPLETED" \
+            or not view_context.get("results") or "methods" in view_context:
+        return view_context
+    finalists = view_context.get("finalists")
+    key = _search_cache_key(attempt_id, finalists)
+    with _CACHE_LOCK:
+        if key in _SEARCH_CACHE:
+            _SEARCH_CACHE.move_to_end(key)
+            return {**view_context, "methods": deepcopy(_SEARCH_CACHE[key])}
+    try:
+        from publication_methods.search_render import build_search_methods
+
+        plan, search_evidence, finalist_evidence = (collect or collect_search_evidence)(attempt_id, finalists)
+        methods = build_search_methods(plan, search_evidence, finalists, finalist_evidence)
+    except Exception:
+        LOGGER.exception("The structure-search Methods could not be built; the page is shown without them.")
+        return view_context
+    if methods.get("status") in ("complete", "review"):
+        with _CACHE_LOCK:
+            _SEARCH_CACHE[key] = deepcopy(methods)
+            while len(_SEARCH_CACHE) > CACHE_MAX_ENTRIES:
+                _SEARCH_CACHE.popitem(last=False)
+    return {**view_context, "methods": methods}

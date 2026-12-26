@@ -1005,19 +1005,91 @@
    }
   },
   "oganov2006_uspex": {
-   "status": "pending",
-   "label": "Oganov & Glass, J. Chem. Phys. 124, 244704 (2006)",
-   "doi_candidate": "10.1063/1.2210932"
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Oganov",
+     "A. R."
+    ],
+    [
+     "Glass",
+     "C. W."
+    ]
+   ],
+   "title": "Crystal structure prediction using ab initio evolutionary techniques: Principles and applications",
+   "journal": "J. Chem. Phys.",
+   "volume": "124",
+   "issue": "24",
+   "pages": "244704",
+   "year": 2006,
+   "doi": "10.1063/1.2210932",
+   "verified": {
+    "source": "Crossref record of the DOI (title, authors, journal, volume, issue, pages, year; title markup removed, journal abbreviated); matches the reference as given in the USPEX 25.0 manual (uspex_manual_english_v2025.pdf, 2,573,049 bytes), section 2.2 'Necessary citations', printed page 14: its refs 2, 13 and 18 ('you must cite the original papers'); read from the BMD library copy, 26 Dec 2026",
+    "date": "2026-12-26"
+   }
   },
   "oganov2011_uspex": {
-   "status": "pending",
-   "label": "Oganov, Lyakhov & Valle, Acc. Chem. Res. 44, 227 (2011)",
-   "doi_candidate": "10.1021/ar1001318"
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Oganov",
+     "A. R."
+    ],
+    [
+     "Lyakhov",
+     "A. O."
+    ],
+    [
+     "Valle",
+     "M."
+    ]
+   ],
+   "title": "How Evolutionary Crystal Structure Prediction Works—and Why",
+   "journal": "Acc. Chem. Res.",
+   "volume": "44",
+   "issue": "3",
+   "pages": "227–237",
+   "year": 2011,
+   "doi": "10.1021/ar1001318",
+   "verified": {
+    "source": "Crossref record of the DOI (title, authors, journal, volume, issue, pages, year; title markup removed, journal abbreviated); matches the reference as given in the USPEX 25.0 manual (uspex_manual_english_v2025.pdf, 2,573,049 bytes), section 2.2 'Necessary citations', printed page 14: its refs 2, 13 and 18 ('you must cite the original papers'); read from the BMD library copy, 26 Dec 2026",
+    "date": "2026-12-26"
+   }
   },
   "lyakhov2013_uspex": {
-   "status": "pending",
-   "label": "Lyakhov, Oganov, Stokes & Zhu, Comput. Phys. Commun. 184, 1172 (2013)",
-   "doi_candidate": "10.1016/j.cpc.2012.12.009"
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Lyakhov",
+     "A. O."
+    ],
+    [
+     "Oganov",
+     "A. R."
+    ],
+    [
+     "Stokes",
+     "H. T."
+    ],
+    [
+     "Zhu",
+     "Q."
+    ]
+   ],
+   "title": "New developments in evolutionary structure prediction algorithm USPEX",
+   "journal": "Comput. Phys. Commun.",
+   "volume": "184",
+   "issue": "4",
+   "pages": "1172–1182",
+   "year": 2013,
+   "doi": "10.1016/j.cpc.2012.12.009",
+   "verified": {
+    "source": "Crossref record of the DOI (title, authors, journal, volume, issue, pages, year; title markup removed, journal abbreviated); matches the reference as given in the USPEX 25.0 manual (uspex_manual_english_v2025.pdf, 2,573,049 bytes), section 2.2 'Necessary citations', printed page 14: its refs 2, 13 and 18 ('you must cite the original papers'); read from the BMD library copy, 26 Dec 2026",
+    "date": "2026-12-26"
+   }
   },
   "jain2013_mp": {
    "status": "pending",
@@ -1225,6 +1297,31 @@
    "status": "pending",
    "label": "Jain et al., Phys. Rev. B 84, 045115 (2011)",
    "doi_candidate": "10.1103/PhysRevB.84.045115"
+  },
+  "methfessel1989_smearing": {
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Methfessel",
+     "M."
+    ],
+    [
+     "Paxton",
+     "A. T."
+    ]
+   ],
+   "title": "High-precision sampling for Brillouin-zone integration in metals",
+   "journal": "Phys. Rev. B",
+   "volume": "40",
+   "issue": "6",
+   "pages": "3616–3621",
+   "year": 1989,
+   "doi": "10.1103/PhysRevB.40.3616",
+   "verified": {
+    "source": "Crossref record of the DOI (title, authors, journal, volume, issue, pages, year); APS publisher page journals.aps.org/prb/abstract/10.1103/PhysRevB.40.3616 (title, authors, volume, issue, first page, published 15 August 1989): the paper that introduced the method; VASP Wiki ISMEAR names the method for ISMEAR > 0 without a reference",
+    "date": "2026-12-26"
+   }
   }
  },
  "software": {
@@ -1336,6 +1433,25 @@
      "source": "seekpath 2.1.0 package metadata"
     }
    ]
+  },
+  "uspex": {
+   "display": "USPEX",
+   "version_source": "search plan runtime (structure_search.runtime.USPEX_VERSION, checked against the image at staging)",
+   "guidance": [
+    {
+     "versions": {
+      "min": "25.0",
+      "max": "25.0"
+     },
+     "cite": [
+      "oganov2006_uspex",
+      "lyakhov2013_uspex",
+      "oganov2011_uspex"
+     ],
+     "source": "USPEX 25.0 manual (uspex_manual_english_v2025.pdf, 2,573,049 bytes), section 2.2 'Necessary citations', printed page 14: its refs 2, 13 and 18 ('you must cite the original papers'); read from the BMD library copy, 26 Dec 2026",
+     "note": "The manual also points to the run's OUTPUT.txt for the most important references; the three papers above are the ones it requires."
+    }
+   ]
   }
  },
  "methods": {
@@ -1400,8 +1516,9 @@
   },
   "methfessel_paxton": {
    "description": "Methfessel–Paxton smearing (ISMEAR >= 1)",
-   "cite": [],
-   "note": "Methfessel–Paxton smearing is not used by BMD Compute workflows and has no registered reference."
+   "cite": [
+    "methfessel1989_smearing"
+   ]
   },
   "monkhorst_pack": {
    "description": "Monkhorst–Pack k-point mesh",

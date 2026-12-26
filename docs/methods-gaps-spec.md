@@ -2,8 +2,10 @@
 
 Status: **specification, decided 26 Dec 2026** (section 10a). PR 1 (gap 5,
 gap 2 with the standard-cell check, and the two stale statements) is merged
-(#111). PR 2 (the section 8 references and gap 4, without gap 3) is
-implemented on its own branch; gap 3 and gap 1 are not. Approved for specification by
+(#111). PR 2 (the section 8 references and gap 4, without gap 3) is merged
+(#112). PR 3 (the USPEX references and the structure-search Methods,
+sections 2.2-2.3) is implemented on its own branch. The phase-diagram
+Methods (2.4) wait for the r²SCAN standard; gap 3 waits on question 3. Approved for specification by
 Lee Burton ("Spec it"). Prepared by Claude, an AI agent, from `main` at
 `1588592` (v1.10.0).
 
@@ -681,6 +683,25 @@ Q2?", Lee answered: "Yes, with the check".
   - GGA+U fitting papers and the USPEX papers: pending, cited by no rule.
   - The section 5 POTCAR row is corrected: atomate2 0.1.5's own default
     functional is PBE_54; BMD sets PBE_64.
+- USPEX citation requirement (read by the supervising session from the BMD
+  library copy of the USPEX 25.0 manual, the same 2,573,049-byte file as on
+  POWER, after Lee approved reading it, "sure", 26 Dec 2026): section 2.2
+  "Necessary citations", printed page 14, requires the original papers in all
+  publications ("you must cite the original papers"); its example cites refs
+  2, 13 and 18 = `oganov2006_uspex`, `lyakhov2013_uspex`, `oganov2011_uspex`,
+  now verified (Crossref) and cited by the `uspex` software guidance. The
+  manual also points to each run's OUTPUT.txt for the main references.
+- `stopCrit` wording: section 4.2 "Population", printed page 31 (fixed
+  composition: stop when the best structure is unchanged for stopCrit
+  generations or numGenerations runs out); section 4.13, printed page 49
+  (variable composition: the most generations a structure can be a parent).
+- PR 3 scope (26 Dec 2026): the USPEX references and the structure-search
+  Methods (sections 2.2-2.3); the phase-diagram Methods wait for the r²SCAN
+  standard. The ladder paragraph is built from the plan's INCARs, so it
+  follows the switch of steps 4-5 to r²SCAN without code changes.
+- Methfessel–Paxton smearing (steps 1-3 of the ladder, USPEX's recommended
+  INCARs) now cites Methfessel & Paxton 1989 (Crossref and the APS page); the
+  registry note that BMD never uses it was wrong for searches.
 
 ## 11. Noticed in passing (not part of this spec)
 

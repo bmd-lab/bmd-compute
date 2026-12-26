@@ -26,6 +26,12 @@ Conventions in this document:
   9 November 2025, installed on POWER at
   `/powerapps/share/rocky9/uspex-25/uspex_manual_english_v2025.pdf`.
 
+## Methods section
+
+A completed search's page shows a publication Methods section, built from
+the frozen plan and read-only evidence; see `docs/methods.md`, "Structure
+searches". It states that this methodology is provisional and not validated.
+
 ## 1. Goal and scope
 
 Let BMD Lab members run USPEX evolutionary structure searches through

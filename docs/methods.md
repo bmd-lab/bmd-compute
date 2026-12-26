@@ -166,6 +166,47 @@ integration, D3 (BJ damping adds Grimme 2011, as the DFT-D3 authors ask),
 Dudarev DFT+U, spin–orbit coupling (Steiner et al. 2016, the LSORBIT
 reference) and, for HSE06, Heyd 2003 with its erratum, Krukau 2006 and Paier
 2006 (VASP's paper on screened hybrids for solids). Methfessel–Paxton
-smearing and Monkhorst–Pack meshes are not produced by BMD Compute; if an
-output ever shows one, the text names it and flags that no reference is
-registered.
+smearing (`ISMEAR` > 0) cites Methfessel & Paxton 1989: BMD's own stages do
+not use it, but the first three steps of a structure-search ladder do
+(USPEX's recommended INCARs). Monkhorst–Pack meshes are not produced by BMD
+Compute; if an output ever shows one, the text names it and flags that no
+reference is registered.
+
+USPEX: the USPEX 25.0 manual, §2.2 "Necessary citations" (printed p. 14),
+requires its original papers in all publications that use it: Oganov & Glass
+2006, Lyakhov et al. 2013 and Oganov, Lyakhov & Valle 2011, registered as the
+`uspex` software guidance for version 25.0. The manual also points to each
+run's `OUTPUT.txt` for the most important references.
+
+## Structure searches
+
+A completed structure search (`/structure-searches/<id>`, state
+`SEARCH_COMPLETED`, results fetched) shows the same Methods card
+(`templates/_methods_card.html`; schema `bmd_compute.methods` v2 with
+`subject: "structure_search"`), built by `publication_methods/search_render.py`
+from:
+
+| Evidence | Source |
+| --- | --- |
+| Composition, cell sizes, population, generations, `stopCrit`, pressure, seed, USPEX version | the frozen `search_plan.json`, checked against the attempt's plan digest |
+| Every ladder step's settings (functional, cutoff, smearing, convergence criteria, treatments) and `KresolStart` | the plan's INCARs and k-point record: nothing is hard-coded, so the text follows the plan through a change of the BMD standard |
+| Executed INCARs (compared with the plan), per-candidate DFT-D3 decisions, VASP version | POWER, read-only, in one command: the step-evidence archive `bmd_evidence/steps/` and a surviving CalcFold `vasprun.xml` (`publication_methods/search_evidence.py`) |
+| Finalist selection (margin, StructureMatcher tolerances) and the pymatgen versions that ran it | the finalists record (`analysis_versions`, recorded at selection from this release on) |
+| Finalist statics' executed settings | each finished static's `vasprun.xml`, read with `evidence.py` in the same command |
+
+`stopCrit` is worded for the search type the plan records (USPEX
+`calculationType`): at fixed composition the search stops once the best
+structure has not changed for `stopCrit` generations or when
+`numGenerations` runs out (USPEX 25.0 manual §4.2, p. 31); at variable
+composition it is the most generations a structure can serve as a parent
+(§4.13, p. 49). Without a recorded type the text gives the value only, with
+a note. Variation operators are stated as USPEX 25.0's defaults, without
+numbers, because BMD does not write them.
+
+The card always carries the note that the search methodology is
+provisional and not validated, so its status is `review` until Lee records
+validation. It also notes unfinished finalists, executed INCARs that differ
+from the plan and anything that could not be read. Each finished finalist's
+job ID links to its own results (and their calculation Methods) through
+`/resume`. Phase-diagram Methods are not built yet (gap 1, after the r²SCAN
+standard).
