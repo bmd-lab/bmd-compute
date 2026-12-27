@@ -844,8 +844,11 @@ supervisor before coding; only Lee merges, tags and deploys.
 5. **Phase diagram**: `phase_diagram_static/2` (`MP24StaticMaker`), the
    r2SCAN-only compatibility check with the +U refusal, MP r2SCAN geometries
    preferred (question 10), the gas-element label.
-6. **USPEX**: INCAR policy 6 outright (steps 1–3 PBEsol, step 4 MP24Relax
-   without the pre-relax, step 5 MP24Static, no D3, MP24 POTCARs),
+6. **USPEX**: INCAR policy 6 outright (steps 1–2 the USPEX manual's
+   screening settings in PBEsol, step 3 MP24's PBEsol pre-relax, step 4
+   MP24Relax, step 5 MP24Static without output-only flags, no D3, MP24
+   POTCARs; Custodian's `tet` and `KspacingMetalHandler` reproduced by the
+   launcher; decisions Q-D1 to Q-D3, section 11),
    admission 5, finalists; the USPEX execution kit frozen to v1.11.0 (D2,
    section 11). A design note comes first: USPEX writes KPOINTS
    from `KresolStart`, and VASP ignores `KSPACING` when a KPOINTS file is
@@ -956,6 +959,27 @@ additional expense in the method isnt nice but is better implemented there."
 - **Cost.** The extra cost of the MP24 method (r2SCAN, the `_pv`/`_sv`/`_h`
   POTCARs, the pre-relax) is accepted, because BMD Compute is not a
   high-throughput interface.
+
+**Three decisions on the USPEX ladder, PR 6 (Lee Burton, 27 Dec 2026),**
+answering the PR 6 design note's questions. His choices, verbatim:
+- **Q-D1, steps 1–3:** "Cheap 1–2, MP24 3 (Recommended)". Steps 1–2 keep
+  the USPEX manual's screening settings, in PBEsol on the MP24 POTCARs;
+  step 3 is exactly MP24's PBEsol pre-relax (`MP24PreRelaxMaker`'s
+  settings, `KSPACING` 0.22).
+- **Q-D2, Custodian's mesh corrections inside a search:** "Reproduce both
+  (Recommended)". No Custodian runs inside a search, so the launcher
+  reproduces the `tet` correction (`ISMEAR = 0`, `SIGMA = 0.05`) and
+  `KspacingMetalHandler` (rerun at `KSPACING` 0.22 when a step above 0.22
+  comes out metallic), each recorded in the candidate's evidence. `tet` is
+  applied reactively: the launcher detects VASP's own error in the run's
+  output and reruns once, because VASP counts irreducible k-points and a
+  count from the full mesh before the run would miss cases. Both runs are
+  archived. `LargeSigmaHandler` is not reproduced for the step-3 and
+  step-4 relaxations, and the docs say so.
+- **Q-D3, step 5:** "Drop them (Recommended)". The step-5 ranking drops
+  MP24's output-only flags (`LELF` and the rest of
+  `OUTPUT_ONLY_STATIC_KEYS`), so `KPAR` stays at 4; energies are
+  unchanged.
 
 1. **Wording of the standard.** (a) "MP r2SCAN input set (`MP24RelaxSet`),
    applied consistently, with BMD's stricter convergence settings where they
