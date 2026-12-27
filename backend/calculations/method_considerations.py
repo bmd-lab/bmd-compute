@@ -39,14 +39,16 @@ not modify workflows, generated inputs, or execution state.
 
 
 POLICY_VERSION = 9
-# Policy v9 (r2SCAN spec PR 4, sections 4.1 and 4.2): a structure's own
-# calculation is the r2SCAN standard, which has no Hubbard U and no dispersion
-# correction, so neither the DFT+U consideration nor the dispersion
-# considerations (2D and 0D connectivity) are raised for it any more. Spin
-# (always on) and SOC are unchanged (section 4.3). The composition-level
-# considerations of a structure search are unchanged here; the search ladder
-# moves in PR 6. Records made under v1-v8 stay readable: every consideration ID
-# is kept.
+# Policy v9 (r2SCAN spec PR 4, section 4.1): a structure's own calculation is
+# the r2SCAN standard, which has no Hubbard U, so the DFT+U consideration is no
+# longer raised for it (phonons still refuse a structure the U rule would
+# treat: that refusal reads the DFT+U evaluation itself). The dispersion
+# considerations are still raised: BMD places dispersion only on PBE stages,
+# so an r2SCAN stage never receives it (section 4.2), while the PBE phonon
+# exception keeps the PBE standard's D3 rule. Spin (always on) and SOC are
+# unchanged (section 4.3). The composition-level considerations of a
+# structure search are unchanged here; the search ladder moves in PR 6.
+# Records made under v1-v8 stay readable: every consideration ID is kept.
 STRUCTURE_PLAN_TREATMENTS_WITHOUT_U_OR_DISPERSION_FROM_VERSION = 9
 DFT_U_CONSIDERATION_ID = DFT_U_POLICY_CONSIDERATION_ID
 DFT_U_RECOMMENDED_STATUS = "recommended_for_consideration"
@@ -521,8 +523,6 @@ def _method_considerations_from_evidence(
     workflow_spec = _coerce_workflow_spec(workflow)
     if composition_only:
         pass
-    elif POLICY_VERSION >= STRUCTURE_PLAN_TREATMENTS_WITHOUT_U_OR_DISPERSION_FROM_VERSION:
-        pass  # policy v9: no dispersion consideration for a structure's own plan
     elif _is_two_dimensional_connectivity(dimensionality_observation):
         considerations.append(
             _dispersion_correction_consideration(dimensionality_observation, workflow_spec)
