@@ -1777,6 +1777,15 @@ def _workflow_flow_suffix(workflow: WorkflowSpec) -> str:
     if workflow.stages and workflow.stages[-1].stage_type is StageType.PHONON_FORCES:
         return "phonons"
 
+    # The r2SCAN standard (BMD standard 3) keeps the run names its Desired
+    # Outputs had under PBE: Energy only "static", Relaxed structure
+    # "double_relax"; Relaxed Energy was and stays "custom_workflow".
+    jobs = tuple(r2scan_standard.implicit_job(stage) for stage in workflow.stages)
+    if jobs == (r2scan_standard.STATIC,):
+        return "static"
+    if jobs == (r2scan_standard.PRE_RELAX, r2scan_standard.RELAX):
+        return "double_relax"
+
     return "custom_workflow"
 
 

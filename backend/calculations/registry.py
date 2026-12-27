@@ -1428,6 +1428,22 @@ def calculation_form_options() -> dict:
             for theory in Theory
             if theory in supported_theories
         ],
+        # The theories a Custom stage card offers: the legacy calculations'
+        # theories plus the r2SCAN standard's (BMD standard 3), whose stages
+        # are Custom-buildable as the standard's own jobs. Stage combinations
+        # the registry does not support are refused at Build with a message.
+        "stage_theories": [
+            {"value": theory.value, "label": theory_display_name(theory), "enabled": True}
+            for theory in Theory
+            if theory in supported_theories or theory in (Theory.R2SCAN, Theory.PBESOL)
+        ],
+        # The PBE BMD Standard Geometry Relaxation's pass markers, which a
+        # Custom PBE relaxation keeps (the PBE exceptions, decision D1); the
+        # "geometry_relaxation" recipe is the r2SCAN standard's pair since A2.
+        "pbe_relaxation_pass_options": [
+            geometry_relaxation.protocol_option(pass_number)[geometry_relaxation.PROTOCOL_OPTION_KEY]
+            for pass_number in (1, 2)
+        ],
         "modifiers": [
             {
                 "value": modifier.value,

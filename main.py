@@ -892,13 +892,18 @@ def workflow_spec_from_form(
         # options are rejected here, before any preview or preparation.
         return canonical_custom_workflow_spec(WorkflowSpec.from_dict(data))
 
-    return workflow_spec_from_calculation_spec(
-        calculation_spec_from_form(
-            purpose=purpose,
-            theory=theory,
-            modifiers=modifiers,
-            workflow=workflow,
-            method=method,
+    # Legacy purpose/theory/method fields also name a client-chosen (Custom)
+    # workflow, so they meet the same Custom rules, decision D1 included: a
+    # lone PBE relaxation or static is refused here as in the stage JSON.
+    return validate_user_workflow_spec(
+        workflow_spec_from_calculation_spec(
+            calculation_spec_from_form(
+                purpose=purpose,
+                theory=theory,
+                modifiers=modifiers,
+                workflow=workflow,
+                method=method,
+            )
         )
     )
 
