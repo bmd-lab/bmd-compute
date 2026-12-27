@@ -90,15 +90,6 @@
       ],
       "sha256": "80d83c46d456075aa25e15b2c9d175162fad19a89a231883c48a57ae42ad62ed"
     },
-    "Ba_sv_GW": {
-      "ENMAX": 267.02,
-      "TITEL": "PAW_PBE Ba_sv_GW 30Nov2021",
-      "library_paths": [
-        "PBE_64/Ba_sv_GW/POTCAR",
-        "POT_PAW_PBE_64/Ba_sv_GW/POTCAR"
-      ],
-      "sha256": "d0bb8ae78f43ecff535a994ebcc0c801544b9ab18df17f8252dd6c0f41e02d01"
-    },
     "Be": {
       "ENMAX": 247.543,
       "TITEL": "PAW_PBE Be 06Sep2000",
@@ -107,22 +98,6 @@
         "POT_PAW_PBE_64/Be/POTCAR"
       ],
       "sha256": "6385cf56a3e7634e88774213e8c081cfbfa046b6a6eeb64c1e62fae86a8bfa64"
-    },
-    "Be_sv": {
-      "ENMAX": 308.768,
-      "TITEL": "PAW_PBE Be_sv 06Sep2000",
-      "library_paths": [
-        "POT_PAW_PBE_64/Be_sv/POTCAR"
-      ],
-      "sha256": "e0d72afd5454ae7ddef2016cc3ff5f57eb305e083e63af2f7dd3151cd293efe3"
-    },
-    "Bi": {
-      "ENMAX": 105.037,
-      "TITEL": "PAW_PBE Bi 08Apr2002",
-      "library_paths": [
-        "POT_PAW_PBE_64/Bi/POTCAR"
-      ],
-      "sha256": "c690121f28e9ed0062a7761a681f2bf9a266e50db7cf8363b4bd388758898cc7"
     },
     "Bi_d": {
       "ENMAX": 242.839,
@@ -236,14 +211,6 @@
       ],
       "sha256": "b64dae53834dc113c0e23e6a6d919c9f23446fffbe5b6a1a7c48410998f6f67d"
     },
-    "Cu_pv": {
-      "ENMAX": 368.648,
-      "TITEL": "PAW_PBE Cu_pv 06Sep2000",
-      "library_paths": [
-        "POT_PAW_PBE_64/Cu_pv/POTCAR"
-      ],
-      "sha256": "5e6725955bb98bfe67701373410d2d9928f9ef4096b10423e32537494246358c"
-    },
     "Dy_3": {
       "ENMAX": 155.713,
       "TITEL": "PAW_PBE Dy_3 06Sep2000",
@@ -252,14 +219,6 @@
       ],
       "sha256": "8475f43f8453e647291f4cbee750b02c355a3e2ec1e7800bcc5bc1b2701ca7fe"
     },
-    "Dy_h": {
-      "ENMAX": 405.886,
-      "TITEL": "PAW_PBE Dy_h 30May2022",
-      "library_paths": [
-        "POT_PAW_PBE_64/Dy_h/POTCAR"
-      ],
-      "sha256": "8f2bba3775f8dd5e1a711d95dfc539186d91abfc7209f9d16614f228cd5292cd"
-    },
     "Er_3": {
       "ENMAX": 155.037,
       "TITEL": "PAW_PBE Er_3 06Sep2000",
@@ -267,22 +226,6 @@
         "POT_PAW_PBE_64/Er_3/POTCAR"
       ],
       "sha256": "c2226db2b88c6dd3b908d257c4993195f4cb5ce1094c6239be67bab43976b89a"
-    },
-    "Er_h": {
-      "ENMAX": 429.583,
-      "TITEL": "PAW_PBE Er_h 29Jun2022",
-      "library_paths": [
-        "POT_PAW_PBE_64/Er_h/POTCAR"
-      ],
-      "sha256": "e51dbea223021dbe2860b352ee83b3bb2bd97cdcf0cfd0ba8f21522dec3bb6c3"
-    },
-    "Eu": {
-      "ENMAX": 344.705,
-      "TITEL": "PAW_PBE Eu 25May2022",
-      "library_paths": [
-        "POT_PAW_PBE_64/Eu/POTCAR"
-      ],
-      "sha256": "573c6f9b8f15b5d5d6f1e772098ae6c5d73bcfc30686310fd449527353679797"
     },
     "Eu_2": {
       "ENMAX": 99.328,
@@ -310,14 +253,6 @@
       ],
       "sha256": "519ad496e3627c9885028da91cc038103aabe65859ad2bde1964f223ccb49c0f"
     },
-    "Fe_pv": {
-      "ENMAX": 293.238,
-      "TITEL": "PAW_PBE Fe_pv 02Aug2007",
-      "library_paths": [
-        "POT_PAW_PBE_64/Fe_pv/POTCAR"
-      ],
-      "sha256": "e96179f13e87664e48aed485c2113db4b894f4702180a1840e8206974d0cd1f5"
-    },
     "Fr_sv": {
       "ENMAX": 214.54,
       "TITEL": "PAW_PBE Fr_sv 29May2007",
@@ -333,14 +268,6 @@
         "POT_PAW_PBE_64/Ga_d/POTCAR"
       ],
       "sha256": "af4c9f6ed9866f396fed214e4aff301d3900c7d6017cdaf0ba000e0ee72d8943"
-    },
-    "Gd": {
-      "ENMAX": 342.859,
-      "TITEL": "PAW_PBE Gd 25May2022",
-      "library_paths": [
-        "POT_PAW_PBE_64/Gd/POTCAR"
-      ],
-      "sha256": "ea98812248c3d096948e31de8b9bed51cb836b3d0abf7773dc3883de61037bdc"
     },
     "Gd_3": {
       "ENMAX": 154.332,
@@ -400,14 +327,6 @@
         "POT_PAW_PBE_64/Ho_3/POTCAR"
       ],
       "sha256": "9c7e3ae970eced36ee1bb2810eb0a0d6f8de913fbbc0680b875ff0de6f592353"
-    },
-    "Ho_h": {
-      "ENMAX": 415.91,
-      "TITEL": "PAW_PBE Ho_h 29Jun2022",
-      "library_paths": [
-        "POT_PAW_PBE_64/Ho_h/POTCAR"
-      ],
-      "sha256": "3cbad1237504107289110b18a6543eef82e86f0c59f25080352cd4d00bcf3cdc"
     },
     "I": {
       "ENMAX": 175.647,
@@ -486,14 +405,6 @@
       ],
       "sha256": "91e560d99171f01a757253583d9a257ca7aab8911d7fa28ebabfbf3e6356a096"
     },
-    "Mg_pv": {
-      "ENMAX": 403.929,
-      "TITEL": "PAW_PBE Mg_pv 13Apr2007",
-      "library_paths": [
-        "POT_PAW_PBE_64/Mg_pv/POTCAR"
-      ],
-      "sha256": "9c1ab7b832a2e0c6a472613699d255f5c01190d69448d45cb2d6283bcfff58ac"
-    },
     "Mn_pv": {
       "ENMAX": 269.864,
       "TITEL": "PAW_PBE Mn_pv 02Aug2007",
@@ -501,14 +412,6 @@
         "POT_PAW_PBE_64/Mn_pv/POTCAR"
       ],
       "sha256": "5da6f925d338804d4244b231b43927f3fccb021320fc01db0f865b4eda5a756d"
-    },
-    "Mo_pv": {
-      "ENMAX": 224.584,
-      "TITEL": "PAW_PBE Mo_pv 04Feb2005",
-      "library_paths": [
-        "POT_PAW_PBE_64/Mo_pv/POTCAR"
-      ],
-      "sha256": "58bd9a91067c7debbbe0998aa4f061c16bcd88e23c3dfbf3beaa0862475a9462"
     },
     "Mo_sv": {
       "ENMAX": 242.676,
@@ -535,14 +438,6 @@
       ],
       "sha256": "2b32d860c36ba9efd322064e6ef91f9ebc70c2d6cae24ff69702d8368748bb32"
     },
-    "Nb_pv": {
-      "ENMAX": 208.608,
-      "TITEL": "PAW_PBE Nb_pv 08Apr2002",
-      "library_paths": [
-        "POT_PAW_PBE_64/Nb_pv/POTCAR"
-      ],
-      "sha256": "086061c276946e9fc55bb7633d9ce78b32a420dec762592491c07c1c47ded114"
-    },
     "Nb_sv": {
       "ENMAX": 293.235,
       "TITEL": "PAW_PBE Nb_sv 25May2007",
@@ -558,14 +453,6 @@
         "POT_PAW_PBE_64/Nd_3/POTCAR"
       ],
       "sha256": "9407aea2e1dd5556e9d2ae88f0758a027db3ddc44a083bd4b2d5e4b90c614e0e"
-    },
-    "Nd_h": {
-      "ENMAX": 402.016,
-      "TITEL": "PAW_PBE Nd_h 01Jun2022",
-      "library_paths": [
-        "POT_PAW_PBE_64/Nd_h/POTCAR"
-      ],
-      "sha256": "679383835b29f9080f72485e216410fc260f17fc8e14e6d909e9d570dc45aff5"
     },
     "Ne": {
       "ENMAX": 343.606,
@@ -584,14 +471,6 @@
         "POT_PAW_PBE_64/Ni/POTCAR"
       ],
       "sha256": "bde0b7a69dbbe5155e6aeef3a1bec4c2f1dadf9dd7abd715899ab051906b2808"
-    },
-    "Ni_pv": {
-      "ENMAX": 367.986,
-      "TITEL": "PAW_PBE Ni_pv 06Sep2000",
-      "library_paths": [
-        "POT_PAW_PBE_64/Ni_pv/POTCAR"
-      ],
-      "sha256": "298ae0c75c9017ac7c19a9201530db0621deb288a6cb951496859d69da6505eb"
     },
     "Np": {
       "ENMAX": 254.26,
@@ -619,14 +498,6 @@
         "POT_PAW_PBE_64/Os/POTCAR"
       ],
       "sha256": "d5a7b6c7c0b5eb76a38468d07bc5954c294ec12965d1142489ca184b787dbef7"
-    },
-    "Os_pv": {
-      "ENMAX": 228.022,
-      "TITEL": "PAW_PBE Os_pv 20Jan2003",
-      "library_paths": [
-        "POT_PAW_PBE_64/Os_pv/POTCAR"
-      ],
-      "sha256": "d0c4fec9b1ff634f2efb276144d9b456e81e5d83766851c6ebec8290d1c83d98"
     },
     "P": {
       "ENMAX": 255.04,
@@ -671,14 +542,6 @@
       ],
       "sha256": "51bea17cc222fae9a280a073432e6e00db412bfccd227a6f0eb00cfe93490804"
     },
-    "Pm_h": {
-      "ENMAX": 404.406,
-      "TITEL": "PAW_PBE Pm_h 01Jun2022",
-      "library_paths": [
-        "POT_PAW_PBE_64/Pm_h/POTCAR"
-      ],
-      "sha256": "2b1e117bf52c2be3d99278dd585f4ba88be266d302455b00bdd6e093be983f23"
-    },
     "Po_d": {
       "ENMAX": 264.565,
       "TITEL": "PAW_PBE Po_d 25May2007",
@@ -694,14 +557,6 @@
         "POT_PAW_PBE_64/Pr_3/POTCAR"
       ],
       "sha256": "deaca04e9e3ea551af36196ff9d4b223fe3e7090fa96438dd5c0f06f71c478f0"
-    },
-    "Pr_h": {
-      "ENMAX": 400.742,
-      "TITEL": "PAW_PBE Pr_h 01Jun2022",
-      "library_paths": [
-        "POT_PAW_PBE_64/Pr_h/POTCAR"
-      ],
-      "sha256": "e8bd3f68279988970498716e6db2388419333a4be233354d225ae0d36d49eff5"
     },
     "Pt": {
       "ENMAX": 230.283,
@@ -745,14 +600,6 @@
         "POT_PAW_PBE_64/Re/POTCAR"
       ],
       "sha256": "7f338a3a7130fe1819439b555c78c6f7bd6f771c973740d03049155a74a464c8"
-    },
-    "Re_pv": {
-      "ENMAX": 226.216,
-      "TITEL": "PAW_PBE Re_pv 06Sep2000",
-      "library_paths": [
-        "POT_PAW_PBE_64/Re_pv/POTCAR"
-      ],
-      "sha256": "7a1a1c3d05b7ac0b728ce2ae4ce7d0270ce8977fc920b25ef20f960fc46f952c"
     },
     "Rh_pv": {
       "ENMAX": 247.408,
@@ -831,14 +678,6 @@
       ],
       "sha256": "89de4335b9387b7c4d27a255bbf036bd3bea26ba9d4e266ce528ebddbb138b2c"
     },
-    "Sm_h": {
-      "ENMAX": 405.382,
-      "TITEL": "PAW_PBE Sm_h 30May2022",
-      "library_paths": [
-        "POT_PAW_PBE_64/Sm_h/POTCAR"
-      ],
-      "sha256": "62e41da6bfbd42a2f978893d6891bdd6f93026b0e1706b3e58d227117a4d6a5c"
-    },
     "Sn_d": {
       "ENMAX": 241.083,
       "TITEL": "PAW_PBE Sn_d 06Sep2000",
@@ -871,14 +710,6 @@
       ],
       "sha256": "9ab571792f1abf4a7e63390bca09e6a8c34d81c78fdd81e0761d7a08853255c2"
     },
-    "Tb_h": {
-      "ENMAX": 405.043,
-      "TITEL": "PAW_PBE Tb_h 30May2022",
-      "library_paths": [
-        "POT_PAW_PBE_64/Tb_h/POTCAR"
-      ],
-      "sha256": "a17a1d46d484fb7e5f9b92fb47ee7831a42ab1dc3176ba783691c6890b7563a3"
-    },
     "Tc_pv": {
       "ENMAX": 263.523,
       "TITEL": "PAW_PBE Tc_pv 04Feb2005",
@@ -905,14 +736,6 @@
       ],
       "sha256": "8419f9267a3418d0b54b6c542ba87f9f18933056be559ae14aeed0333ea85ef0"
     },
-    "Ti_pv": {
-      "ENMAX": 222.335,
-      "TITEL": "PAW_PBE Ti_pv 07Sep2000",
-      "library_paths": [
-        "POT_PAW_PBE_64/Ti_pv/POTCAR"
-      ],
-      "sha256": "1a7a8efddf2a5b6c8861aa48543d0531abc8e9b6e54500458b415b06354c25ba"
-    },
     "Ti_sv": {
       "ENMAX": 274.61,
       "TITEL": "PAW_PBE Ti_sv 26Sep2005",
@@ -937,14 +760,6 @@
       ],
       "sha256": "9571f13b37450b29f8f5cf9492d65b02d2e730df50adc3905f2625ee6bc8896c"
     },
-    "Tm_h": {
-      "ENMAX": 419.812,
-      "TITEL": "PAW_PBE Tm_h 29Jun2022",
-      "library_paths": [
-        "POT_PAW_PBE_64/Tm_h/POTCAR"
-      ],
-      "sha256": "0938c15c4ebd696fced2356a8886131eff8a8076411494316822bbf8fc4d3f21"
-    },
     "U": {
       "ENMAX": 252.502,
       "TITEL": "PAW_PBE U 06Sep2000",
@@ -953,14 +768,6 @@
         "POT_PAW_PBE_64/U/POTCAR"
       ],
       "sha256": "863853eab8d65b6672e84488288ea6005d3b6d0f27c3471d8ef93be17d3a66c4"
-    },
-    "V_pv": {
-      "ENMAX": 263.673,
-      "TITEL": "PAW_PBE V_pv 07Sep2000",
-      "library_paths": [
-        "POT_PAW_PBE_64/V_pv/POTCAR"
-      ],
-      "sha256": "7e6e3948baf479b1e61e3653bf3429049e07351b243ece4a7a45499cd5dea1a0"
     },
     "V_sv": {
       "ENMAX": 263.673,
@@ -987,15 +794,6 @@
       ],
       "sha256": "d48d51acafd24a42768be29441f2d56ebcac0b76a20671f33dc1594c89f2b884"
     },
-    "Xe_GW": {
-      "ENMAX": 179.547,
-      "TITEL": "PAW_PBE Xe_GW 08Jan2009",
-      "library_paths": [
-        "PBE_64/Xe_GW/POTCAR",
-        "POT_PAW_PBE_64/Xe_GW/POTCAR"
-      ],
-      "sha256": "379aab0199b5558cb6a78779e02690ce1c9ee8bcba8b7bda8eadd92f18affbae"
-    },
     "Y_sv": {
       "ENMAX": 202.626,
       "TITEL": "PAW_PBE Y_sv 25May2007",
@@ -1011,14 +809,6 @@
         "POT_PAW_PBE_64/Yb_3/POTCAR"
       ],
       "sha256": "f4d8e39c06b569bdcda1f6ab454e850f07659281aa3ab9eca3ecf1d8ebe5e914"
-    },
-    "Yb_h": {
-      "ENMAX": 409.285,
-      "TITEL": "PAW_PBE Yb_h 29Jun2022",
-      "library_paths": [
-        "POT_PAW_PBE_64/Yb_h/POTCAR"
-      ],
-      "sha256": "02c63b7c035236b2a168753103f7900e7c725d689d557b9be815cea3415be8cc"
     },
     "Zn": {
       "ENMAX": 276.723,
@@ -1048,16 +838,11 @@
       "pymatgen": "2026.5.4",
       "pymatgen-core": "2026.7.16"
     },
-    "primary_subdirectory_only": [
-      "Bi",
-      "Eu",
-      "Gd"
-    ],
     "subdirectories": [
       "POT_PAW_PBE_64",
       "PBE_64"
     ],
-    "symbol_selection": "union of atomate2 generator POTCAR mappings and the MP24RelaxSet/MP24StaticSet POTCAR mapping"
+    "symbol_selection": "union of atomate2 generator POTCAR mappings"
   },
   "synthetic": false
 }

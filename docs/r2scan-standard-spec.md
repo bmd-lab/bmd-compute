@@ -180,7 +180,7 @@ The VASP `KSPACING` convention includes 2π; BMD's static rule
 
 | Setting | BMD now (PBE) | MP r2SCAN | Stricter |
 | --- | --- | --- | --- |
-| Relax `ENCUT` | `ceil(1.3·ENMAX/50)·50` (`plane_wave_cutoff/1`) | 680 eV | MP for every POTCAR in BMD's PBE_64 set (the rule never exceeds 680 eV over the 123 datasets in `potcar_enmax_PBE_64.json`, 97 before PR 3; highest: 650 eV for `Li_sv` and `He`) |
+| Relax `ENCUT` | `ceil(1.3·ENMAX/50)·50` (`plane_wave_cutoff/1`) | 680 eV | MP for every POTCAR in BMD's PBE_64 set (the rule never exceeds 680 eV over the 97 datasets in `potcar_enmax_PBE_64.json` or the 97 in `potcar_enmax_PBE_64_mp24.json`; highest: 650 eV for `Li_sv` and `He`) |
 | Static `ENCUT` | `max(620, rule, relax cutoff)` | 680 eV | MP |
 | `ENAUG` | not set (VASP default) | 1360 eV | MP |
 | Relax k-points | reciprocal density 64 (≈ 0.25 Å⁻¹) | 0.22–0.44(0.5) Å⁻¹ by gap | MP for metals and small gaps; BMD for wide gaps |
@@ -298,7 +298,7 @@ lines and counts only). All 26 datasets exist in
     frozen core and nothing to pseudize. Its single section is expected,
     and `Be_sv` is admitted.
 - **Cutoff.** The highest new ENMAX is 429.583 eV (`Er_h`), so the cutoff
-  rule gives at most 600 eV. The ceiling over all 123 datasets stays 650 eV,
+  rule gives at most 600 eV. The ceiling over all 123 distinct datasets stays 650 eV,
   and the 680 eV floor still applies to every dataset.
 - **The `PBE_64` folder is filed by element, not by symbol.**
   - `PBE_64/Bi/POTCAR` holds `Bi_d`, `PBE_64/Eu` holds `Eu_2`, and
@@ -641,17 +641,27 @@ Each PR is small and separately testable; none submits anything to POWER.
    `citations.lock.json`, `registry.py`/`render.py` method keys
    (`d3_bj_r2scan`, `mp_r2scan_input_set`), tests in
    `tests/test_publication_methods*.py`. No rendering change for PBE runs.
-3. **POTCAR metadata** (P2 adopted): regenerate
-   `backend/calculations/potcar_enmax_PBE_64.json` from POWER for the 123
-   datasets that are the union of atomate2's and MP24's choices. This is
-   read-only and needs Lee's approval. Tests go in
+3. **POTCAR metadata** (P2 adopted): read the MP24 datasets' header values
+   from POWER. This is read-only and needs Lee's approval. Tests go in
    `tests/test_geometry_relaxation_protocol.py`. The POTCAR-choice table
    moves to PR 4, where the standard reads it.
-   *Done 27 Dec 2026:* regenerated from POWER with Lee's approval
-   ("Approve command 2").
-   - 123 datasets, metadata digest `sha256:b6aa0f30…a695af`.
-   - The 97 existing entries are unchanged: same TITEL, ENMAX, SHA-256 and
-     library paths.
+   *Done 27 Dec 2026:* read on POWER with Lee's approval ("Approve
+   command 2").
+   - The run covered 123 datasets, the atomate2 and MP24 choices together,
+     with metadata digest `sha256:b6aa0f30…a695af`. The 97 existing entries
+     were unchanged: same TITEL, ENMAX, SHA-256 and library paths.
+   - **One file per symbol set.** Every plan records the digest of the
+     whole metadata file it read (`geometry_relaxation.py`, the cutoff
+     record). Adding the MP24 datasets to `potcar_enmax_PBE_64.json` would
+     therefore move every rebuilt PBE plan's digest, including the pinned
+     v1.3.1 and USPEX kit plans.
+     - `potcar_enmax_PBE_64.json` stays byte-identical. It is the atomate2
+       set, read by the PBE standard.
+     - The MP24 set goes in `potcar_enmax_PBE_64_mp24.json`: 97 datasets
+       selected unchanged from the run, digest `sha256:fe90f30c…f032e8`.
+       The 71 datasets shared with the PBE file are identical in both. PR 4
+       reads this file for the r2SCAN standard.
+     - The builder takes `--symbol-set {atomate2,mp24}`.
    - The highest new ENMAX is 429.583 eV (`Er_h`). The highest overall is
      still 499.034 eV (`Li_sv`).
 4. **The r2SCAN standard, behind a flag** (`bmd_standard` 3 selectable,

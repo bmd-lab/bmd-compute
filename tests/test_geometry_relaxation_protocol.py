@@ -273,35 +273,80 @@ def test_metadata_builder_reads_primary_only_symbols_from_pot_paw_pbe_64(tmp_pat
     assert metadata["potcars"]["Bi"]["ENMAX"] == 105.037
     assert [path.replace("\\", "/") for path in metadata["potcars"]["Bi"]["library_paths"]] == ["POT_PAW_PBE_64/Bi/POTCAR"]
     assert metadata["source"]["primary_subdirectory_only"] == ["Bi"]
-    assert metadata["source"]["symbol_selection"] == "explicit list"
 
-    # The command-line tool writes the JSON alone to --output and the summary to stderr.
-    monkeypatch.setattr(builder, "selectable_symbols", lambda: ["Bi"])
+    # The command-line tool writes the JSON alone to --output and the summary to stderr,
+    # and records the symbol set it was asked for.
+    monkeypatch.setitem(builder.SYMBOL_SETS, "mp24", ("MP24 test selection", lambda: ["Bi"]))
     output = tmp_path / "out.json"
-    assert builder.main(["--psp-dir", str(tmp_path), "--primary-only", "Bi", "--output", str(output)]) == 0
+    arguments = ["--psp-dir", str(tmp_path), "--symbol-set", "mp24", "--primary-only", "Bi", "--output", str(output)]
+    assert builder.main(arguments) == 0
     written = json.loads(output.read_text(encoding="utf-8"))
-    assert written["source"]["symbol_selection"] == builder.SYMBOL_SELECTION
+    assert written["source"]["symbol_selection"] == "MP24 test selection"
+    assert written["source"]["symbol_set"] == "mp24"
     assert written["source"]["primary_subdirectory_only"] == ["Bi"]
     captured = capsys.readouterr()
     assert captured.out == "" and "1 POTCAR datasets" in captured.err
 
 
-def test_selectable_symbols_cover_atomate2_and_mp24_potcar_choices():
-    from backend.calculations.potcar_enmax_metadata import (
-        generator_selectable_symbols,
-        mp24_selectable_symbols,
-        selectable_symbols,
-    )
+def test_the_default_symbol_set_keeps_the_original_file_and_its_shape(tmp_path, monkeypatch):
+    # Every plan records the digest of the whole file it read, so the default
+    # (PBE) file must not gain datasets or source keys because MP24 exists.
+    from backend.calculations import potcar_enmax_metadata as builder
+
+    assert builder.metadata_path("PBE_64").name == "potcar_enmax_PBE_64.json"
+    assert builder.metadata_path("PBE_64", "mp24").name == "potcar_enmax_PBE_64_mp24.json"
+    assert builder.selectable_symbols() == builder.generator_selectable_symbols()
+    assert builder.selectable_symbols("mp24") == builder.mp24_selectable_symbols()
+    with pytest.raises(builder.PotcarMetadataError, match="Unknown POTCAR symbol set"):
+        builder.selectable_symbols("mp25")
+
+
+def test_mp24_symbols_are_the_pbe64base_choices():
+    from backend.calculations.potcar_enmax_metadata import generator_selectable_symbols, mp24_selectable_symbols
 
     mp24 = set(mp24_selectable_symbols())
+    assert len(mp24) == 97
     assert {"Fe_pv", "Ni_pv", "Cu_pv", "Ti_pv", "V_pv", "Mg_pv", "Be_sv", "Bi", "Dy_h", "Ba_sv_GW", "Xe_GW"} <= mp24
-    assert set(selectable_symbols()) == set(generator_selectable_symbols()) | mp24
+    assert len(mp24 - set(generator_selectable_symbols())) == 26
+
+
+def test_the_production_mp24_metadata_file_is_the_selected_power_run():
+    from backend.calculations.potcar_enmax_metadata import (
+        metadata_digest,
+        metadata_path,
+        mp24_selectable_symbols,
+        validate_metadata,
+    )
+
+    metadata = json.loads(metadata_path("PBE_64", "mp24").read_text(encoding="utf-8"))
+    assert metadata["synthetic"] is False
+    assert validate_metadata(metadata, functional="PBE_64") == []
+    assert set(metadata["potcars"]) == set(mp24_selectable_symbols())
+    source = metadata["source"]
+    assert source["library_root"] == "/bmd-db/potcars"
+    assert source["symbol_set"] == "mp24"
+    assert source["primary_subdirectory_only"] == ["Bi", "Eu", "Gd"]
+    assert source["selected_from"]["metadata_digest"] == (
+        "sha256:b6aa0f30ccb02667e69016dee281ff08172f15b5cd952817be274f85d2a695af")
+    assert source["selected_from"]["datasets"] == 123
+    for symbol, entry in metadata["potcars"].items():
+        assert set(entry) == {"TITEL", "ENMAX", "sha256", "library_paths"}, symbol
+        assert f"POT_PAW_PBE_64/{symbol}/POTCAR" in entry["library_paths"], symbol
+        assert entry["TITEL"].startswith("PAW_PBE ") and symbol in entry["TITEL"].split(), symbol
+    for symbol in ("Bi", "Eu", "Gd"):
+        assert metadata["potcars"][symbol]["library_paths"] == [f"POT_PAW_PBE_64/{symbol}/POTCAR"]
+    # The 71 datasets both standards use are identical in both files.
+    pbe = json.loads(metadata_path("PBE_64").read_text(encoding="utf-8"))["potcars"]
+    shared = set(pbe) & set(metadata["potcars"])
+    assert len(shared) == 71
+    assert all(pbe[symbol] == metadata["potcars"][symbol] for symbol in shared)
+    assert metadata_digest(metadata) == "sha256:fe90f30c3e862bec0535f036cc5db3a1181ad6dfb4a9538f24745c88eff032e8"
 
 
 def test_the_production_metadata_file_is_not_synthetic_when_present():
     from backend.calculations.potcar_enmax_metadata import (
+        generator_selectable_symbols,
         metadata_path,
-        selectable_symbols,
         validate_metadata,
     )
 
@@ -311,10 +356,9 @@ def test_the_production_metadata_file_is_not_synthetic_when_present():
     metadata = json.loads(path.read_text(encoding="utf-8"))
     assert metadata["synthetic"] is False
     assert validate_metadata(metadata, functional="PBE_64") == []
-    # Exactly the datasets Compute's executable generators and the r2SCAN
-    # standard's MP24 POTCAR choices can select (P2, 27 Dec 2026), each one
+    # Exactly the datasets Compute's executable generators can select, each one
     # present where atomate2/pymatgen read it at run time, and header values only.
-    assert set(metadata["potcars"]) == set(selectable_symbols())
+    assert set(metadata["potcars"]) == set(generator_selectable_symbols())
     assert metadata["source"]["library_root"] == "/bmd-db/potcars"
     for symbol, entry in metadata["potcars"].items():
         assert set(entry) == {"TITEL", "ENMAX", "sha256", "library_paths"}, symbol

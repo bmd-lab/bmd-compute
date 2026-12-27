@@ -12,14 +12,21 @@ atomate2 only) so that it can be copied to POWER and run there to produce the
 file::
 
     python potcar_enmax_metadata.py --psp-dir /bmd-db/potcars \\
-        --primary-only Bi,Eu,Gd --output potcar_enmax_PBE_64.json
+        --output potcar_enmax_PBE_64.json
+    python potcar_enmax_metadata.py --psp-dir /bmd-db/potcars \\
+        --symbol-set mp24 --primary-only Bi,Eu,Gd \\
+        --output potcar_enmax_PBE_64_mp24.json
 
 or, without copying anything to POWER, by piping this file to the remote
 Python over ssh (``python - --psp-dir ... --output /dev/stdout``); the
 summary line goes to stderr so that stdout is the JSON alone.
 
-The output is then committed as
-``backend/calculations/potcar_enmax_PBE_64.json``. At run time the same
+Each symbol set has its own file, because every plan records the digest of
+the whole metadata file it read: datasets added for one set must never move
+the plans of another. ``atomate2`` (the default) is the POTCAR choice of the
+PBE BMD standard and is committed as
+``backend/calculations/potcar_enmax_PBE_64.json``; ``mp24`` is the choice of
+the r2SCAN standard (``potcar_enmax_PBE_64_mp24.json``). At run time the same
 values are checked again against the POTCAR files VASP will read
 (``backend.calculations.geometry_relaxation.runtime_potcar_problems``).
 """
@@ -40,15 +47,16 @@ SUPPORTED_FUNCTIONALS = ("PBE_64",)
 # Library subdirectories that may hold the PBE_64 datasets: pymatgen's own
 # layout (POT_PAW_PBE_64, read by atomate2 at run time) and the plain name.
 FUNCTIONAL_SUBDIRECTORIES = {"PBE_64": ("POT_PAW_PBE_64", "PBE_64")}
-SYMBOL_SELECTION = "union of atomate2 generator POTCAR mappings and the MP24RelaxSet/MP24StaticSet POTCAR mapping"
+DEFAULT_SYMBOL_SET = "atomate2"
 
 
 class PotcarMetadataError(RuntimeError):
     """The POTCAR library cannot produce consistent ENMAX metadata."""
 
 
-def metadata_path(functional: str) -> Path:
-    return Path(__file__).resolve().parent / f"potcar_enmax_{functional}.json"
+def metadata_path(functional: str, symbol_set: str = DEFAULT_SYMBOL_SET) -> Path:
+    suffix = "" if symbol_set == DEFAULT_SYMBOL_SET else f"_{symbol_set}"
+    return Path(__file__).resolve().parent / f"potcar_enmax_{functional}{suffix}.json"
 
 
 def canonical_json(value: Any) -> str:
@@ -124,10 +132,19 @@ def mp24_selectable_symbols() -> list[str]:
     return sorted(symbols)
 
 
-def selectable_symbols() -> list[str]:
-    """The symbols the metadata file must cover (see ``SYMBOL_SELECTION``)."""
+# symbol set -> (recorded description, the function listing its symbols)
+SYMBOL_SETS = {
+    "atomate2": ("union of atomate2 generator POTCAR mappings", generator_selectable_symbols),
+    "mp24": ("MP24RelaxSet/MP24StaticSet POTCAR mapping (pymatgen PBE64Base)", mp24_selectable_symbols),
+}
 
-    return sorted(set(generator_selectable_symbols()) | set(mp24_selectable_symbols()))
+
+def selectable_symbols(symbol_set: str = DEFAULT_SYMBOL_SET) -> list[str]:
+    """The symbols the metadata file of ``symbol_set`` must cover."""
+
+    if symbol_set not in SYMBOL_SETS:
+        raise PotcarMetadataError(f"Unknown POTCAR symbol set {symbol_set!r}.")
+    return SYMBOL_SETS[symbol_set][1]()
 
 
 def _candidate_files(psp_dir: Path, functional: str, symbol: str, *, primary_only: bool = False) -> list[Path]:
@@ -148,6 +165,7 @@ def build_enmax_metadata(
     *,
     functional: str = "PBE_64",
     symbols: Iterable[str] | None = None,
+    symbol_set: str = DEFAULT_SYMBOL_SET,
     primary_only: Iterable[str] = (),
 ) -> dict[str, Any]:
     """Read TITEL, ENMAX and the dataset SHA-256 for every selectable symbol.
@@ -170,7 +188,7 @@ def build_enmax_metadata(
     if functional not in SUPPORTED_FUNCTIONALS:
         raise PotcarMetadataError(f"Unsupported POTCAR functional {functional!r}.")
     root = Path(psp_dir)
-    wanted = sorted(set(symbols if symbols is not None else selectable_symbols()))
+    wanted = sorted(set(symbols if symbols is not None else selectable_symbols(symbol_set)))
     primary = sorted(set(primary_only))
     entries: dict[str, dict[str, Any]] = {}
     problems: list[str] = []
@@ -206,19 +224,24 @@ def build_enmax_metadata(
         except package_metadata.PackageNotFoundError:
             return None
 
+    source: dict[str, Any] = {
+        "library_root": str(root),
+        "subdirectories": list(FUNCTIONAL_SUBDIRECTORIES[functional]),
+        "symbol_selection": SYMBOL_SETS[symbol_set][0] if symbols is None else "explicit list",
+        "generated_by": "backend.calculations.potcar_enmax_metadata.build_enmax_metadata",
+        "packages": {name: _version(name) for name in ("atomate2", "pymatgen", "pymatgen-core")},
+    }
+    # Recorded only when used, so the default file keeps its original shape.
+    if symbol_set != DEFAULT_SYMBOL_SET:
+        source["symbol_set"] = symbol_set
+    if primary:
+        source["primary_subdirectory_only"] = primary
     return {
         "schema": METADATA_SCHEMA,
         "schema_version": METADATA_SCHEMA_VERSION,
         "functional": functional,
         "synthetic": False,
-        "source": {
-            "library_root": str(root),
-            "subdirectories": list(FUNCTIONAL_SUBDIRECTORIES[functional]),
-            "symbol_selection": SYMBOL_SELECTION if symbols is None else "explicit list",
-            "primary_subdirectory_only": primary,
-            "generated_by": "backend.calculations.potcar_enmax_metadata.build_enmax_metadata",
-            "packages": {name: _version(name) for name in ("atomate2", "pymatgen", "pymatgen-core")},
-        },
+        "source": source,
         "potcars": entries,
     }
 
@@ -256,6 +279,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--psp-dir", required=True, help="POTCAR library root (PMG_VASP_PSP_DIR)")
     parser.add_argument("--functional", default="PBE_64", choices=SUPPORTED_FUNCTIONALS)
+    parser.add_argument("--symbol-set", default=DEFAULT_SYMBOL_SET, choices=sorted(SYMBOL_SETS))
     parser.add_argument(
         "--primary-only",
         default="",
@@ -265,7 +289,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     primary = [symbol for symbol in args.primary_only.split(",") if symbol]
     try:
-        metadata = build_enmax_metadata(args.psp_dir, functional=args.functional, primary_only=primary)
+        metadata = build_enmax_metadata(
+            args.psp_dir, functional=args.functional, symbol_set=args.symbol_set, primary_only=primary
+        )
     except PotcarMetadataError as exc:
         print(str(exc), file=sys.stderr)
         return 1
