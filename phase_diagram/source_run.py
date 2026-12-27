@@ -91,6 +91,7 @@ def relaxation_location(submission_spec: dict) -> tuple[str, bool, str]:
 def load_source_run(
     job_id: str,
     *,
+    max_elements: int | None = MAX_ELEMENTS,
     monitor: Callable[[str], dict] | None = None,
     read_text: Callable[[str], str] | None = None,
 ) -> SourceRun:
@@ -127,9 +128,9 @@ def load_source_run(
         contcar_path=contcar_path,
         run_dir=str((spec.get("paths") or {}).get("run_dir") or ""),
     )
-    if len(source.elements) > MAX_ELEMENTS:
+    if max_elements is not None and len(source.elements) > max_elements:
         raise LockedError(
-            f"Phase diagrams are limited to {MAX_ELEMENTS} elements; {source.formula} has {len(source.elements)}."
+            f"Phase diagrams are limited to {max_elements} elements; {source.formula} has {len(source.elements)}."
         )
     return source
 

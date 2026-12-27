@@ -1,0 +1,135 @@
+<style>
+#sqs [hidden]{display:none!important}
+#sqs{line-height:1.48;overflow-wrap:anywhere}
+#sqs h2,#sqs h3{margin:5px 0 12px;color:var(--bmd-accent)}
+#sqs section{border-top:1px solid var(--bmd-border);padding:22px 0}
+#sqs .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(182px,100%),1fr));gap:14px;align-items:end}
+#sqs .bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0}
+#sqs button,#sqs .button{width:auto;margin:0}
+#sqs label{display:block;margin:0;font-size:14px}
+#sqs input:not([type=checkbox],[type=radio]),#sqs select{margin-top:5px}
+#sqs input:is([type=checkbox],[type=radio]){width:auto;accent-color:var(--bmd-accent)}
+#sqs .box{background:var(--bmd-surface-secondary);border:1px solid var(--bmd-border);padding:16px;border-radius:10px;margin:12px 0}
+#sqs small,#sqs .hint{color:var(--bmd-text-muted);font-size:14px}
+#sqs .scroll{overflow:auto;max-height:360px}
+#sqs .viewer{height:330px;position:relative;background:white;border-radius:8px;overflow:hidden}
+#sqs summary{cursor:pointer;color:var(--bmd-accent);font-weight:600;padding:10px 0}
+#sqs .matrix{display:grid;gap:4px;grid-template-columns:repeat(3,1fr);max-width:380px}
+#sqs .matrix input{min-width:0}
+#sqs .notice{position:sticky;top:8px;z-index:5;padding:12px;background:var(--bmd-advisory-soft);color:var(--bmd-text);border-radius:8px;white-space:pre-wrap}
+#sqs .notice:empty{display:none}
+#sqs pre{max-height:340px;overflow:auto;white-space:pre-wrap}
+#sqs .plot{min-height:320px}
+#sqs .pick{border:1px solid var(--bmd-border);border-radius:8px;padding:14px;flex:1;cursor:pointer}
+#sqs .pick:has(:checked){background:var(--bmd-accent-soft);border-color:var(--bmd-accent)}
+#sqs .files a{display:block;margin:6px 0}
+#sqs .chip{padding:5px 10px;border-radius:14px;background:var(--bmd-accent-soft);font-size:14px}
+</style>
+<div id="sqs">
+<div class="bar"><a href="/">BMD Compute</a> / Special quasirandom structures</div>
+<h2>Generate SQS</h2>
+<p class="hint">Define a disordered crystal, review its composition and run one ICET search on POWER.</p>
+<div class="notice" id="sqMessage" role="status"></div>
+<div id="sqSetup">
+<section id="sqParent">
+<h3>1 · Parent structure</h3>
+<div class="bar">
+<label class="pick"><input type="radio" name="sqSystem" value="bulk"> <b>Bulk</b><br>Repeat in three directions</label>
+<label class="pick"><input type="radio" name="sqSystem" value="slab"> <b>Slab</b><br>Repeat in the surface plane</label>
+</div>
+<div id="sqSourceFields" hidden>
+<div class="grid">
+<label>Source<select id="sqSource">
+<option value="poscar">POSCAR / CONTCAR</option><option value="cif">CIF</option><option value="slurm">Relaxed SLURM job</option><option value="mp">Materials Project</option>
+<option value="fcc">FCC prototype</option><option value="bcc">BCC prototype</option><option value="hcp">HCP prototype</option></select></label>
+<label id="sqUpload">Structure file<input type="file" id="sqFile"></label>
+<label id="sqIdLabel" hidden><span id="sqIdName"></span><input id="sqId"></label>
+<label id="sqALabel" hidden>a (Å)<input id="sqA" type="number" value="3.6" step="any"></label>
+<label id="sqCLabel" hidden>c (Å, optional)<input id="sqC" type="number" step="any"></label>
+</div>
+<label id="sqPaste">Or paste structure<textarea id="sqText" rows="5"></textarea></label>
+<label id="sqPrimitiveLabel"><input id="sqPrimitive" type="checkbox"> Reduce unconstrained bulk to a primitive cell</label>
+<div class="bar"><button id="sqLoad">Load parent structure</button></div>
+</div>
+</section>
+<div id="sqConfig" hidden>
+<div id="sqParentInfo"></div>
+<div class="bar" id="sqAxisRow"><label>Vacuum direction<select id="sqAxis"></select></label><span id="sqGap"></span></div>
+<div id="sqViewer"></div>
+<details><summary>Atomic positions and equivalent sites</summary><div class="scroll" id="sqSites"></div></details>
+<section>
+<h3>2 · Chemical disorder</h3>
+<p class="hint">Choose sites together to mix several parent species. Unselected sites stay fixed. X represents a vacancy.</p>
+<div class="grid">
+<label>Select sites by<select id="sqBasis"><option value="element">Element</option><option value="orbit">Crystallographic site</option></select></label>
+<label>Composition units<select id="sqUnits"><option value="100">Percent</option><option value="1">Fraction</option><option value="ratio">Atomic ratio</option></select></label>
+</div>
+<div id="sqPicks" class="bar"></div>
+<button id="sqGroup" class="secondary-button">Mix selected sites</button>
+<div id="sqGroups"></div>
+</section>
+<section>
+<h3>3 · Supercell</h3>
+<div class="grid">
+<label>Generation mode<select id="sqMode"><option value="repeat">Manual repetition</option><option value="auto">Automatic search</option><option value="matrix">Transformation matrix</option></select></label>
+<div id="sqMatrix" class="matrix"></div>
+</div>
+<div id="sqAuto" hidden>
+<div class="grid"><label>Occupied atoms<select id="sqSize"><option value="max">Maximum</option><option value="exact">Exact</option><option value="range">Range</option></select></label>
+<label id="sqLowLabel">Minimum<input id="sqLow" type="number" value="1"></label>
+<label>Target / maximum<input id="sqHigh" type="number" value="128"></label></div>
+<div class="bar">
+<label><input type="checkbox" checked id="sqCompact"> Prefer compact cells</label>
+<label><input type="checkbox" checked id="sqTilted"> Allow non-diagonal cells</label>
+<label><input type="checkbox" id="sqPreserve"> Preserve shape</label>
+</div>
+<small>Search compatible sizes, then rank candidate shapes. Exact composition takes priority, then the largest occupied size.</small>
+</div>
+<div class="grid">
+<label>Tolerance (percentage points)<input id="sqTolerance" type="number" value="0" step="any" min="0"></label>
+<label>Maximum aspect ratio<input id="sqAspect" type="number" placeholder="No limit" step="any"></label>
+<label>Minimum image distance (Å)<input id="sqDistance" type="number" placeholder="No limit" step="any"></label>
+</div>
+<div id="sqLive" class="box" aria-live="polite"></div>
+<details id="sqPreview"><summary>Preview repeated parent before disorder</summary><div id="sqCell"></div></details>
+</section>
+<section>
+<h3>4 · ICET settings</h3>
+<div class="grid">
+<label>Pair cutoff (Å)<input id="sqPair" type="number" step="any" value="6"></label>
+<label>Triplet cutoff (Å)<input id="sqTriplet" type="number" step="any" value="4"></label>
+<label>Monte Carlo steps<input id="sqSteps" type="number" value="200000"></label>
+<label>Random seed<input id="sqSeed" type="number" value="0"></label>
+</div>
+</section>
+<section>
+<h3>5 · POWER resources</h3>
+<div class="grid">
+{% for key,label in [('queue','Queue'),('cpus','CPUs'),('memory','Memory (GB)')] %}
+<label>{{ label }}<select id="sq{{ key }}">{% for v in sqs_resources[key] %}<option {% if key=='memory' and v==16 %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+{% endfor %}
+<label>Wall time (h:mm:ss)<input id="sqWalltime" value="36:00:00"></label>
+</div>
+<p class="hint">One SLURM task with the selected CPUs. A single ICET search may not use every core.</p>
+<button id="sqReview">Review calculation</button>
+</section>
+<section id="sqConfirm" hidden>
+<h3>6 · Review and submit</h3>
+<div id="sqSummary"></div>
+<label id="sqAcceptLabel"><input id="sqAccept" type="checkbox"> I accept the adjusted concentrations shown above.</label>
+<div class="bar"><button id="sqSubmit">Submit to POWER</button></div>
+</section>
+</div>
+</div>
+<section id="sqJob" hidden>
+<div id="sqStatus"></div>
+<div class="bar"><button id="sqRefresh">Refresh status</button><button id="sqEdit" class="secondary-button">Modify and regenerate</button><a href="/sqs">New SQS</a></div>
+<div id="sqResults"></div>
+<details><summary>Calculation log</summary><pre id="sqLog"></pre></details>
+</section>
+<details id="sqResume"><summary>Resume an SQS calculation</summary>
+<div class="bar"><label>SLURM job ID<input id="sqJobId" inputmode="numeric"></label><button id="sqFind">View job</button></div></details>
+</div>
+<script defer src="https://3Dmol.org/build/3Dmol-min.js"></script>
+<script defer src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script>{% include 'sqs.js' %}</script>

@@ -59,6 +59,9 @@ jobs:
       - name: Install the scientific runtime
         run: python -m pip install -r constraints/scientific-runtime.txt
 
+      - name: Install the SQS preflight and worker dependencies
+        run: python -m pip install -r constraints/web-service.txt -c constraints/scientific-runtime.txt
+
       - name: pytest
         run: python -m pytest tests -q
 
