@@ -38,7 +38,16 @@ not modify workflows, generated inputs, or execution state.
 """
 
 
-POLICY_VERSION = 8
+POLICY_VERSION = 9
+# Policy v9 (r2SCAN spec PR 4, sections 4.1 and 4.2): a structure's own
+# calculation is the r2SCAN standard, which has no Hubbard U and no dispersion
+# correction, so neither the DFT+U consideration nor the dispersion
+# considerations (2D and 0D connectivity) are raised for it any more. Spin
+# (always on) and SOC are unchanged (section 4.3). The composition-level
+# considerations of a structure search are unchanged here; the search ladder
+# moves in PR 6. Records made under v1-v8 stay readable: every consideration ID
+# is kept.
+STRUCTURE_PLAN_TREATMENTS_WITHOUT_U_OR_DISPERSION_FROM_VERSION = 9
 DFT_U_CONSIDERATION_ID = DFT_U_POLICY_CONSIDERATION_ID
 DFT_U_RECOMMENDED_STATUS = "recommended_for_consideration"
 DFT_U_SUPPRESSED_STATUS = "suppressed_by_d0_gate"
@@ -512,6 +521,8 @@ def _method_considerations_from_evidence(
     workflow_spec = _coerce_workflow_spec(workflow)
     if composition_only:
         pass
+    elif POLICY_VERSION >= STRUCTURE_PLAN_TREATMENTS_WITHOUT_U_OR_DISPERSION_FROM_VERSION:
+        pass  # policy v9: no dispersion consideration for a structure's own plan
     elif _is_two_dimensional_connectivity(dimensionality_observation):
         considerations.append(
             _dispersion_correction_consideration(dimensionality_observation, workflow_spec)
@@ -546,7 +557,12 @@ def _method_considerations_from_evidence(
     if soc_detections:
         considerations.append(_heavy_element_soc_consideration(soc_detections, workflow_spec))
 
-    if dft_u_evaluation is not None and dft_u_evaluation.get("mp_rule_triggered"):
+    if (
+        dft_u_evaluation is not None
+        and dft_u_evaluation.get("mp_rule_triggered")
+        and (composition_only or POLICY_VERSION < STRUCTURE_PLAN_TREATMENTS_WITHOUT_U_OR_DISPERSION_FROM_VERSION)
+    ):
+        # Policy v9: no DFT+U consideration for a structure's own plan.
         considerations.append(_dft_u_consideration(dft_u_evaluation, workflow_spec))
     return tuple(considerations)
 
