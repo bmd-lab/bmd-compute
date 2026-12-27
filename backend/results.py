@@ -35,6 +35,7 @@ from backend.remote_result_parser import (
     GEOMETRY_CONVERGENCE_RECORD_KEY,
     GEOMETRY_RELAXATION_VASPRUN_KEY,
     PRECEDING_STATIC_OUTCAR_KEY,
+    STAGE_DIRECTORIES_CONTEXT_KEY,
     parse_result_paths,
 )
 from backend.workflow_results import (
@@ -186,6 +187,10 @@ def load_results_for_completed_job(
 
             parse_context = _results_parse_context(monitoring_result, location)
             if parser is None:
+                # Only the remote parser runs beside the stage directories, so
+                # only it reads what each stage executed (custodian.json, INCAR).
+                if location.get("stage_directories"):
+                    parse_context[STAGE_DIRECTORIES_CONTEXT_KEY] = location["stage_directories"]
                 _log_results("Parse result files remotely")
                 result = extract_remote_vasp_result(
                     runner,
@@ -306,6 +311,12 @@ def results_location_from_submission_spec(submission_spec: dict | None) -> dict:
         "run_dir": run_dir,
         "output_dir": output_dir,
         "optional_result_file_paths": optional_paths,
+        "stage_directories": stage_execution_directories(
+            run_dir,
+            submission_spec,
+            workflow_spec,
+            single_stage_dir=result_output_dir_from_submission_spec(run_dir, submission_spec),
+        ),
         "calculation_spec": calculation_spec,
         "workflow_spec": workflow_spec,
         "workflow_result_file_keys": workflow_result_file_keys(
@@ -601,11 +612,61 @@ def phonon_result_directories(
     }
 
 
+def stage_execution_directories(
+    run_dir: str,
+    submission_spec: dict | None,
+    workflow_spec: WorkflowSpec | None,
+    *,
+    single_stage_dir: str | None = None,
+) -> list[dict]:
+    """Every workflow stage's directory, in stage order, for the stage-execution record.
+
+    A directory recorded at Prepare (``paths.stage_dirs``) wins over the
+    directory named by the workflow. A one-stage workflow has no stage
+    directories and runs in ``single_stage_dir``. An unknown workflow gives an
+    empty list.
+    """
+
+    if workflow_spec is None:
+        return []
+    from backend.calculations.registry import workflow_stage_directories
+
+    try:
+        names = workflow_stage_directories(workflow_spec)
+    except Exception:
+        return []
+    if not names:
+        if len(workflow_spec.stages) != 1 or not single_stage_dir:
+            return []
+        return [
+            {
+                "stage": 1,
+                "name": None,
+                "stage_type": workflow_spec.stages[0].stage_type.value,
+                "directory": str(single_stage_dir),
+            }
+        ]
+    stage_dirs = ((submission_spec or {}).get("paths") or {}).get("stage_dirs") or {}
+    root = run_dir.rstrip("/")
+    entries = []
+    for index, (name, stage) in enumerate(zip(names, workflow_spec.stages), start=1):
+        entries.append(
+            {
+                "stage": index,
+                "name": name,
+                "stage_type": stage.stage_type.value,
+                "directory": str(stage_dirs.get(name) or posixpath.join(root, name)),
+            }
+        )
+    return entries
+
+
 def _empty_results_location() -> dict:
     return {
         "run_dir": "",
         "output_dir": "",
         "optional_result_file_paths": {},
+        "stage_directories": [],
         "calculation_spec": None,
         "workflow_spec": None,
         "workflow_result_file_keys": (),
@@ -812,6 +873,9 @@ def remote_result_parser_context(context: dict | None) -> dict:
         "exit_code": _json_safe_scalar(source.get("exit_code")),
         "workflow_spec": _json_safe_optional_mapping(source.get("workflow_spec")),
         "calculation_spec": _json_safe_optional_mapping(source.get("calculation_spec")),
+        STAGE_DIRECTORIES_CONTEXT_KEY: _json_safe_sequence(source.get(STAGE_DIRECTORIES_CONTEXT_KEY))
+        if source.get(STAGE_DIRECTORIES_CONTEXT_KEY)
+        else None,
     }
     return {
         key: value

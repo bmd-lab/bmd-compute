@@ -44,6 +44,24 @@ _OUTCAR_READ_BYTES = 1 << 20
 _OUTCAR_HEADER_BYTES = 4096
 # IBRION values of an ionic relaxation (quasi-Newton, conjugate gradient, damped MD).
 RELAXATION_IBRION = (1, 2, 3)
+# What each VASP stage actually ran with, read after the run from the stage's
+# own directory: the INCAR as Custodian left it (Custodian edits INCAR in place,
+# so this is the input of the last VASP execution) and every correction
+# Custodian recorded in custodian.json. A correction can change the method of a
+# stage at run time (for example VaspErrorHandler's "tet" correction replaces
+# the tetrahedron method by Gaussian smearing when a mesh has fewer than four
+# k-points), so the result shows it instead of leaving it in a file on POWER.
+STAGE_EXECUTION_SCHEMA = "bmd_compute.stage_execution"
+STAGE_EXECUTION_SCHEMA_VERSION = 1
+# Context key carrying the ordered stage directories (list of
+# {"stage": 1-based index, "name": directory name, "directory": path,
+# "stage_type": value}).
+STAGE_DIRECTORIES_CONTEXT_KEY = "stage_directories"
+EXECUTED_INCAR_KEYS = ("ENCUT", "KSPACING", "ISMEAR", "SIGMA")
+CUSTODIAN_LOG_FILENAME = "custodian.json"
+# Stages whose directory holds no single VASP run (Phonopy task sets).
+_STAGE_TYPES_WITHOUT_SINGLE_RUN = ("phonon_forces",)
+_STAGE_EXECUTION_MAX_CORRECTIONS = 50
 
 
 def parse_result_paths(
@@ -182,7 +200,172 @@ def parse_result_paths(
     if convergence is not None:
         result["geometry_convergence"] = convergence
         apply_accepted_relaxation(relaxation, convergence)
+    execution = stage_execution_payload(context.get(STAGE_DIRECTORIES_CONTEXT_KEY))
+    if execution is not None:
+        result["stage_execution"] = execution
     return result
+
+
+def _read_optional_text(directory: str, filename: str) -> tuple[str | None, str | None]:
+    """Text of ``filename`` or ``filename.gz`` in ``directory``, and the path read."""
+
+    for candidate in (os.path.join(directory, filename), os.path.join(directory, filename + ".gz")):
+        if not os.path.isfile(candidate):
+            continue
+        opener = gzip.open if candidate.endswith(".gz") else open
+        with opener(candidate, "rb") as handle:
+            return handle.read().decode("utf-8", errors="replace"), candidate
+    return None, None
+
+
+def _executed_incar(directory: str) -> dict:
+    text, path = _read_optional_text(directory, "INCAR")
+    if text is None:
+        return {"status": "unavailable", "reason": "INCAR not found in the stage directory"}
+    from pymatgen.io.vasp.inputs import Incar
+
+    incar = Incar.from_str(text)
+    values = {key: _json_scalar(incar.get(key)) for key in EXECUTED_INCAR_KEYS}
+    payload = {"status": "available", "file": os.path.basename(path), "values": values}
+    kpoints_text, kpoints_path = _read_optional_text(directory, "KPOINTS")
+    if values.get("KSPACING") is None and kpoints_text is not None:
+        payload["kpoints"] = _kpoints_summary(kpoints_text)
+    elif kpoints_text is not None:
+        # VASP reads a KPOINTS file in preference to KSPACING.
+        payload["kpoints"] = _kpoints_summary(kpoints_text)
+        payload["kpoints"]["note"] = "a KPOINTS file is present, so VASP used it instead of KSPACING"
+    return payload
+
+
+def _kpoints_summary(text: str) -> dict:
+    try:
+        from pymatgen.io.vasp.inputs import Kpoints
+
+        kpoints = Kpoints.from_str(text)
+    except Exception as exc:
+        return {"status": "unreadable", "reason": _short_message(exc)}
+    style = getattr(getattr(kpoints, "style", None), "name", str(getattr(kpoints, "style", "")))
+    summary: dict[str, Any] = {"status": "available", "style": style}
+    kpts = list(getattr(kpoints, "kpts", None) or [])
+    if style.lower().startswith(("gamma", "monkhorst")) and len(kpts) == 1:
+        summary["mesh"] = [int(value) for value in kpts[0]]
+    else:
+        summary["num_kpts"] = int(getattr(kpoints, "num_kpts", 0) or len(kpts))
+    return summary
+
+
+def _handler_name(handler: Any) -> str:
+    if isinstance(handler, dict):
+        return str(handler.get("@class") or handler.get("name") or "unknown handler")
+    if handler is None:
+        return "unknown handler"
+    return str(handler)
+
+
+def _custodian_corrections(directory: str) -> dict:
+    text, path = _read_optional_text(directory, CUSTODIAN_LOG_FILENAME)
+    if text is None:
+        return {"status": "unavailable", "reason": "custodian.json not found in the stage directory"}
+    import json
+
+    try:
+        log = json.loads(text)
+    except ValueError as exc:
+        return {"status": "unreadable", "reason": _short_message(exc)}
+    if not isinstance(log, list):
+        return {"status": "unreadable", "reason": "custodian.json is not a list of runs"}
+    corrections = []
+    for run_index, run in enumerate(log, start=1):
+        for correction in (run or {}).get("corrections") or ():
+            corrections.append(
+                {
+                    "run": run_index,
+                    "handler": _handler_name(correction.get("handler")),
+                    "errors": [str(error) for error in correction.get("errors") or ()],
+                    "actions": _json_value(correction.get("actions") or []),
+                }
+            )
+    payload = {
+        "status": "available",
+        "file": os.path.basename(path),
+        "runs": len(log),
+        "correction_count": len(corrections),
+        "corrections": corrections[:_STAGE_EXECUTION_MAX_CORRECTIONS],
+    }
+    if len(corrections) > _STAGE_EXECUTION_MAX_CORRECTIONS:
+        payload["truncated"] = True
+    return payload
+
+
+def stage_execution_record(entry: dict) -> dict:
+    """What one stage ran with: executed INCAR values and Custodian's corrections."""
+
+    record = {
+        "stage": entry.get("stage"),
+        "name": entry.get("name"),
+        "stage_type": entry.get("stage_type"),
+    }
+    directory = entry.get("directory")
+    if entry.get("stage_type") in _STAGE_TYPES_WITHOUT_SINGLE_RUN:
+        record["status"] = "not_read"
+        record["reason"] = "a phonon force stage holds one VASP run per displacement; they are not summarised here"
+        return record
+    if not directory or not os.path.isdir(directory):
+        record["status"] = "unavailable"
+        record["reason"] = "stage directory not found"
+        return record
+    record["status"] = "available"
+    try:
+        record["incar"] = _executed_incar(directory)
+    except Exception as exc:
+        record["incar"] = {"status": "unreadable", "reason": _short_message(exc)}
+    try:
+        record["custodian"] = _custodian_corrections(directory)
+    except Exception as exc:
+        record["custodian"] = {"status": "unreadable", "reason": _short_message(exc)}
+    return record
+
+
+def stage_execution_payload(entries: Any) -> dict | None:
+    """The stage-execution record of a run, or None when no stage directories are known."""
+
+    if not isinstance(entries, list) or not entries:
+        return None
+    stages = [stage_execution_record(dict(entry)) for entry in entries if isinstance(entry, dict)]
+    corrected = [
+        stage["stage"]
+        for stage in stages
+        if (stage.get("custodian") or {}).get("correction_count")
+    ]
+    return {
+        "schema": STAGE_EXECUTION_SCHEMA,
+        "schema_version": STAGE_EXECUTION_SCHEMA_VERSION,
+        "stages": stages,
+        "stages_with_corrections": corrected,
+        "correction_count": sum(
+            int((stage.get("custodian") or {}).get("correction_count") or 0) for stage in stages
+        ),
+    }
+
+
+def _json_scalar(value: Any) -> Any:
+    if value is None or isinstance(value, (bool, int, str)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    return str(value)
+
+
+def _json_value(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {str(key): _json_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_value(item) for item in value]
+    return _json_scalar(value)
+
+
+def _short_message(exc: Exception) -> str:
+    return (str(exc) or type(exc).__name__).splitlines()[0][:300]
 
 
 def _open_outcar(path: str):

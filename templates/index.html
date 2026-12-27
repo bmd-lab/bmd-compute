@@ -1201,6 +1201,31 @@ button.hardware-custom-toggle[aria-expanded="true"] {
 </head>
 
 <body>
+{% macro stage_execution_panel(execution) -%}
+<details class="stage-execution" data-stage-execution data-stage-execution-corrections="{{ execution.correction_count or 0 }}"{% if execution.correction_count %} open{% endif %}>
+    <summary>What each stage ran with: {% if execution.correction_count %}{{ execution.correction_count }} run-time correction{{ "s" if execution.correction_count != 1 }} by Custodian (stage{{ "s" if execution.stages_with_corrections | length != 1 }} {{ execution.stages_with_corrections | join(", ") }}){% else %}no run-time corrections{% endif %}</summary>
+    <p>Values read after the run from each stage's INCAR, as Custodian left it, and every correction Custodian recorded in custodian.json. A correction can change a stage's settings during the run.</p>
+    <table>
+        <tr><th>Stage</th><th>ENCUT (eV)</th><th>k-points</th><th>ISMEAR</th><th>SIGMA (eV)</th><th>Custodian corrections</th></tr>
+        {% for stage in execution.stages %}
+        {% set values = (stage.incar or {}).get("values") or {} %}
+        <tr data-stage-execution-stage="{{ stage.stage }}">
+            <td>{{ stage.stage }}{% if stage.stage_type %} ({{ stage.stage_type | replace("_", " ") }}){% endif %}</td>
+            {% if stage.status != "available" %}
+            <td colspan="5">{{ stage.reason }}</td>
+            {% else %}
+            <td>{{ values.ENCUT if values.ENCUT is not none else "not set" }}</td>
+            <td>{% if values.KSPACING is not none %}KSPACING {{ values.KSPACING }} &Aring;<sup>-1</sup>{% endif %}{% if stage.incar.kpoints and stage.incar.kpoints.mesh %}{% if values.KSPACING is not none %}; {% endif %}{{ stage.incar.kpoints.style }} {{ stage.incar.kpoints.mesh | join(" x ") }}{% if stage.incar.kpoints.note %} ({{ stage.incar.kpoints.note }}){% endif %}{% elif values.KSPACING is none %}{{ stage.incar.reason or "KPOINTS file" }}{% endif %}</td>
+            <td>{{ values.ISMEAR if values.ISMEAR is not none else "not set" }}</td>
+            <td>{{ values.SIGMA if values.SIGMA is not none else "not set" }}</td>
+            <td>{% set custodian = stage.custodian or {} %}{% if custodian.status != "available" %}{{ custodian.reason or "not available" }}{% elif not custodian.corrections %}none{% else %}{% for correction in custodian.corrections %}<div data-stage-execution-correction="{{ correction.handler }}">{{ correction.handler }}: {{ correction.errors | join(", ") or "no error named" }}{% if correction.actions %} &rarr; {{ correction.actions | tojson }}{% endif %}</div>{% endfor %}{% if custodian.truncated %}<div>(more corrections in custodian.json)</div>{% endif %}{% endif %}</td>
+            {% endif %}
+        </tr>
+        {% endfor %}
+    </table>
+</details>
+{%- endmacro %}
+
 {% macro geometry_convergence_panel(convergence) -%}
 {% set labels = {"accepted": "Accepted", "scientific_non_acceptance": "Not accepted (scientific criteria)", "missing_or_invalid_evidence": "Missing or invalid evidence", "execution_failure": "Execution failure", "resource_exhaustion": "Resource budget exhausted", "interrupted_or_abandoned": "Interrupted or abandoned (no failure observed)"} %}
 <details class="geometry-convergence" data-geometry-convergence="{{ convergence.category or 'unavailable' }}" open>
@@ -3310,6 +3335,9 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                     {% endif %}
                     {% if results_summary.geometry_convergence %}
                     {{ geometry_convergence_panel(results_summary.geometry_convergence) }}
+                    {% endif %}
+                    {% if results_summary.stage_execution %}
+                    {{ stage_execution_panel(results_summary.stage_execution) }}
                     {% endif %}
                     {% set relaxation = results_summary.geometry_relaxation %}
                     {% if relaxation and relaxation.status == "available" %}
