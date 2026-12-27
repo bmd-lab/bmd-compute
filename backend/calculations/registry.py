@@ -288,48 +288,19 @@ _UI_MODIFIER_ORDER = (
 
 
 def _recommended_workflow_recipes() -> tuple[dict, ...]:
+    # Decision A2 (Lee Burton, 27 Dec 2026): the PBE "Geometry Optimisation",
+    # "Static Energy", "Geometry Optimisation + Static Energy" and "Double
+    # Geometry Optimisation" presets were removed with the r2SCAN switch. Under
+    # D1 a Custom PBE relaxation or static must precede a PBE DOS, band
+    # structure or phonon calculation, so each of them would be refused at
+    # Build; their r2SCAN equivalents are the Desired Outputs. v1.11.0 offers
+    # them. Records that name them stay readable (legacy Purpose identifiers).
     recipes = (
-        (
-            "relax",
-            "Geometry Optimisation",
-            "Optimise the supplied structure.",
-            WorkflowSpec([StageSpec(StageType.RELAX)], recipe="relax"),
-        ),
-        (
-            "static",
-            "Static Energy",
-            "Calculate a single-point total energy.",
-            WorkflowSpec([StageSpec(StageType.STATIC)], recipe="static"),
-        ),
-        (
-            "relax_static",
-            "Geometry Optimisation + Static Energy",
-            "Optimise the structure, then calculate a final static energy.",
-            WorkflowSpec(
-                [
-                    StageSpec(StageType.RELAX),
-                    StageSpec(StageType.STATIC),
-                ],
-                recipe="relax_static",
-            ),
-        ),
         (
             "geometry_relaxation",
             "BMD Standard Geometry Relaxation",
             "The BMD standard relaxation: a PBEsol pre-relaxation, then an r2SCAN relaxation.",
             WorkflowSpec(r2scan_standard.relaxation_stages(), recipe="geometry_relaxation"),
-        ),
-        (
-            "double_relax",
-            "Double Geometry Optimisation",
-            "Run two consecutive geometry optimisations.",
-            WorkflowSpec(
-                [
-                    StageSpec(StageType.RELAX),
-                    StageSpec(StageType.RELAX),
-                ],
-                recipe="double_relax",
-            ),
         ),
         (
             "dos",
