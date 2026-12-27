@@ -394,7 +394,7 @@ any reader of BMD data can see them.
 | PBE Static Energy (Relaxed Energy, Energy only, Custom) | PBE(+U), tetrahedron, 0.020 | **r2SCAN Static Energy**: *amended:* `MP24StaticMaker` | the energy is the standard |
 | Phase-diagram static | PBE, spin, no D3 | r2SCAN, spin, no dispersion: `MP24StaticMaker` (recipe v2) | section 5 |
 | HSE06 Static, DOS, Band Structure | HSE06 on a PBE(+U) geometry | **HSE06 unchanged, on the r2SCAN geometry** | HSE06 is the electronic-structure method; the geometry should be the standard's. HSE06 never had U, so nothing else changes |
-| PBE DOS / Band Structure (Custom) | PBE | unchanged, Custom only | user-managed; an r2SCAN DOS/band stage would be a new capability |
+| PBE DOS / Band Structure (Custom) | PBE | unchanged, Custom only; *D1, 27 Dec 2026:* PBE relaxation and static stages are allowed in Custom only as their precursor, and a Custom workflow ending in a PBE relaxation or static is refused | user-managed; an r2SCAN DOS/band stage would be a new capability |
 | Phonons | PBE relaxation + PBE forces, non-magnetic, +U refused | **stay PBE for the whole workflow** (relaxation and forces), declared as an exception; MP24 POTCARs; *amended:* lanthanide compounds that use `_h` POTCARs are refused | below |
 | USPEX steps 1–3 | USPEX manual INCARs, PBE (+U carried) | *amended:* **PBEsol, no +U** (`MP24RelaxSet` with `xc_functional = "PBEsol"`, as `MP24PreRelaxMaker`) | screening geometries at the pre-relax level |
 | USPEX step 4 | BMD pass-1 relax settings, PBE(+U), per-candidate D3 | *amended:* **`MP24RelaxMaker`** (r2SCAN), without the PBEsol pre-relax; no dispersion | the finalist geometry must be at the standard; steps 1–3 already relaxed it in PBEsol |
@@ -845,7 +845,8 @@ supervisor before coding; only Lee merges, tags and deploys.
    preferred (question 10), the gas-element label.
 6. **USPEX**: INCAR policy 6 outright (steps 1–3 PBEsol, step 4 MP24Relax
    without the pre-relax, step 5 MP24Static, no D3, MP24 POTCARs),
-   admission 5, finalists. A design note comes first: USPEX writes KPOINTS
+   admission 5, finalists; the USPEX execution kit frozen to v1.11.0 (D2,
+   section 11). A design note comes first: USPEX writes KPOINTS
    from `KresolStart`, and VASP ignores `KSPACING` when a KPOINTS file is
    present, so the launch bridge must apply MP24's gap-dependent mesh per
    candidate.
@@ -935,6 +936,23 @@ with "Yes, switch over":
    `KSPACING` plans);
 6. `NCORE` only; the SOC treatment kept, with r2SCAN + `LSORBIT` and `LELF`
    with SOC as V0 checks.
+
+**Two decisions on the switch (Lee Burton, 27 Dec 2026).** "i approve. the
+bmd-compute interface itself precludes high-throughput calculations so the
+additional expense in the method isnt nice but is better implemented there."
+- **D1, Custom PBE.** A Custom workflow may contain PBE relaxation or static
+  stages only as the precursor of a PBE DOS or band structure. A Custom
+  workflow that ends in a PBE relaxation or static is refused, because its
+  result would be an old-method energy or structure.
+- **D2, the USPEX execution kit**
+  (`reference/uspex_pilot/staging_validation/`). It is frozen to v1.11.0:
+  on v2.0.0 it refuses to run, with a message that it reproduces the
+  v1.11.0 acceptance search and must be run from the v1.11.0 tag. Its
+  evidence tables are records of finished runs and are not rewritten. A new
+  r2SCAN acceptance search is V6, with its own approval.
+- **Cost.** The extra cost of the MP24 method (r2SCAN, the `_pv`/`_sv`/`_h`
+  POTCARs, the pre-relax) is accepted, because BMD Compute is not a
+  high-throughput interface.
 
 1. **Wording of the standard.** (a) "MP r2SCAN input set (`MP24RelaxSet`),
    applied consistently, with BMD's stricter convergence settings where they
