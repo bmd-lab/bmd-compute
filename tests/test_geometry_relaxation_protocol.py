@@ -247,6 +247,57 @@ def test_metadata_builder_reads_both_library_subdirectories_and_refuses_divergen
         builder.build_enmax_metadata(tmp_path, symbols=["Si", "Li_sv"])
 
 
+def test_metadata_builder_reads_primary_only_symbols_from_pot_paw_pbe_64(tmp_path, monkeypatch, capsys):
+    # On POWER, PBE_64/Bi holds Bi_d (and Eu, Gd likewise): the MP24 symbol Bi
+    # must be read from POT_PAW_PBE_64 alone, and the choice is recorded.
+    import pymatgen.io.vasp.inputs as vasp_inputs
+
+    from backend.calculations import potcar_enmax_metadata as builder
+
+    def write(subdirectory, folder, symbol, enmax):
+        directory = tmp_path / subdirectory / folder
+        directory.mkdir(parents=True)
+        (directory / "POTCAR").write_text(json.dumps({"symbol": symbol, "ENMAX": enmax, "TITEL": f"PAW_PBE {symbol}"}))
+
+    def fake_from_file(path):
+        values = json.loads(open(path).read())
+        return SimpleNamespace(symbol=values["symbol"], data=open(path).read(),
+                               keywords={"TITEL": values["TITEL"], "ENMAX": values["ENMAX"]})
+
+    monkeypatch.setattr(vasp_inputs.PotcarSingle, "from_file", staticmethod(fake_from_file))
+    write("POT_PAW_PBE_64", "Bi", "Bi", 105.037)
+    write("PBE_64", "Bi", "Bi_d", 242.839)
+    with pytest.raises(builder.PotcarMetadataError, match="holds 'Bi_d'"):
+        builder.build_enmax_metadata(tmp_path, symbols=["Bi"])
+    metadata = builder.build_enmax_metadata(tmp_path, symbols=["Bi"], primary_only=["Bi"])
+    assert metadata["potcars"]["Bi"]["ENMAX"] == 105.037
+    assert [path.replace("\\", "/") for path in metadata["potcars"]["Bi"]["library_paths"]] == ["POT_PAW_PBE_64/Bi/POTCAR"]
+    assert metadata["source"]["primary_subdirectory_only"] == ["Bi"]
+    assert metadata["source"]["symbol_selection"] == "explicit list"
+
+    # The command-line tool writes the JSON alone to --output and the summary to stderr.
+    monkeypatch.setattr(builder, "selectable_symbols", lambda: ["Bi"])
+    output = tmp_path / "out.json"
+    assert builder.main(["--psp-dir", str(tmp_path), "--primary-only", "Bi", "--output", str(output)]) == 0
+    written = json.loads(output.read_text(encoding="utf-8"))
+    assert written["source"]["symbol_selection"] == builder.SYMBOL_SELECTION
+    assert written["source"]["primary_subdirectory_only"] == ["Bi"]
+    captured = capsys.readouterr()
+    assert captured.out == "" and "1 POTCAR datasets" in captured.err
+
+
+def test_selectable_symbols_cover_atomate2_and_mp24_potcar_choices():
+    from backend.calculations.potcar_enmax_metadata import (
+        generator_selectable_symbols,
+        mp24_selectable_symbols,
+        selectable_symbols,
+    )
+
+    mp24 = set(mp24_selectable_symbols())
+    assert {"Fe_pv", "Ni_pv", "Cu_pv", "Ti_pv", "V_pv", "Mg_pv", "Be_sv", "Bi", "Dy_h", "Ba_sv_GW", "Xe_GW"} <= mp24
+    assert set(selectable_symbols()) == set(generator_selectable_symbols()) | mp24
+
+
 def test_the_production_metadata_file_is_not_synthetic_when_present():
     from backend.calculations.potcar_enmax_metadata import (
         generator_selectable_symbols,

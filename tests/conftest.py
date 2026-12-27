@@ -22,11 +22,11 @@ def synthetic_enmax_metadata(enmax_by_symbol=None, *, default_enmax=SYNTHETIC_EN
     from backend.calculations.potcar_enmax_metadata import (
         METADATA_SCHEMA,
         METADATA_SCHEMA_VERSION,
-        generator_selectable_symbols,
+        selectable_symbols,
     )
 
     values = dict(enmax_by_symbol or {})
-    symbols = sorted(set(generator_selectable_symbols()) | set(values))
+    symbols = sorted(set(selectable_symbols()) | set(values))
     return {
         "schema": METADATA_SCHEMA,
         "schema_version": METADATA_SCHEMA_VERSION,

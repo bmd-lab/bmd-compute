@@ -11,6 +11,12 @@ this" and "but we can say consistently applied MP r2SCAN settings").
 Prepared by Claude, an AI agent, from `main` at `4036cac` (after PR #111;
 the live service is v1.10.0).
 
+**POTCAR decision, 27 Dec 2026.** P2 changes 26 POTCARs, not the 14 this
+spec first counted (section 2.6). Lee Burton decided the full MP24 POTCAR
+table for all 26 elements, including the ten `_h` lanthanides ("Yes to
+both", 27 Dec 2026, answering "Adopt the full MP24 set, including the ten
+_h lanthanides, and approve the Be_sv marker check?").
+
 **Why this can be done in one place.** Lee Burton: "this is precisely why i
 wanted methods centrally called under bmd-compute so updates like this are
 less disperse". The numbers live in `backend/calculations/bmd_standard.py`
@@ -41,7 +47,9 @@ and the wording says so.
    checked in the pinned venv, 26 Dec 2026). So "MP r2SCAN settings" is
    literally true only if BMD also adopts MP's POTCAR choices (section 2.6,
    question 3). The PBE+U mismatch in section 1.1 is the same 14-element
-   difference.
+   difference. *Correction, 27 Dec 2026:* these 14 compare BMD with
+   `MPSCANRelaxSet`. The adopted MP24 table (`PBE64Base.yaml`) differs from
+   BMD's in 12 more elements, 26 in all (section 2.6).
 2. *MP itself offers two r2SCAN input sets*, not one: `MPScanRelaxSet`
    (PBE_54 POTCARs; the set MP's r2SCAN database uses, per the MP
    pseudopotential page) and `MP24RelaxSet` (PBE_64 POTCARs, `LREAL =
@@ -260,6 +268,46 @@ smallest spacing everywhere is never coarser than MP.
   `Ba_sv_GW`, `Xe_GW`, `*_h` vs `*_3`). Note that `Ba_sv_GW` and `Xe_GW`
   are `_GW` sets, which the VASP wiki names as possible exceptions to the
   kinetic-energy-density requirement; check them before admitting Ba or Xe.
+
+**P2 changes 26 POTCARs, decided 27 Dec 2026.** Against BMD's 97 current
+datasets, `PBE64Base.yaml` (pymatgen-core 2026.7.16) changes 26 elements.
+- **The 14 above:** `Be_sv`, `Bi`, `Cu_pv`, `Eu`, `Fe_pv`, `Gd`, `Mg_pv`,
+  `Mo_pv`, `Nb_pv`, `Ni_pv`, `Os_pv`, `Re_pv`, `Ti_pv`, `V_pv`.
+- **12 more:** `Ba_sv` → `Ba_sv_GW`, `Xe` → `Xe_GW`, and ten lanthanides from
+  `_3` to `_h`: Dy, Er, Ho, Nd, Pm, Pr, Sm, Tb, Tm, Yb.
+
+Lee Burton adopted the full MP24 table for all 26 on 27 Dec 2026, the ten
+`_h` lanthanides included, by explicit decision.
+
+**Physics note.** A `_3` dataset freezes the 4f electrons in the core. An
+`_h` dataset treats them as valence. Under r2SCAN without U, the 4f shell is
+therefore computed explicitly: its occupation, magnetism and SCF convergence
+become part of the result. Lanthanide results under the r2SCAN standard are
+not comparable with BMD's PBE `_3` records.
+
+**Read-only probe on POWER, 27 Dec 2026** (approved by Lee Burton; header
+lines and counts only). All 26 datasets exist in
+`/bmd-db/potcars/POT_PAW_PBE_64`, with these findings:
+
+- **Kinetic-energy density.** Each dataset has the `kinetic energy-density`
+  section, so both `_GW` sets qualify.
+  - `Be_sv` has only that section.
+  - `Be` and the other 24 datasets also have `mkinetic energy-density
+    pseudized`, the section that pairs with a partial-core correction.
+  - `Be_sv` treats all four electrons as valence (1s²2s²), so it has no
+    frozen core and nothing to pseudize. Its single section is expected,
+    and `Be_sv` is admitted.
+- **Cutoff.** The highest new ENMAX is 429.583 eV (`Er_h`), so the cutoff
+  rule gives at most 600 eV. The ceiling over all 123 datasets stays 650 eV,
+  and the 680 eV floor still applies to every dataset.
+- **The `PBE_64` folder is filed by element, not by symbol.**
+  - `PBE_64/Bi/POTCAR` holds `Bi_d`, `PBE_64/Eu` holds `Eu_2`, and
+    `PBE_64/Gd` holds `Gd_3`.
+  - The MP24 symbols `Bi`, `Eu` and `Gd` are therefore read only from
+    `POT_PAW_PBE_64`, which is what pymatgen and atomate2 read at run time.
+  - The metadata builder takes `--primary-only Bi,Eu,Gd` and records it.
+- **Python environment.** atomate2 0.1.5, pymatgen 2026.5.4 and
+  pymatgen-core 2026.7.16, the same as the pinned venv.
 - (P3) `MPScanRelaxSet` choices on PBE_54: identical to MP's database
   r2SCAN, but needs a PBE_54 library on POWER (not checked) and moves BMD
   off its newest datasets.
@@ -593,10 +641,12 @@ Each PR is small and separately testable; none submits anything to POWER.
    `citations.lock.json`, `registry.py`/`render.py` method keys
    (`d3_bj_r2scan`, `mp_r2scan_input_set`), tests in
    `tests/test_publication_methods*.py`. No rendering change for PBE runs.
-3. **POTCAR metadata** (only if P2): regenerate
-   `backend/calculations/potcar_enmax_PBE_64.json` from POWER (read-only, with
-   Lee's approval) and add the POTCAR-choice table to the standard; tests in
-   `tests/test_potcar_enmax*.py`.
+3. **POTCAR metadata** (P2 adopted): regenerate
+   `backend/calculations/potcar_enmax_PBE_64.json` from POWER for the 123
+   datasets that are the union of atomate2's and MP24's choices. This is
+   read-only and needs Lee's approval. Tests go in
+   `tests/test_geometry_relaxation_protocol.py`. The POTCAR-choice table
+   moves to PR 4, where the standard reads it.
 4. **The r2SCAN standard, behind a flag** (`bmd_standard` 3 selectable,
    default still 2): `backend/calculations/bmd_standard.py` (functional,
    680/1360, k rule, ALGO, LMIXTAU, D3 parameters), `geometry_relaxation.py`,
@@ -649,6 +699,8 @@ section that asked whether he accepted the 14 recommendations).
    MPScan's on PBE_54 (P3)?
    *Recommend:* P2. It makes the wording true and removes the 14-element
    difference; it needs one read-only POWER step.
+   *Decided 27 Dec 2026:* P2 in full, covering 26 elements and including
+   the ten `_h` lanthanides (section 2.6).
 4. **Cutoff.** `max(680 eV, plane_wave_cutoff/1)` for every stage, replacing
    the 620 eV static floor?
    *Recommend:* yes (680 eV for every current dataset).
