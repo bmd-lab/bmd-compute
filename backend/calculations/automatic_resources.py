@@ -7,8 +7,23 @@ gives explicitly are kept exactly, subject to the existing validation in
 automatic resources are decided; the browser and the machine API both reach it
 through ``main.build_submission_state_from_structure``.
 
-Policy ``bmd_compute.automatic_resources`` version 3
+Policy ``bmd_compute.automatic_resources`` version 4
 ---------------------------------------------------
+
+Version 4 (r2SCAN spec PR 4): a stage that sets ``KSPACING`` instead of
+writing a KPOINTS file (the r2SCAN standard's MP24 jobs) is sized on the
+Gamma-centred mesh VASP builds from ``KSPACING``, ``N_i = max(1,
+ceil(|b_i| / KSPACING))`` with ``b_i`` the reciprocal lattice vectors
+including the 2 pi factor, counted at 0.22 1/Angstrom whatever the preview
+shows: the densest mesh MP24's ``auto_kspacing`` can choose, and what it uses
+when the previous job's gap is unknown or zero. Custodian's ``dentet``
+correction can rerun a static on a mesh up to about 20 % denser (spec section
+2.7); the r2SCAN stages are extrapolated (below), which covers that. Until
+version 3 such stages could not be sized and got the 72 h fallback. r2SCAN
+(meta-GGA) cost is extrapolated from the PBE envelope until V0 measures it.
+Its memory keeps the 128 GB fallback, and goes above it when the PBE model
+for the same cell, with its 1.5x margin, already needs more (a meta-GGA run
+needs at least what PBE does). v1.11.0 reproduces version 3.
 
 Calibration data: ``reference/resource_calibration/measurements.csv`` (BMD
 Compute telemetry of 16 October 2026 and the Au V5 statics of December 2026);
@@ -105,7 +120,10 @@ from backend.config import DEFAULT_ACCOUNT, DEFAULT_PARTITION, DEFAULT_RESOURCES
 
 
 POLICY_ID = "bmd_compute.automatic_resources"
-POLICY_VERSION = 3
+POLICY_VERSION = 4
+# Version 4: KSPACING meshes are counted at this spacing (1/Angstrom), the
+# densest r2SCAN-standard mesh (MP24 auto_kspacing for a metal or no gap).
+KSPACING_SIZING = 0.22
 
 SOURCE_AUTOMATIC = "automatic"
 SOURCE_MANUAL = "manual"
@@ -538,6 +556,16 @@ def stage_memory(stage: Mapping[str, Any], *, cpus: int = AUTOMATIC_CPUS) -> dic
                 "reason": f"{fallback}: no memory model, {AUTOMATIC_MEMORY_GB} GB fallback",
             }
         )
+        if descriptors and not descriptors.get("hybrid"):
+            # Policy 4: a semilocal stage that is not PBE (the r2SCAN
+            # standard's PBEsol and r2SCAN jobs) needs at least what the PBE
+            # model gives for the same cell, so the fallback goes above
+            # 128 GB when that model, with its 1.5x margin, already does.
+            need = memory_envelope_gb(descriptors, cpus=cpus) * MEMORY_SAFETY_MARGIN
+            if need > AUTOMATIC_MEMORY_GB:
+                memory_gb, limit = memory_request_gb(need, model_need=need)
+                record["memory_gb"] = memory_gb
+                record["reason"] += f"; {limit} (the PBE model for this cell needs {need:.1f} GB)"
         return record
     envelope = memory_envelope_gb(descriptors, cpus=cpus)
     outside = memory_outside_calibration(stage, descriptors)
@@ -803,7 +831,8 @@ def stage_descriptors(
     full_mesh = soc or (isym is not None and int(isym) <= 0)
     if ispin == 2 and not full_mesh and _magnetic_moments_break_symmetry(structure, magmom):
         full_mesh = True
-    kpoints = kpoint_count(input_set.kpoints, structure, full_mesh=full_mesh)
+    kspacing = incar.get("KSPACING") if input_set.kpoints is None else None
+    kpoints = kpoint_count(input_set.kpoints, structure, full_mesh=full_mesh, kspacing=kspacing)
 
     spin_factor = 2 if (soc or ispin == 2) else 1
     descriptor = kpoints * bands * points * math.log2(points) * spin_factor
@@ -837,6 +866,7 @@ def stage_descriptors(
         "calculations": calculations,
         "degrees_of_freedom": degrees,
         "nsw": int(nsw) if nsw is not None else 0,
+        **({"kspacing_sized_at": KSPACING_SIZING} if kspacing is not None else {}),
     }
 
 
@@ -883,9 +913,19 @@ def _smooth(value: int) -> bool:
     return value == 1
 
 
-def kpoint_count(kpoints, structure, *, full_mesh: bool) -> int:
+def kspacing_mesh(structure, kspacing: float) -> list[int]:
+    """VASP's Gamma-centred mesh for KSPACING: N_i = max(1, ceil(|b_i| / KSPACING))."""
+
+    lengths = structure.lattice.reciprocal_lattice.abc  # includes the 2 pi factor, as VASP's rule
+    return [max(1, int(math.ceil(length / float(kspacing) - 1e-9))) for length in lengths]
+
+
+def kpoint_count(kpoints, structure, *, full_mesh: bool, kspacing: float | None = None) -> int:
     if kpoints is None:
-        raise ValueError("KPOINTS not generated (KSPACING)")
+        if kspacing is None:
+            raise ValueError("neither KPOINTS nor KSPACING generated")
+        mesh = kspacing_mesh(structure, min(float(kspacing), KSPACING_SIZING))
+        return _mesh_count(mesh, (0, 0, 0), structure, full_mesh=full_mesh)
     style = getattr(getattr(kpoints, "style", None), "name", str(getattr(kpoints, "style", ""))).lower()
     num = int(getattr(kpoints, "num_kpts", 0) or 0)
     if style.startswith("line"):
@@ -895,25 +935,29 @@ def kpoint_count(kpoints, structure, *, full_mesh: bool) -> int:
         return num
     if style.startswith(("gamma", "monkhorst")):
         mesh = [int(value) for value in kpoints.kpts[0]]
-        total = mesh[0] * mesh[1] * mesh[2]
-        if full_mesh:
-            return total
         shift = [float(value) for value in (getattr(kpoints, "kpts_shift", None) or (0, 0, 0))]
         if style.startswith("monkhorst"):
             # Monkhorst-Pack meshes are half-shifted along even subdivisions.
             is_shift = [1 if n % 2 == 0 else 0 for n in mesh]
         else:
             is_shift = [1 if value else 0 for value in shift]
-        try:
-            from pymatgen.symmetry.analyzer import SpacegroupAnalyzer
-
-            irreducible = SpacegroupAnalyzer(structure, symprec=SYMPREC).get_ir_reciprocal_mesh(
-                mesh, is_shift=is_shift
-            )
-            return max(1, min(total, len(irreducible)))
-        except Exception:  # noqa: BLE001 - fall back to the full (larger) mesh
-            return total
+        return _mesh_count(mesh, is_shift, structure, full_mesh=full_mesh)
     raise ValueError(f"unsupported KPOINTS style {style!r}")
+
+
+def _mesh_count(mesh, is_shift, structure, *, full_mesh: bool) -> int:
+    total = mesh[0] * mesh[1] * mesh[2]
+    if full_mesh:
+        return total
+    try:
+        from pymatgen.symmetry.analyzer import SpacegroupAnalyzer
+
+        irreducible = SpacegroupAnalyzer(structure, symprec=SYMPREC).get_ir_reciprocal_mesh(
+            mesh, is_shift=is_shift
+        )
+        return max(1, min(total, len(irreducible)))
+    except Exception:  # noqa: BLE001 - fall back to the full (larger) mesh
+        return total
 
 
 def potcar_symbol_lines(input_set) -> list[str]:
