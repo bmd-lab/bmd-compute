@@ -382,7 +382,7 @@ any reader of BMD data can see them.
 | Adaptive cutoff convergence: probe at `max(700, E0+300)`, refinement at `E0+150` (`geometry_convergence/1`) | BMD no longer checks, per material, that energy and stress have converged with the basis (Pulay stress). MP relies on the fixed 680 eV, at least 1.36 × the largest ENMAX in the MP24 set (499.034 eV, `Li_sv`). |
 | Static mesh of 0.020 Å⁻¹ without 2π (= `KSPACING` 0.126) | The static mesh becomes 1.7× to 4× coarser per direction (0.22 to 0.5). Total-energy convergence for metals goes from sub-meV to about 1–5 meV/atom with the tetrahedron method. A DOS made from this static is coarser. |
 | Relaxation mesh of about 0.25 Å⁻¹ for every material | The mesh depends on the band gap: metals get a denser mesh (0.22), wide-gap materials a coarser one (up to 0.5). |
-| `static_smearing/2` small-mesh rule | That rule switches to Gaussian smearing when a mesh is too small for the tetrahedron method. MP24 has no such rule: pymatgen's fallback applies only to an explicit KPOINTS file, and MP24 uses `KSPACING`. A large cell (USPEX finalists, supercells) at 0.44–0.5 Å⁻¹ can get fewer than 4 k-points with `ISMEAR = -5`, and VASP then stops ("Tetrahedron method fails (number of k-points < 4)"). Under atomate2's default handlers (section 4.5), Custodian's `VaspErrorHandler` catches this error (`tet`) and reruns with `ISMEAR = 0`, `SIGMA = 0.05` (custodian 2025.12.14, `vasp/handlers.py`), so the job finishes with Gaussian smearing instead of the tetrahedron method, and only `custodian.json` shows it. **V0 must check this case** (section 7), and the run record must show any such correction. *This corrects the signed text, which said only that VASP stops; Lee Burton accepted the correction on 27 Dec 2026 ("Accept the correction", answering "Do you accept #119's correction to the signed text?").* |
+| `static_smearing/2` small-mesh rule | That rule switches to Gaussian smearing when a mesh is too small for the tetrahedron method. MP24 has no such rule: pymatgen's fallback applies only to an explicit KPOINTS file, and MP24 uses `KSPACING`. A large cell (USPEX finalists, supercells) at 0.44–0.5 Å⁻¹ can get fewer than 4 k-points with `ISMEAR = -5`, and VASP then stops ("Tetrahedron method fails (number of k-points < 4)"). Under atomate2's default handlers (section 4.5), Custodian's `VaspErrorHandler` catches this error (`tet`) and reruns with `ISMEAR = 0`, `SIGMA = 0.05` (custodian 2025.12.14, `vasp/handlers.py`), so the job finishes with Gaussian smearing instead of the tetrahedron method, and only `custodian.json` shows it. **V0 must check this case** (section 7), and the run record must show any such correction. *This corrects the signed text, which said only that VASP stops; Lee Burton accepted the correction on 27 Dec 2026 ("Accept the correction", answering "Do you accept #119's correction to the signed text?").* Custodian also catches VASP's `DENTET` warning (the tetrahedron method cannot place the Fermi level accurately) and stops the run. For a cell of fewer than 50 sites it then reruns on a denser mesh, lowering `KSPACING` (`increase_k_point_density`, about 10 % more density per step) until the estimated mesh has at least 4 k-points and more than before, up to twice; after that, or for 50 sites or more, it falls back to `ISMEAR = 0`, `SIGMA = 0.05` (custodian 2025.12.14, `vasp/handlers.py`, `vasp/utils.py`). Such a static runs on a denser mesh than `auto_kspacing` chose; the run record shows the executed `KSPACING` and the correction (PR 4b), and V0's small-mesh check covers this case too. *Added 27 Dec 2026 with Lee Burton's acceptance ("Yes, reproduce it", decision Q-D4, section 11).* |
 | Automatic dispersion (CrystalNN + Larsen 0D/2D triggers, D3(BJ)) | Layered and molecular solids lose their dispersion correction (section 4.2, limitation (ii) of section 4.4). |
 | PBE(+U) | Removed by the original spec. |
 
@@ -847,8 +847,8 @@ supervisor before coding; only Lee merges, tags and deploys.
 6. **USPEX**: INCAR policy 6 outright (steps 1–2 the USPEX manual's
    screening settings in PBEsol, step 3 MP24's PBEsol pre-relax, step 4
    MP24Relax, step 5 MP24Static without output-only flags, no D3, MP24
-   POTCARs; Custodian's `tet` and `KspacingMetalHandler` reproduced by the
-   launcher; decisions Q-D1 to Q-D3, section 11),
+   POTCARs; Custodian's `tet`, `dentet` and `KspacingMetalHandler`
+   reproduced by the launcher; decisions Q-D1 to Q-D4, section 11),
    admission 5, finalists; the USPEX execution kit frozen to v1.11.0 (D2,
    section 11). A design note comes first: USPEX writes KPOINTS
    from `KresolStart`, and VASP ignores `KSPACING` when a KPOINTS file is
@@ -960,7 +960,7 @@ additional expense in the method isnt nice but is better implemented there."
   POTCARs, the pre-relax) is accepted, because BMD Compute is not a
   high-throughput interface.
 
-**Three decisions on the USPEX ladder, PR 6 (Lee Burton, 27 Dec 2026),**
+**Four decisions on the USPEX ladder, PR 6 (Lee Burton, 27 Dec 2026),**
 answering the PR 6 design note's questions. His choices, verbatim:
 - **Q-D1, steps 1–3:** "Cheap 1–2, MP24 3 (Recommended)". Steps 1–2 keep
   the USPEX manual's screening settings, in PBEsol on the MP24 POTCARs;
@@ -980,6 +980,14 @@ answering the PR 6 design note's questions. His choices, verbatim:
   MP24's output-only flags (`LELF` and the rest of
   `OUTPUT_ONLY_STATIC_KEYS`), so `KPAR` stays at 4; energies are
   unchanged.
+- **Q-D4, Custodian's `dentet` correction:** "Yes, reproduce it". The
+  launcher also reproduces `dentet` exactly as custodian 2025.12.14 does
+  (a denser `KSPACING` first, through custodian's own
+  `increase_k_point_density`, at most twice for fewer than 50 sites, then
+  `ISMEAR = 0`, `SIGMA = 0.05`), on the same rerun path as `tet` and
+  `KspacingMetalHandler`, recorded in the evidence. Section 2.7 now
+  describes `dentet` too, because ordinary r2SCAN statics get it through
+  atomate2's default handlers.
 
 1. **Wording of the standard.** (a) "MP r2SCAN input set (`MP24RelaxSet`),
    applied consistently, with BMD's stricter convergence settings where they
