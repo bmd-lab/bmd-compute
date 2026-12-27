@@ -18,6 +18,7 @@ from backend.calculations.dispersion import (
 )
 from backend.calculations.dft_u_policy import FROZEN_OPTION_KEY as DFT_U_OPTION_KEY
 from backend.calculations import geometry_relaxation
+from backend.calculations import r2scan_standard
 from backend.calculations.geometry_relaxation import (
     CUTOFF_OPTION_KEY as PLANE_WAVE_CUTOFF_OPTION_KEY,
     PROTOCOL_OPTION_KEY as GEOMETRY_RELAXATION_OPTION_KEY,
@@ -249,6 +250,7 @@ _PURPOSE_STAGE_DIRECTORIES = {
 _THEORY_DISPLAY_NAMES = {
     Theory.PBE: "PBE",
     Theory.R2SCAN: "r2SCAN",
+    Theory.PBESOL: "PBEsol",
     Theory.HSE06: "HSE06",
 }
 
@@ -314,8 +316,8 @@ def _recommended_workflow_recipes() -> tuple[dict, ...]:
         (
             "geometry_relaxation",
             "BMD Standard Geometry Relaxation",
-            "Two-pass PBE geometry optimisation with BMD's standard convergence (pass 1, then pass 2).",
-            WorkflowSpec(protocol_relaxation_stages(), recipe="geometry_relaxation"),
+            "The BMD standard relaxation: a PBEsol pre-relaxation, then an r2SCAN relaxation.",
+            WorkflowSpec(r2scan_standard.relaxation_stages(), recipe="geometry_relaxation"),
         ),
         (
             "double_relax",
@@ -383,20 +385,15 @@ def _desired_output_workflows() -> tuple[tuple[str, str, str, WorkflowSpec | Non
             "relaxed_energy",
             "Relaxed Energy",
             "Optimises the crystal structure and calculates its final total energy.",
-            WorkflowSpec(
-                [
-                    *protocol_relaxation_stages(Theory.PBE),
-                    StageSpec(StageType.STATIC, Theory.PBE),
-                ],
-                recipe="relaxed_energy",
-            ),
+            # The r2SCAN standard, all three jobs (r2SCAN spec section 2.3).
+            WorkflowSpec(r2scan_standard.standard_stages(), recipe="relaxed_energy"),
         ),
         (
             "energy_only",
             "Energy only",
-            "Calculate a PBE static total energy.",
+            "Calculate an r2SCAN static total energy.",
             WorkflowSpec(
-                [StageSpec(StageType.STATIC, Theory.PBE)],
+                [r2scan_standard.standard_stage(r2scan_standard.STATIC)],
                 recipe="energy_only",
             ),
         ),
@@ -418,9 +415,9 @@ def _desired_output_workflows() -> tuple[tuple[str, str, str, WorkflowSpec | Non
         (
             "relaxed_structure",
             "Relaxed structure",
-            "Relax the structure with the BMD Standard Geometry Relaxation (two PBE passes).",
+            "Relax the structure with the BMD standard: a PBEsol pre-relaxation, then an r2SCAN relaxation.",
             WorkflowSpec(
-                protocol_relaxation_stages(Theory.PBE),
+                r2scan_standard.relaxation_stages(),
                 recipe="relaxed_structure",
             ),
         ),
@@ -980,6 +977,7 @@ SUPPORTED_STAGE_OPTION_KEYS = frozenset(
         GEOMETRY_RELAXATION_OPTION_KEY,
         PLANE_WAVE_CUTOFF_OPTION_KEY,
         GEOMETRY_CONVERGENCE_OPTION_KEY,
+        r2scan_standard.OPTION_KEY,
     }
 )
 # Keys a client may supply in a Custom workflow. Frozen +U parameters and the
@@ -1137,6 +1135,7 @@ def _validate_stage_support(stage: StageSpec) -> None:
     _validate_dispersion_stage_support(stage)
     _validate_frozen_dft_u_option(stage)
     geometry_relaxation.validate_stage_options(stage)
+    r2scan_standard.validate_stage_option(stage)
 
 
 def _validate_frozen_dft_u_option(stage: StageSpec) -> None:
@@ -1251,6 +1250,14 @@ def _supported_modifiers_for_stage(
         if stage_type is StageType.BAND_STRUCTURE:
             supported.discard(Modifier.GAMMA_ONLY)
         return frozenset(supported)
+
+    if theory in (Theory.R2SCAN, Theory.PBESOL):
+        # The r2SCAN standard: BMD's spin rule on every job, BMD's SOC
+        # treatment on the r2SCAN static (spec section 4.3). No +U, no
+        # dispersion (sections 4.1, 4.2), no Gamma-only (KSPACING meshes).
+        if theory is Theory.R2SCAN and stage_type is StageType.STATIC:
+            return frozenset({Modifier.SPIN_POLARIZED, Modifier.SOC})
+        return frozenset({Modifier.SPIN_POLARIZED})
 
     if theory is Theory.HSE06:
         if stage_type is StageType.BAND_STRUCTURE:

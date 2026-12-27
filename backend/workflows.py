@@ -35,6 +35,7 @@ from backend.calculations.resources import (
     ncore_for_execution_resources,
     stage_allows_automatic_ncore,
 )
+from backend.calculations import r2scan_standard
 from backend.calculations.dispersion import dispersion_method_from_options
 from backend.calculations.structure_constraints import reject_unsupported_structure_constraints
 from backend.calculations.custodian_policy import (
@@ -1880,7 +1881,29 @@ def build_atomate2_flow_for_workflow_spec(
             expected_generated=(dft_u_expectations or {}).get(index + 1),
         )
 
-        if stage.stage_type is StageType.RELAX:
+        standard_job = r2scan_standard.implicit_job(stage)
+        if standard_job is not None:
+            # The r2SCAN standard: atomate2's own MP24 maker for this job
+            # (r2SCAN spec section 2.3). Its KSPACING comes from the previous
+            # job's band gap, read from prev_dir; the r2SCAN relaxation and
+            # static also copy WAVECAR and CHGCAR from it.
+            relax_maker = r2scan_standard.build_maker(
+                stage,
+                name=stage_name,
+                ncore=(
+                    ncore_for_execution_resources(resources)
+                    if stage_allows_automatic_ncore(stage.stage_type)
+                    else None
+                ),
+                run_vasp_kwargs=run_vasp_kwargs,
+                magmom_structure=structure,
+            )
+            if previous_job is None:
+                job = relax_maker.make(stage_structure)
+            else:
+                job = relax_maker.make(stage_structure, prev_dir=previous_job.output.dir_name)
+
+        elif stage.stage_type is StageType.RELAX:
             generator = build_relax_input_set_generator(
                 stage_structure,
                 isif=2 if Modifier.IONS_ONLY in stage.modifiers else None,
