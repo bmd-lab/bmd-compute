@@ -51,13 +51,15 @@ LI2O_POSCAR = Poscar(
     ).get_primitive_structure()
 ).get_str()
 CUMN_POSCAR = Poscar(Structure(Lattice.cubic(2.95), ["Cu", "Mn"], [[0, 0, 0], [0.5, 0.5, 0.5]])).get_str()
+# BMD standard 3: the Desired Outputs whose relaxation is the PBE two-pass
+# protocol (the declared PBE exceptions); Relaxed Structure and Relaxed Energy
+# relax with the r2SCAN standard (v1.11.0: all five were two-pass).
 MANAGED_RELAXING_OUTPUTS = (
-    "relaxed_structure",
-    "relaxed_energy",
     "electronic_dos",
     "electronic_band_structure",
     "phonons",
 )
+R2SCAN_RELAXING_OUTPUTS = ("relaxed_structure", "relaxed_energy")
 
 
 def _plan(structure=SI_POSCAR, desired_output=None, custom=None):
@@ -429,6 +431,21 @@ def test_every_managed_relaxation_is_the_two_pass_protocol(desired_output):
         assert "ADDGRID" not in incar
     assert (first["EDIFF"], first["EDIFFG"]) == (1e-6, -0.01)
     assert (final["EDIFF"], final["EDIFFG"]) == (1e-7, -0.001)
+
+
+@pytest.mark.parametrize("desired_output", R2SCAN_RELAXING_OUTPUTS)
+def test_r2scan_relaxing_outputs_carry_no_two_pass_protocol(desired_output):
+    # BMD standard 3 (v1.11.0: these were cases of the test above): the
+    # relaxation is the MP24 PBEsol pre-relaxation then the r2SCAN relaxation,
+    # with no pass marker and no BMD cutoff record.
+    plan = _plan(desired_output=desired_output)
+    stages = plan.workflow_spec.stages
+    relaxes = [index for index, stage in enumerate(stages) if stage.stage_type is StageType.RELAX]
+    assert relaxes == [0, 1]
+    assert [(stages[index].theory, gr.stage_protocol_pass(stages[index])) for index in relaxes] == [
+        (Theory.PBESOL, None), (Theory.R2SCAN, None)
+    ]
+    assert [stages[index].options["r2scan_standard"]["job"] for index in relaxes] == ["pre_relax", "relax"]
 
 
 def test_second_pass_starts_from_the_first_pass_structure_with_a_new_basis():
@@ -952,32 +969,62 @@ def _stage_signature(workflow):
 
 
 @pytest.mark.skipif(not _jsdom_available(), reason="Node.js with jsdom is not available")
-def test_browser_custom_builder_adds_and_keeps_the_canonical_relaxation(tmp_path):
-    response = _custom_page([_stage("static")])
+def test_browser_custom_builder_adds_the_bmd_standard_relaxation(tmp_path):
+    # BMD standard 3: the button adds the recipe's two stages, a PBEsol
+    # pre-relaxation then an r2SCAN relaxation, unmarked (v1.11.0: PBE passes
+    # 1 and 2 after a PBE static; that static alone is now refused by decision
+    # D1, so the page starts from an r2SCAN static).
+    from backend.calculations.registry import calculation_form_options
+
+    response = _custom_page([_stage("static", theory="r2scan")])
+    states = _run_builder(
+        response.template.render(response.context),
+        [{"op": "addRelaxation"}, {"op": "add"}],
+        tmp_path,
+    )
+    initial, added, single = states
+    assert initial["addRelaxationHidden"] is False
+    assert _stage_signature(added["workflow"]) == [
+        ("static", "r2scan", (), None), ("relax", "pbesol", (), None), ("relax", "r2scan", (), None)
+    ]
+    (recipe,) = [
+        recipe for recipe in calculation_form_options()["recipes"] if recipe["value"] == "geometry_relaxation"
+    ]
+    assert [stage["options"] for stage in added["workflow"]["stages"][1:]] == [
+        stage["options"] for stage in recipe["workflow_spec"]["stages"]
+    ]
+    assert added["passes"] == [None, None, None]
+    # What the browser posts is a valid Custom workflow.
+    validate_user_workflow_spec(WorkflowSpec.from_dict(added["workflow"]))
+    # Add Stage still adds a single, unmarked stage.
+    assert single["passes"] == [None, None, None, None]
+
+
+@pytest.mark.skipif(not _jsdom_available(), reason="Node.js with jsdom is not available")
+def test_browser_custom_builder_mirrors_and_removes_the_pbe_passes(tmp_path):
+    # The PBE two-pass relaxation of the declared PBE exceptions, rendered by
+    # the server before a PBE static and DOS (decision D1), keeps its pair
+    # behaviour (v1.11.0: added by the button after a PBE static).
+    response = _custom_page(
+        [_stage("relax", options=gr.protocol_option(1)), _stage("relax", options=gr.protocol_option(2)),
+         _stage("static"), _stage("dos")]
+    )
     states = _run_builder(
         response.template.render(response.context),
         [
-            {"op": "addRelaxation"},
-            {"op": "modifier", "stage": 1, "value": "spin_polarized", "checked": True},
-            {"op": "add"},
-            {"op": "remove", "stage": 2},
+            {"op": "modifier", "stage": 0, "value": "spin_polarized", "checked": True},
+            {"op": "remove", "stage": 1},
         ],
         tmp_path,
     )
-    initial, added, mirrored, single, removed = states
-    assert initial["addRelaxationHidden"] is False
-    # The two passes carry exactly the option the machine API accepts.
-    assert _stage_signature(added["workflow"]) == [("static", "pbe", (), None), ("relax", "pbe", (), 1), ("relax", "pbe", (), 2)]
-    assert added["workflow"]["stages"][1]["options"] == gr.protocol_option(1)
-    assert added["typeDisabled"] == [False, True, True]
+    initial, mirrored, removed = states
+    assert initial["passes"] == ["1", "2", None, None]
+    assert initial["workflow"]["stages"][0]["options"] == gr.protocol_option(1)
+    assert initial["typeDisabled"] == [True, True, False, False]
     # An Advanced Option on one pass is applied to both.
-    assert [stage[2] for stage in _stage_signature(mirrored["workflow"])][1:] == [("spin_polarized",), ("spin_polarized",)]
-    # Add Stage still adds a single, unmarked stage.
-    assert single["passes"] == [None, "1", "2", None]
+    assert [stage[2] for stage in _stage_signature(mirrored["workflow"])][:2] == [("spin_polarized",), ("spin_polarized",)]
     # Removing either pass removes the whole relaxation.
     assert removed["passes"] == [None, None]
-    # What the browser posts is a valid Custom workflow.
-    validate_user_workflow_spec(WorkflowSpec.from_dict(mirrored["workflow"]))
 
 
 @pytest.mark.skipif(not _jsdom_available(), reason="Node.js with jsdom is not available")
