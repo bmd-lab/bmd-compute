@@ -678,7 +678,8 @@ Order: V0 alone first; then V1; then V2 and V3. Each step is a separate
 approval.
 
 *Single switch, 27 Dec 2026 (section 8.1):* V0 runs straight after Lee
-deploys v2.0.0, and **must be finished before students return**. v1.11.0
+deploys v2.0.0, and **must be finished before students return on
+11 January 2027** (Lee Burton: "students return on 11 January"). v1.11.0
 is the rollback. The post-switch testing is done by the supervising agent
 session, which proposes each set of VASP runs (V0 first) with core-hour
 estimates for Lee's separate approval.
@@ -747,9 +748,9 @@ Consequences:
   with a reviewed diff.
 - **Validation after deployment.** Lee deploys v2.0.0 over the break and
   V0 runs straight after, each sbatch approved separately. **V0 must be
-  finished before students return.** If V0 shows a blocking failure, Lee
-  redeploys v1.11.0; plans and runs made under v2.0.0 keep their recorded
-  digests.
+  finished before students return on 11 January 2027.** If V0 shows a
+  blocking failure, Lee redeploys v1.11.0; plans and runs made under
+  v2.0.0 keep their recorded digests.
 - Only Lee merges, tags, releases and deploys.
 
 ### 8.2 In-flight PBE work (each one Lee's call)
@@ -863,7 +864,8 @@ supervisor before coding; only Lee merges, tags and deploys.
    never offered on the website and never shown as BMD results.
 
 Then Lee tags **v2.0.0** and deploys it, and V0 runs straight after, each
-sbatch approved separately. V0 must be finished before students return.
+sbatch approved separately. V0 must be finished before students return on
+11 January 2027.
 v1.11.0 is the rollback.
 
 PRs 1–3 are merged (#114, #116, #117), and the amendment is merged (#119).
