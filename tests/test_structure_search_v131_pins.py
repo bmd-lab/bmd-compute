@@ -8,7 +8,8 @@ use ``random_seed`` or ``excluded_nodes`` must keep exactly these plan digests, 
 Search-defaults policy v2 (8 Dec 2026: numGenerations default 50 -> 100, USPEX's documented default) changed every
 plan digest, because each plan records the defaults policy. The resource acknowledgements are unchanged, and so are
 the ``INPUT.txt`` files of requests that set their generations (SiO2, shared Si8, the explicit Si8 spec); only the
-two requests that take the default generations (Si, Mg2SiO4) now write ``100 : numGenerations``. (The two execution-acceptance digests are also pinned in tests/test_uspex_execution_kit.py.)
+two requests that take the default generations (Si, Mg2SiO4) now write ``100 : numGenerations``. (The execution-acceptance digests are the frozen kit's v1.11.0 history constants, in
+reference/uspex_pilot/staging_validation/run_staging_validation.py and tests/test_uspex_execution_kit_frozen.py.)
 
 Structure-search admission v4 and INCAR policy v3 (compositions are searched with BMD's automatic treatments:
 spin polarisation, DFT+U, SOC) and the finalist record (ordinary Relaxed Energy calculations) changed every plan

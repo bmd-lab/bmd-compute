@@ -23,6 +23,10 @@ its estimates are in [`DESIGN.md`](DESIGN.md). The operational pathway
 | `power_execution_evidence.sh` | read-only POWER collector, run over SSH by the kit after the job has ended |
 | `analyze_execution.py` | local analyser of the fetched evidence (standard library; pymatgen for symmetry) |
 
+> **Frozen to v1.11.0 (decision D2, r2SCAN spec section 11).** From v2.0.0 the kit refuses to run; the
+> commands below are run from the v1.11.0 tag (feb3628). The analyser and the evidence collector here read the
+> evidence of finished runs and stay.
+
 The kit commands live in `../staging_validation/run_staging_validation.py`
 (`setup --execution-shared` or `--execution`, `run`, `promote`, `evidence`, `submit
 --confirm-attempt ID --confirm-walltime 04:00:00`, `observe`, `cancel`,

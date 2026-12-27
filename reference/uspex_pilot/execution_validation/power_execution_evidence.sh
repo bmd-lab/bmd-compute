@@ -6,6 +6,7 @@
 # each other and quotes them:
 #   python reference/uspex_pilot/staging_validation/run_staging_validation.py execution-evidence ROOT
 # (equivalent to: ssh powerslurm-bmdguest 'bash -s -- ATTEMPT_ID RUN_NAME JOB_ID' < power_execution_evidence.sh)
+# The driver is frozen to v1.11.0 (decision D2): from v2.0.0 run it from the v1.11.0 tag (feb3628).
 #
 # It only reads. From the run directory it copies small text records from a
 # fixed list (never a POTCAR, WAVECAR, CHGCAR, OUTCAR, vasprun.xml or any other

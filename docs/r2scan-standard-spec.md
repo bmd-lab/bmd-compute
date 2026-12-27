@@ -863,8 +863,8 @@ supervisor before coding; only Lee merges, tags and deploys.
    MP24Relax, step 5 MP24Static without output-only flags, no D3, MP24
    POTCARs; Custodian's `tet`, `dentet` and `KspacingMetalHandler`
    reproduced by the launcher; decisions Q-D1 to Q-D4, section 11),
-   admission 5, finalists; the USPEX execution kit frozen to v1.11.0 (D2,
-   section 11). A design note comes first: USPEX writes KPOINTS
+   admission 5, finalists. (The USPEX execution kit was frozen to v1.11.0
+   in PR 4: D2, section 11.) A design note comes first: USPEX writes KPOINTS
    from `KresolStart`, and VASP ignores `KSPACING` when a KPOINTS file is
    present, so the launch bridge must apply MP24's gap-dependent mesh per
    candidate.
@@ -967,7 +967,8 @@ additional expense in the method isnt nice but is better implemented there."
 - **D2, the USPEX execution kit**
   (`reference/uspex_pilot/staging_validation/`). It is frozen to v1.11.0:
   on v2.0.0 it refuses to run, with a message that it reproduces the
-  v1.11.0 acceptance search and must be run from the v1.11.0 tag. Its
+  v1.11.0 acceptance search and must be run from the v1.11.0 tag. (Landed
+  in PR 4, before the search moves in PR 6.) Its
   evidence tables are records of finished runs and are not rewritten. A new
   r2SCAN acceptance search is V6, with its own approval.
 - **Cost.** The extra cost of the MP24 method (r2SCAN, the `_pv`/`_sv`/`_h`

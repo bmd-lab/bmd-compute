@@ -903,3 +903,28 @@ def test_incompatible_shared_node_configurations_are_refused_at_planning(monkeyp
         build_search_plan(_si8_spec())
     diagnostic = getattr(info.value, "diagnostic", None) or {}
     assert code_or_text in (diagnostic.get("code") or "") or code_or_text in str(info.value)
+
+
+# Moved unchanged from tests/test_uspex_acceptance_kit.py when the USPEX acceptance kit was frozen to v1.11.0
+# (decision D2): it tests the planner, not the kit.
+def test_the_short_walltime_changes_nothing_but_the_walltime():
+    """Ladder, INCARs, POTCARs, validity rules and USPEX settings are the default plan's; only time differs."""
+
+    from backend.structure_search.planning import StructureSearchPlanRequest, plan_structure_search
+
+    default = plan_structure_search(StructureSearchPlanRequest(formula="Si")).plan.record
+    short = plan_structure_search(StructureSearchPlanRequest(formula="Si", walltime="0:15:00")).plan.record
+    differences = []
+
+    def walk(a, b, path):
+        if isinstance(a, dict) and isinstance(b, dict):
+            for key in set(a) | set(b):
+                walk(a.get(key), b.get(key), f"{path}.{key}")
+        elif a != b:
+            differences.append(path)
+
+    walk(default, short, "")
+    assert sorted(differences) == [".request.advanced_overrides.walltime", ".resources.request.walltime",
+                                   ".resources.sbatch_directives", ".search.spec.walltime"]
+    assert [d for d in short["resources"]["sbatch_directives"] if d not in default["resources"]["sbatch_directives"]] \
+        == ["#SBATCH --time=00:15:00"]
