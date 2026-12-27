@@ -2,10 +2,16 @@
 
 The Phase Diagram option for a compound is locked until that compound has a
 completed BMD run whose workflow includes the BMD Standard Geometry Relaxation
-(for example Relaxed Energy or Relaxed structure). The run's final relaxed
+(for example Electronic density of states). The run's final relaxed
 structure (the CONTCAR of its last relaxation, or of the geometry the adaptive
 convergence accepted) is used as-is, whether or not DFT-D3 was on in that
 relaxation. Nothing is written on POWER.
+
+From BMD standard 3, Relaxed Energy and Relaxed structure are the r2SCAN
+standard and carry no PBE relaxation, so they do not unlock a phase diagram
+while the phase-diagram static is still PBE: a PBE single point on an r2SCAN
+geometry would mix the two standards. Spec PR 5 (``phase_diagram_static/2``)
+moves the static to r2SCAN and the unlock rule with it.
 """
 
 from __future__ import annotations
@@ -47,7 +53,7 @@ class SourceRun:
 
 UNLOCK_SUGGESTION = (
     "Phase diagram unlocks once the compound has a completed BMD calculation that "
-    "includes the BMD Standard Geometry Relaxation (for example Relaxed Energy). "
+    "includes the BMD Standard Geometry Relaxation (for example Electronic density of states). "
     "Run one first, then start from its job ID."
 )
 
