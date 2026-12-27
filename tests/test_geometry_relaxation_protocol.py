@@ -974,6 +974,7 @@ def test_browser_custom_builder_adds_the_bmd_standard_relaxation(tmp_path):
     # pre-relaxation then an r2SCAN relaxation, unmarked (v1.11.0: PBE passes
     # 1 and 2 after a PBE static; that static alone is now refused by decision
     # D1, so the page starts from an r2SCAN static).
+    from backend.calculations import r2scan_standard
     from backend.calculations.registry import calculation_form_options
 
     response = _custom_page([_stage("static", theory="r2scan")])
@@ -990,9 +991,13 @@ def test_browser_custom_builder_adds_the_bmd_standard_relaxation(tmp_path):
     (recipe,) = [
         recipe for recipe in calculation_form_options()["recipes"] if recipe["value"] == "geometry_relaxation"
     ]
-    assert [stage["options"] for stage in added["workflow"]["stages"][1:]] == [
-        stage["options"] for stage in recipe["workflow_spec"]["stages"]
-    ]
+    # The browser posts only pass markers as stage options, so the pair is
+    # posted unmarked; each stage still builds the recipe's job.
+    assert [stage["options"] for stage in added["workflow"]["stages"][1:]] == [{}, {}]
+    posted = WorkflowSpec.from_dict(added["workflow"]).stages[1:]
+    assert [r2scan_standard.implicit_job(stage) for stage in posted] == [
+        stage["options"]["r2scan_standard"]["job"] for stage in recipe["workflow_spec"]["stages"]
+    ] == ["pre_relax", "relax"]
     assert added["passes"] == [None, None, None]
     # What the browser posts is a valid Custom workflow.
     validate_user_workflow_spec(WorkflowSpec.from_dict(added["workflow"]))
