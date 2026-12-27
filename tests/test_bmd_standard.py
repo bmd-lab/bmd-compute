@@ -283,7 +283,7 @@ def test_pbe_dos_keeps_the_cutoff_of_the_static_it_restarts_from(generated):
 
 def test_static_after_a_relaxation_is_unchanged(generated):
     # The adaptive refinement cutoff (650 + 150) still governs Relaxed Energy.
-    # The static after the PBE relaxations (the HSE06 DOS until PR 8; Relaxed
+    # The static after the PBE relaxations (the HSE06 DOS until PR 7; Relaxed
     # Energy is the r2SCAN standard from v2.0.0, r2SCAN spec PR 4).
     assert _incar(generated["Li2O/electronic_dos"], "Static Energy")["ENCUT"] == 800
 

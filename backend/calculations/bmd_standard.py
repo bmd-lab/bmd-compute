@@ -14,7 +14,7 @@ r2SCAN static, at MP24's ENCUT of 680 eV and ``KSPACING`` from the previous
 job's band gap (``backend.calculations.r2scan_standard``). No +U and no
 dispersion correction. The version is recorded for provenance only.
 Declared exceptions, which keep the PBE rules below: phonons (wholly PBE);
-the HSE06 electronic structure (on a PBE geometry until PR 8); the
+the HSE06 electronic structure (on a PBE geometry until PR 7); the
 phase-diagram static (PBE until PR 5); Custom PBE DOS and band structure and
 their PBE precursors; the structure search's screening steps (separately
 versioned). Sections 1 and 2 below now govern only those PBE stages.
@@ -341,8 +341,8 @@ def standard_record() -> dict[str, Any]:
 
 
 DECLARED_EXCEPTIONS = {
-    "phonons": "wholly PBE (relaxation and forces), MP24 POTCARs; spec section 3",
-    "hse06_electronic_structure": "HSE06 DOS and band structure; on a PBE geometry until PR 8",
+    "phonons": "wholly PBE (relaxation and forces); MP24 POTCARs and the _h refusal from PR 7; spec section 3",
+    "hse06_electronic_structure": "HSE06 DOS and band structure; on a PBE geometry until PR 7",
     "phase_diagram_static": "PBE static until PR 5 (phase_diagram_static/2 is MP24StaticMaker)",
     "custom_pbe_dos_band": "Custom PBE DOS and band structure and their PBE precursors (decision D1)",
     "structure_search_screening": "search ladder steps, separately versioned (structure_search_incar)",

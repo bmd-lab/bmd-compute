@@ -712,7 +712,7 @@ def test_suppressed_record_is_preserved_without_generated_stages():
 @pytest.mark.parametrize("structure", [NIO, FE2O3], ids=["NiO", "Fe2O3"])
 # The website's PBE plans from v2.0.0 (r2SCAN spec PR 4): the phase-diagram
 # static (a PBE Static Energy, until PR 5) and the electronic DOS (the PBE
-# relaxations, until PR 8) take the places of Energy only and Relaxed structure.
+# relaxations, until PR 7) take the places of Energy only and Relaxed structure.
 @pytest.mark.parametrize("desired_output", ["phase_diagram_static", "electronic_dos", "electronic_band_structure"])
 def test_preview_runtime_and_reference_share_the_frozen_u(structure, desired_output):
     response = build_route(structure, workflow=desired_output)

@@ -14,7 +14,7 @@ accident. `tests/test_declared_methodology.py` checks the scientifically
 meaningful values against generated inputs.
 
 **The BMD standard** (`backend/calculations/bmd_standard.py`). One version,
-`BMD_STANDARD_VERSION` (currently 2), identifies the numbers and rules on this
+`BMD_STANDARD_VERSION` (currently 3), identifies the numbers and rules on this
 page, and every calculation plan records it (plan digest and plan response
 `policies`, submission provenance) together with
 the sub-rule ids it is made of (`plane_wave_cutoff/1`, `static_kpoints/1`,
@@ -28,6 +28,26 @@ reciprocal density 100); `tests/test_bmd_standard.py` pins the generated
 INCAR and KPOINTS of representative systems, so an upstream change fails the
 tests instead of changing calculations.
 
+**Version 3: the r2SCAN standard** (`backend/calculations/r2scan_standard.py`,
+`docs/r2scan-standard-spec.md` section 2.3, signed by Lee Burton,
+27 Dec 2026). The standard calculation is atomate2's
+`MP24DoubleRelaxStaticMaker` run unmodified: a PBEsol pre-relaxation
+(`MP24PreRelaxMaker`), an r2SCAN relaxation (`MP24RelaxMaker`) and an r2SCAN
+static (`MP24StaticMaker`) on pymatgen's `MP24RelaxSet`/`MP24StaticSet`
+(`ENCUT = 680` eV, `EDIFFG = -0.02` eV/Å, Gaussian `SIGMA = 0.05` eV in the
+relaxations, tetrahedron in the static, `KSPACING` from the previous job's
+band gap and 0.22 Å⁻¹ without one). BMD sets only the job name, Custodian's
+handlers (section 8), `NCORE`, `ISPIN` (the spin rule) and the SOC tags (the
+SOC rule). It applies no DFT+U and no dispersion correction (section 2).
+Declared exceptions, each still on the PBE settings this page describes:
+the Phonons workflow (relaxation and forces); the HSE06 density of states
+and band structure, whose geometry stays a PBE BMD Standard Geometry
+Relaxation until spec PR 7; the phase-diagram static until spec PR 5; Custom
+PBE density of states and band structure with their PBE precursors (decision
+D1); and the structure-search screening ladder (section 10). Version 2's PBE
+standard is reproduced by v1.11.0; every record keeps the version it ran
+under.
+
 Related pages: `calculation_architecture.md` (objects and validation rules),
 `atomate2_capabilities.md` (upstream mapping), `input_reference_contract.md`,
 `provenance.md` and `run_records.md`.
@@ -38,16 +58,21 @@ Related pages: `calculation_architecture.md` (objects and validation rules),
 
 | UI choice | Key | Stages |
 | --- | --- | --- |
-| Relaxed Energy | `relaxed_energy` | BMD Standard Geometry Relaxation -> PBE Static Energy |
-| Relaxed structure | `relaxed_structure` | BMD Standard Geometry Relaxation |
-| Electronic density of states | `electronic_dos` | BMD Standard Geometry Relaxation -> HSE06 Static Energy -> HSE06 Density of States |
-| Electronic band structure | `electronic_band_structure` | BMD Standard Geometry Relaxation -> HSE06 Static Energy -> HSE06 Band Structure |
-| Phonons | `phonons` | BMD Standard Geometry Relaxation -> PBE Phonon Force Calculations (`phonon_workflow.md`) |
-
-The BMD Standard Geometry Relaxation (`bmd_compute.geometry_relaxation/1`,
-section 3) is two PBE Geometry Optimisation stages (pass 1, pass 2).
-| Energy only (legacy; not in the browser menu) | `energy_only` | PBE Static Energy |
+| Relaxed Energy | `relaxed_energy` | PBEsol pre-relaxation -> r2SCAN relaxation -> r2SCAN Static Energy (the r2SCAN standard) |
+| Relaxed structure | `relaxed_structure` | PBEsol pre-relaxation -> r2SCAN relaxation |
+| Electronic density of states | `electronic_dos` | BMD Standard Geometry Relaxation (PBE) -> HSE06 Static Energy -> HSE06 Density of States |
+| Electronic band structure | `electronic_band_structure` | BMD Standard Geometry Relaxation (PBE) -> HSE06 Static Energy -> HSE06 Band Structure |
+| Phonons | `phonons` | BMD Standard Geometry Relaxation (PBE) -> PBE Phonon Force Calculations (`phonon_workflow.md`) |
+| Energy only (legacy; not in the browser menu) | `energy_only` | r2SCAN Static Energy |
 | Phase-diagram static (Phase diagram only; not in the menu) | `phase_diagram_static` | PBE Static Energy, Spin Polarised, no dispersion correction |
+
+The PBEsol pre-relaxation, r2SCAN relaxation and r2SCAN Static Energy are the
+three jobs of the r2SCAN standard (BMD standard version 3, above; section 3).
+The BMD Standard Geometry Relaxation (`bmd_compute.geometry_relaxation/1`,
+section 3) is two PBE Geometry Optimisation stages (pass 1, pass 2); it now
+serves only the declared PBE exceptions (Phonons, and the HSE06 workflows
+until spec PR 7). The Custom menu's "BMD Standard Geometry Relaxation"
+recipe is the r2SCAN standard's pre-relaxation and relaxation.
 
 Desired Outputs are resolved on the server from the structure: the automatic
 treatments in section 2 are added to the stages above and the result is frozen
@@ -55,20 +80,24 @@ at preparation.
 
 The energy-producing choices differ as follows:
 
-- **Relaxed structure** relaxes the cell and atoms twice and reports the second
-  relaxation's structure and energy. It has no separate single-point stage.
-- **Relaxed Energy** runs the same two relaxations and then an accurate PBE
-  Static Energy (`NSW = 0`, tetrahedron `ISMEAR = -5`) on the structure the
-  second relaxation produced. Its stages are exactly the Relaxed structure
-  stages followed by the Energy only stage: no INCAR value is new. The
-  reported total energy is the static's; the reported structure is the
-  second relaxation's (the static does not move atoms). All three stages run
-  in one allocation (section 8). Automatic treatments follow section 2 per
-  stage: spin on every stage, D3 and DFT+U on all three stages, and SOC on the
-  final static only, so for heavy-element structures the geometry is relaxed
-  without SOC and the energy is evaluated with it.
-- **Energy only** (`energy_only`) is the original fixed-geometry single point
-  on the submitted structure. It keeps exactly this meaning for the machine
+- **Relaxed structure** runs the PBEsol pre-relaxation and the r2SCAN
+  relaxation of the r2SCAN standard and reports the r2SCAN relaxation's
+  structure and energy. It has no separate single-point stage.
+- **Relaxed Energy** runs the same two relaxations and then the r2SCAN Static
+  Energy (`MP24StaticMaker`: `NSW = 0`, tetrahedron `ISMEAR = -5`) on the
+  structure the r2SCAN relaxation produced: atomate2's
+  `MP24DoubleRelaxStaticMaker`. The reported total energy is the static's;
+  the reported structure is the r2SCAN relaxation's (the static does not move
+  atoms). All three stages run in one allocation (section 8). Automatic
+  treatments follow section 2 per stage: spin on every stage, SOC on the
+  final static only (so for heavy-element structures the geometry is relaxed
+  without SOC and the energy is evaluated with it), and no DFT+U or
+  dispersion correction on any stage.
+- **Energy only** (`energy_only`) is a fixed-geometry single point on the
+  submitted structure: from BMD standard version 3 the r2SCAN Static Energy
+  alone, which has no previous job and so runs at `KSPACING = 0.22` Å⁻¹
+  (records of version 2 and earlier ran the PBE Static Energy of section 3).
+  It keeps this meaning for the machine
   API, BMD Run and historical records, but is no longer offered in the
   browser's Desired Output menu; a browser request that names it (a legacy
   form post or a historical record) still builds it and shows it as
@@ -76,8 +105,9 @@ The energy-producing choices differ as follows:
   students as a one-stage Custom workflow.
 - **Phase-diagram static** (`phase_diagram_static`, policy
   `bmd_compute.phase_diagram_static/1`) is planned only by the Phase diagram
-  feature (`phase_diagram.md`). It is the Energy only stage on an already
-  relaxed geometry, resolved with the automatic treatments of section 2 and
+  feature (`phase_diagram.md`). It is the PBE Static Energy of section 3 (the
+  version 2 standard's static, a declared exception until spec PR 5) on an
+  already relaxed geometry, resolved with the automatic treatments of section 2 and
   the static k-point rule of section 4, checked and changed after that
   resolution (`backend/calculations/phase_diagram_recipe.py`): the stage must
   be Spin Polarised, which the always-on spin rule of section 2 already makes
@@ -130,16 +160,33 @@ is parsed, so it is accepted as an ordinary structure.
 
 | Treatment | Trigger | Stages that receive it | Settings |
 | --- | --- | --- | --- |
-| Spin polarisation | always (every structure; method considerations policy v8) | every stage, HSE06 and SOC stages included; not phonon workflows (see below) | `ISPIN = 2` with the starting moments of section 6 |
-| van der Waals correction | pymatgen CrystalNN bonding plus Larsen dimensionality finds zero-dimensional (molecular solid) or two-dimensional (layered) bonded connectivity; one-dimensional (chain) and three-dimensional connectivity do not trigger it | PBE Geometry Optimisation and PBE Static Energy | DFT-D3(BJ), `IVDW = 12` |
-| Spin-orbit coupling | the structure contains a 4d (Y-Cd) or 5d (Hf-Hg) transition metal, a lanthanide (La-Lu), an actinide (Ac-Lr), or Tl, Pb, Bi, Po | every PBE stage except Geometry Optimisation; never HSE06 (omitted with a red warning, see below) | non-collinear, see below |
-| DFT+U | policy `bmd_compute.dft_u` v1: O or F is the most electronegative element and Co, Cr, Fe, Mn, Mo, Ni, V or W is present, unless every charge-balanced pymatgen oxidation-state guess puts every such element at d0 | PBE Geometry Optimisation and PBE Static Energy; never HSE06 | pinned Materials Project/pymatgen GGA+U values unchanged (Dudarev, `LDAUTYPE = 2`, U on d states, J = 0), frozen at preparation and verified at run time. The Materials Project fitted these values with its own PAW datasets (`Fe_pv`, `Mn_pv`, `Ni_pv`, `Cr_pv`, `Mo_pv`, `V_pv`, `W_pv`, `Co`), not with the datasets of section 5; the Methods output says so |
+| Spin polarisation | always (every structure; method considerations policy v8, unchanged in v9) | every stage, HSE06 and SOC stages included; not phonon workflows (see below) | `ISPIN = 2` with the starting moments of section 6 |
+| van der Waals correction | pymatgen CrystalNN bonding plus Larsen dimensionality finds zero-dimensional (molecular solid) or two-dimensional (layered) bonded connectivity; one-dimensional (chain) and three-dimensional connectivity do not trigger it | PBE Geometry Optimisation and PBE Static Energy only; never the r2SCAN standard (a stated limitation, below) | DFT-D3(BJ), `IVDW = 12` |
+| Spin-orbit coupling | the structure contains a 4d (Y-Cd) or 5d (Hf-Hg) transition metal, a lanthanide (La-Lu), an actinide (Ac-Lr), or Tl, Pb, Bi, Po | every PBE stage except Geometry Optimisation, and the r2SCAN Static Energy; never a relaxation and never HSE06 (omitted with a red warning, see below) | non-collinear, see below |
+| DFT+U | only on a plan with a PBE Geometry Optimisation or PBE Static Energy (method considerations policy 9); policy `bmd_compute.dft_u` v1: O or F is the most electronegative element and Co, Cr, Fe, Mn, Mo, Ni, V or W is present, unless every charge-balanced pymatgen oxidation-state guess puts every such element at d0 | PBE Geometry Optimisation and PBE Static Energy; never HSE06 | pinned Materials Project/pymatgen GGA+U values unchanged (Dudarev, `LDAUTYPE = 2`, U on d states, J = 0), frozen at preparation and verified at run time. The Materials Project fitted these values with its own PAW datasets (`Fe_pv`, `Mn_pv`, `Ni_pv`, `Cr_pv`, `Mo_pv`, `V_pv`, `W_pv`, `Co`), not with the datasets of section 5; the Methods output says so |
+
+**The r2SCAN standard: no DFT+U, no dispersion** (method considerations
+policy 9, `docs/r2scan-standard-spec.md` sections 4.1 and 4.2). The DFT+U
+consideration is raised only for a plan that has a PBE Geometry Optimisation
+or PBE Static Energy stage, so the r2SCAN standard (Relaxed Energy, Relaxed
+structure, Energy only) never receives U: the Materials Project U values were
+fitted for GGA with its own PAW datasets and do not transfer to r2SCAN.
+Until spec PRs 5 and 8, the PBE stages that remain (the phase-diagram static,
+and the PBE relaxations of the HSE06 workflows) still receive +U as above.
+The dispersion considerations are raised on every plan; on a plan with no PBE
+stage the website and the Methods output show them as a limitation, and no
+correction is applied (decision C, 27 Dec 2026): r2SCAN has no long-range
+dispersion, so layered and molecular solids are underbound, with interlayer
+spacings too large and binding too weak (spec section 4.4 (ii)). The
+standard is one flat method with no dispersion option, so that no hull mixes
+energies with and without a correction (spec section 4.2). Records of policy 8 and earlier keep their
+treatments.
 
 Treatments are decided independently, and SOC, D3 and +U may share a PBE
 stage. The triggers are composition or connectivity screens, not proof that a
 treatment is required.
 
-**Spin rule (method considerations policy v8).** Every structure runs
+**Spin rule (method considerations policy v8, unchanged in v9).** Every structure runs
 spin-polarised, as in the Materials Project, whose calculations are all
 performed "with spin polarization on and with magnetic ions in a high-spin
 ferromagnetic initialization" (Materials Project documentation, Methodology:
@@ -236,7 +283,7 @@ shows a red warning before submission: SOC may significantly affect the
 predicted electronic structure of heavy-element materials, including band
 ordering and band gaps. No PBE + SOC DOS or Band Structure stage is
 substituted. Energy only, and the final static of Relaxed Energy, keep
-automatic PBE + SOC Static Energy. Explicit
+automatic SOC on the r2SCAN Static Energy. Explicit
 HSE06 + SOC requests (Custom workflows, legacy form fields) are rejected.
 Records of earlier HSE06 + SOC runs remain readable and keep their own
 runtime behaviour.
@@ -248,14 +295,48 @@ rather than from bmd-compute's own stage settings. They are declared v1
 methodology all the same: a dependency change must reproduce them
 deliberately.
 
-Common to every stage: PBE_64 POTCARs (section 5), `EDIFF = 1e-6`,
+Common to every PBE and HSE06 stage: PBE_64 POTCARs (section 5), `EDIFF = 1e-6`,
 `PREC = Accurate`, `LREAL = False`, `ADDGRID = True` (not on Geometry
 Optimisation, see below), `LASPH = True` (adopted) and at most `NELM = 200`
 electronic steps (adopted). On Geometry Optimisation
 stages `PREC` and `LREAL` are also adopted values. Stages without spin
 polarisation or SOC set `ISPIN = 1` explicitly.
 
+### The r2SCAN standard (BMD standard version 3)
+
+Protocol `bmd_compute.r2scan_standard/1`
+(`backend/calculations/r2scan_standard.py`; `docs/r2scan-standard-spec.md`
+section 2.3). Three stages, each marked with the stage option
+`r2scan_standard` (job `pre_relax`, `relax` or `static`) and built from
+atomate2 0.1.5's own maker with its own default input set:
+
+| Setting | PBEsol pre-relaxation | r2SCAN relaxation | r2SCAN Static Energy |
+| --- | --- | --- | --- |
+| atomate2 maker | `MP24PreRelaxMaker` | `MP24RelaxMaker` | `MP24StaticMaker` |
+| Functional | PBEsol (`GGA = Ps`) | r2SCAN (`METAGGA = R2scan`) | r2SCAN |
+| Plane-wave cutoff | `ENCUT = 680` eV, `ENAUG = 1360` eV | same | same |
+| Electronic convergence | `EDIFF = 1e-5`, `ALGO = Normal` | same | same |
+| Ionic relaxation | `IBRION = 2`, `ISIF = 3`, `EDIFFG = -0.02` eV/Å, `NSW = 99` | same | `NSW = 0` |
+| Smearing | Gaussian, `ISMEAR = 0`, `SIGMA = 0.05` eV | same | tetrahedron, `ISMEAR = -5` |
+| K-points | `KSPACING = 0.22` Å⁻¹ (no previous job) | `KSPACING` from the pre-relaxation's band gap | `KSPACING` from the relaxation's band gap |
+| Carried over | none | `WAVECAR`, `CHGCAR` of the pre-relaxation | `WAVECAR`, `CHGCAR` of the relaxation |
+| Other | `PREC = Accurate`, `LREAL = False`, `LASPH = True`, `LMIXTAU = True`, `LMAXMIX = 6`, `NELM = 200` | same | same, plus `LELF = True`, `KPAR = 1` |
+
+These are the MP24 input sets' values, not BMD's: BMD sets only the job
+name, Custodian's handlers (Custodian policy 2, section 8), `NCORE` from the
+execution resources, `ISPIN` from the always-on spin rule (section 2) and,
+on a static of a structure that triggers SOC, BMD's SOC tags and starting
+moments (sections 2 and 6, which also remove `ISPIN` and `LELF`). No BMD
+cutoff rule, cutoff record or geometry-convergence controller is attached
+(spec section 2.7). The k-point spacing follows atomate2's `auto_kspacing`
+(section 4). POTCARs are the MP24 input sets' choices (section 5).
+
 ### PBE Geometry Optimisation: BMD Standard Geometry Relaxation v1
+
+Used, from BMD standard version 3, only by the declared PBE exceptions: the
+Phonons workflow and, until spec PR 7, the HSE06 density of states and band
+structure. Custom workflows reach it only as the precursor of a PBE DOS,
+band structure or phonon calculation (decision D1).
 
 Protocol `bmd_compute.geometry_relaxation/1`
 (`backend/calculations/geometry_relaxation.py`). Every Desired Output that
@@ -371,6 +452,11 @@ follows previous-stage band-gap evidence.
 
 ### PBE Static Energy
 
+From BMD standard version 3 this is the phase-diagram static (until spec
+PR 5) and, in Custom workflows, the precursor of a PBE DOS or band
+structure (decision D1); Energy only and Relaxed Energy use the r2SCAN Static
+Energy above.
+
 | Setting | Value |
 | --- | --- |
 | Plane-wave cutoff | `ENCUT = max(620 eV, plane_wave_cutoff/1 of its POTCARs)`, and never below the relaxation that produced its structure (`bmd_compute.static_energy_cutoff` v1, decided 19 Dec 2026) |
@@ -423,6 +509,16 @@ structure, starting moments and `NBANDS` context described in section 7.
 
 All meshes are Gamma-centred.
 
+The r2SCAN standard (section 3) writes no KPOINTS file: VASP builds the mesh
+from `KSPACING` with VASP's default `KGAMMA = .TRUE.` (Gamma-centred,
+`N_i = max(1, ceil(2π|b_i| / KSPACING))`, `|b_i|` without the factor 2π as
+below). atomate2's `auto_kspacing` sets
+`KSPACING` from the previous job's band gap, and uses 0.22 Å⁻¹, the densest
+value it can choose, when there is no previous job (the pre-relaxation, and
+Energy only). Custodian's handlers may change the mesh or smearing at run
+time; the corrections and the executed `KSPACING`, `ISMEAR` and `SIGMA` are
+recorded per stage. The rules below apply to the PBE and HSE06 stages.
+
 The PBE Static Energy uses BMD's static k-point standard (`bmd_compute.static_kpoints` v1):
 
 - The mesh is `N_i = ceil(|b_i| / 0.020 Å⁻¹)`, where `|b_i|` is the length of reciprocal-lattice vector *i* without the factor 2π.
@@ -462,6 +558,15 @@ choices. Examples: Ni -> `Ni`, Fe -> `Fe`, Ti -> `Ti_sv`, W -> `W_sv`,
 Mo -> `Mo_sv`, V -> `V_sv`, Bi -> `Bi_d`, O -> `O`. Every submission records
 the species -> POTCAR mapping each stage's generator resolves (`potcar.stages`
 in `submission.json`), so the table itself is not reproduced here.
+
+The r2SCAN standard (section 3) uses the choices of its own input sets,
+pymatgen's `MP24RelaxSet`/`MP24StaticSet` (`PBE64Base.yaml`, still the
+PBE_64 library), adopted unmodified for all 26 elements where they differ
+(Lee Burton, 27 Dec 2026; `docs/r2scan-standard-spec.md` section 2.6): for
+example Ni -> `Ni_pv`, Fe -> `Fe_pv`, Ti -> `Ti_pv`, Mo -> `Mo_pv`,
+V -> `V_pv`, Bi -> `Bi`, and ten lanthanides with the 4f electrons in the
+valence (`_h`). The PBE stages of the declared exceptions keep the choices
+above until spec PR 7.
 
 ## 6. Starting magnetic moments
 
@@ -537,6 +642,15 @@ separately by Custodian.
 - Running again is a new submission attempt in a new run directory; completed
   stages are not reused. Continuing a workflow across allocations is not part
   of v1.
+- Custodian (policy `bmd_compute.vasp` version 2): the r2SCAN standard's
+  three stages run atomate2 0.1.5's default handlers (`DEFAULT_HANDLERS`),
+  `LargeSigmaHandler`, `IncorrectSmearingHandler` and `KspacingMetalHandler`
+  included; `KspacingMetalHandler` resets `KSPACING` to 0.22 Å⁻¹ when a run
+  set up for a gapped material turns out metallic. Only
+  `FrozenJobErrorHandler` is excluded, an operational choice on POWER, not a
+  setting of the method. The PBE relaxations and phonon forces of the
+  declared exceptions keep their exclusion of `LargeSigmaHandler` (section 3).
+  Every stage's corrections are recorded in its run record.
 
 ## 9. Handled by the frozen stack and records
 
