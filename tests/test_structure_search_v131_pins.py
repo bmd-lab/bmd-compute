@@ -30,6 +30,12 @@ composition-only resolver, which changed every plan digest only. INCAR policy v5
 on step 4 for each 0D/2D candidate, decided by the launch bridge; ``per_candidate_dispersion``) changed every plan
 digest again; ``INPUT.txt``, the INCARs (which never carry ``IVDW``) and the resource acknowledgements are
 unchanged.
+
+Method considerations policy 9 (BMD standard 3, the r2SCAN switch, 27 Dec 2026: DFT+U raised only on plans with a
+PBE Relax/Static stage) changed every plan digest only, because ``per_candidate_dispersion`` records the policy
+version (8 -> 9); every other field of the plan record, ``INPUT.txt``, the INCARs and the resource acknowledgements
+are unchanged. The old digests are reproduced by v1.11.0 (feb3628), whose runtime package is ``594603c9…``; the new
+digests are v2.0.0's, computed on Linux (WSL, the local gate's runtime).
 """
 
 from __future__ import annotations
@@ -53,19 +59,19 @@ SI_LADDER_SHA256 = {
 
 PINS = [
     ("exclusive", "Si", {},
-     "sha256:8456b2abc2d96ec4e09d7e02f616fc32f3c0e677fcd8fccd1724f5bed3f37ca4",
+     "sha256:e8436a50d8d9d347527e22490dabbf7a60631b3fe21ea5d5b56e242401ee2938",
      "sha256:3a4d25afc55bc485543b3561567795e13add6a5e81f9319ff08d239a28b6ecaf",
      "59c8bb094c98879d0042a96d03c4839b05f61935be6997d0ad5038f825ca2d5a"),
     ("exclusive", "SiO2", {"max_atoms": 12, "num_generations": 30},
-     "sha256:602fe74cf0c487edf4500c6007cb6acf22f686cdce40c1e4a9b03901aec32d50",
+     "sha256:516a2657cd748f98ebae5e7e45c949e05d017303dff7302611b4099813bfc73f",
      "sha256:3a4d25afc55bc485543b3561567795e13add6a5e81f9319ff08d239a28b6ecaf",
      "745a0cba699f169f7e71b020bca5a4071afb3b7e9c6ed1ecf8e77c5b97ae9ceb"),
     ("shared", "Si", {"min_atoms": 8, "max_atoms": 8, "num_generations": 30, "walltime": "168:00:00"},
-     "sha256:2c5d5f8700edfb8dfa822515d1f7ba3f6c1fe14db6baa0caf672f13946218b38",
+     "sha256:ac04583ee29d11cb9542382816646480b0ff658963501938dadb842b7dafa494",
      "sha256:b2f9585aab7a4588b207f4c0c92e310dea890c55f2c9b993375b09cdc0cf2f28",
      "b86f66e4c430d43e1f4b594ef21f9f60a630935b8afcb6f0883e6a488d6ccac1"),
     ("shared", "Mg2SiO4", {},
-     "sha256:59fc555967f6009d75d0a12d7194179764d392cc4833457e3e877f539f6da79f",
+     "sha256:6c8b4b335653ae34b13860b926c96093c4449febcdd80bd9bcafa678ac6f70a3",
      "sha256:b2f9585aab7a4588b207f4c0c92e310dea890c55f2c9b993375b09cdc0cf2f28",
      "9ba7de89c3f6cf7dd0e6531ec54b10d90e480e645d2a49b030f06e4bbde47950"),
 ]
@@ -126,7 +132,7 @@ def test_v131_plans_are_unchanged_when_the_new_fields_are_omitted_or_blank():
             expected.append([digest, acknowledgement, input_sha256])
     for extra in ({}, {"excluded_nodes": None}, {"excluded_nodes": ""}):
         plans.append({"kind": "spec", "profile": "exclusive", "spec": SI8_SPEC, "extra": extra})
-        expected.append(["sha256:1f370843832085a4d3bad338a2c19ef5ef2496b2b12a64961bbadc2605531a09",
+        expected.append(["sha256:13741fc3be5bc15ec4c1e8637d1f6f1d8b98c4b5c8a494df902778463415d028",
                          "sha256:c40c7fc1c020845b26997a7a85a2a5fa1d012e48b0ca394ea2d47ef34cc63086",
                          "5c0debcaf188ae2a2d6fe4692c20c1e652188015448dfc20dccb77bcb3af21bb"])
     found = _clean_process(plans)
