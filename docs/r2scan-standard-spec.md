@@ -679,7 +679,9 @@ approval.
 
 *Single switch, 27 Dec 2026 (section 8.1):* V0 runs straight after Lee
 deploys v2.0.0, and **must be finished before students return**. v1.11.0
-is the rollback.
+is the rollback. The post-switch testing is done by the supervising agent
+session, which proposes each set of VASP runs (V0 first) with core-hour
+estimates for Lee's separate approval.
 
 **CuAu-1** (V7) was set aside from the PBE service and moved to this
 campaign by Lee Burton on 26 Dec 2026: "set them aside please bring them back
@@ -706,7 +708,8 @@ over".
 - **Nothing stays on the old method** except the signed exceptions: phonons
   (PBE, `_h` lanthanide compounds refused) and PBE DOS and band structure
   (Custom only).
-- **Release v2.0.0** carries PRs 4–7 together (section 10). The live
+- **Release v2.0.0** (Lee Burton, 27 Dec 2026: "Use v2.0.0") carries
+  PRs 4–8 together (section 10). The live
   release before it, **v1.11.0** (feb3628), is the rollback.
 
 | Identifier | v1.11.0 | v2.0.0 |
