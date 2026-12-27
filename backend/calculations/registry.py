@@ -1008,7 +1008,44 @@ def validate_user_workflow_spec(workflow: WorkflowSpec) -> WorkflowSpec:
 
     for stage in WorkflowSpec(stages=workflow.stages, label=workflow.label, recipe=workflow.recipe).stages:
         _validate_stage_option_keys(stage, USER_STAGE_OPTION_KEYS)
-    return validate_workflow_spec(workflow)
+    validated = validate_workflow_spec(workflow)
+    _validate_custom_pbe_precursors(validated)
+    return validated
+
+
+# Decision D1 (Lee Burton, 27 Dec 2026; r2SCAN spec section 3): a Custom
+# workflow may contain PBE Geometry Optimisation or Static Energy stages only
+# as the precursor of a PBE analysis that the r2SCAN standard does not offer: a
+# PBE density of states or band structure, or the PBE phonon forces of the
+# declared phonon exception. A PBE relaxation or static whose result would be
+# an old-method energy or structure is refused.
+CUSTOM_PBE_PRECURSOR_CODE = "custom_pbe_stage_without_pbe_analysis"
+_PBE_ANALYSIS_STAGE_TYPES = frozenset({StageType.DOS, StageType.BAND_STRUCTURE, StageType.PHONON_FORCES})
+
+
+def _validate_custom_pbe_precursors(workflow: WorkflowSpec) -> None:
+    stages = list(workflow.stages)
+    for index, stage in enumerate(stages):
+        if stage.theory is not Theory.PBE or stage.stage_type not in {StageType.RELAX, StageType.STATIC}:
+            continue
+        if any(
+            later.theory is Theory.PBE and later.stage_type in _PBE_ANALYSIS_STAGE_TYPES
+            for later in stages[index + 1 :]
+        ):
+            continue
+        raise CalculationValidationError(
+            (
+                f"Stage {index + 1} is a PBE {stage_display_name(stage)} that no PBE density of "
+                "states, band structure or phonon calculation follows. BMD Compute's standard is "
+                "r2SCAN; PBE relaxations and statics are offered only as the precursor of those "
+                "PBE analyses."
+            ),
+            suggestion=(
+                "Choose r2SCAN for this stage (the BMD standard), or end the workflow with a PBE "
+                "density of states, band structure or phonon calculation."
+            ),
+            diagnostic={"code": CUSTOM_PBE_PRECURSOR_CODE, "stage": index + 1, "decision": "D1"},
+        )
 
 
 def canonical_custom_workflow_spec(workflow: WorkflowSpec) -> WorkflowSpec:
