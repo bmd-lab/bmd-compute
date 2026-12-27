@@ -382,7 +382,7 @@ any reader of BMD data can see them.
 | Adaptive cutoff convergence: probe at `max(700, E0+300)`, refinement at `E0+150` (`geometry_convergence/1`) | BMD no longer checks, per material, that energy and stress have converged with the basis (Pulay stress). MP relies on the fixed 680 eV, at least 1.36 × the largest ENMAX in the MP24 set (499.034 eV, `Li_sv`). |
 | Static mesh of 0.020 Å⁻¹ without 2π (= `KSPACING` 0.126) | The static mesh becomes 1.7× to 4× coarser per direction (0.22 to 0.5). Total-energy convergence for metals goes from sub-meV to about 1–5 meV/atom with the tetrahedron method. A DOS made from this static is coarser. |
 | Relaxation mesh of about 0.25 Å⁻¹ for every material | The mesh depends on the band gap: metals get a denser mesh (0.22), wide-gap materials a coarser one (up to 0.5). |
-| `static_smearing/2` small-mesh rule | That rule switches to Gaussian smearing when a mesh is too small for the tetrahedron method. MP24 has no such rule: pymatgen's fallback applies only to an explicit KPOINTS file, and MP24 uses `KSPACING`. A large cell (USPEX finalists, supercells) at 0.44–0.5 Å⁻¹ can get fewer than 4 k-points with `ISMEAR = -5`, and VASP then stops ("Tetrahedron method fails (number of k-points < 4)"). Under atomate2's default handlers (section 4.5), Custodian's `VaspErrorHandler` catches this error (`tet`) and reruns with `ISMEAR = 0`, `SIGMA = 0.05` (custodian 2025.12.14, `vasp/handlers.py`), so the job finishes with Gaussian smearing instead of the tetrahedron method, and only `custodian.json` shows it. **V0 must check this case** (section 7), and the run record must show any such correction. |
+| `static_smearing/2` small-mesh rule | That rule switches to Gaussian smearing when a mesh is too small for the tetrahedron method. MP24 has no such rule: pymatgen's fallback applies only to an explicit KPOINTS file, and MP24 uses `KSPACING`. A large cell (USPEX finalists, supercells) at 0.44–0.5 Å⁻¹ can get fewer than 4 k-points with `ISMEAR = -5`, and VASP then stops ("Tetrahedron method fails (number of k-points < 4)"). Under atomate2's default handlers (section 4.5), Custodian's `VaspErrorHandler` catches this error (`tet`) and reruns with `ISMEAR = 0`, `SIGMA = 0.05` (custodian 2025.12.14, `vasp/handlers.py`), so the job finishes with Gaussian smearing instead of the tetrahedron method, and only `custodian.json` shows it. **V0 must check this case** (section 7), and the run record must show any such correction. *This corrects the signed text, which said only that VASP stops; Lee Burton accepted the correction on 27 Dec 2026 ("Accept the correction", answering "Do you accept #119's correction to the signed text?").* |
 | Automatic dispersion (CrystalNN + Larsen 0D/2D triggers, D3(BJ)) | Layered and molecular solids lose their dispersion correction (section 4.2, limitation (ii) of section 4.4). |
 | PBE(+U) | Removed by the original spec. |
 
@@ -841,6 +841,12 @@ recommendations:
   (section 2.3).
 - **Dropped BMD steps:** dropped, with the losses stated (section 2.7),
   including the small-mesh tetrahedron risk, to be checked in V0.
+  *Correction accepted 27 Dec 2026:* the signed text said VASP stops;
+  under atomate2's default handlers Custodian's `VaspErrorHandler` catches
+  the `tet` error and reruns with `ISMEAR = 0`, `SIGMA = 0.05`. V0 checks
+  the case and the run record must show it. Lee Burton: "Accept the
+  correction", answering "Do you accept #119's correction to the signed
+  text?" (section 2.7).
 - **Dispersion:** one flat method, no D3, D4 or rVV10 option;
   `d3_bj_r2scan` retired and `ehlert2021_r2scan_d4` removed (section 4.2).
 - **Limitations** stated in the Methods text, not corrected: residual
