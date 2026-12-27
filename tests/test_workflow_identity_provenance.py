@@ -142,10 +142,20 @@ MALICIOUS_METADATA = {
     "stale_custom_recipe": {"recipe": "custom", "label": "My workflow"},
     "legacy_calculation_recipe": {"recipe": "double_relax", "label": None},
 }
+# From BMD standard 3 the shapes of the managed energy and structure outputs
+# are the r2SCAN standard's jobs, and decision D1 refuses these shapes with PBE
+# stages in Custom (v1.11.0 used PBE stages here).
 SHAPES = {
-    "relax_relax": [_stage("relax", label="Geometry Optimisation"), _stage("relax", label="Relaxed structure")],
-    "static": [_stage("static", label="Energy only")],
-    "relax_relax_static": [_stage("relax"), _stage("relax"), _stage("static", label="Relaxed Energy")],
+    "relax_relax": [
+        _stage("relax", "pbesol", label="Geometry Optimisation"),
+        _stage("relax", "r2scan", label="Relaxed structure"),
+    ],
+    "static": [_stage("static", "r2scan", label="Energy only")],
+    "relax_relax_static": [
+        _stage("relax", "pbesol"),
+        _stage("relax", "r2scan"),
+        _stage("static", "r2scan", label="Relaxed Energy"),
+    ],
 }
 
 
@@ -179,10 +189,15 @@ def test_custom_settings_selected_by_the_user_are_preserved():
         ),
         _stage(
             "static",
-            modifiers=["dispersion", "soc"],
+            modifiers=["dispersion", "spin_polarized"],
             options=dispersion_option_payload("dftd3"),
             label="Energy only",
         ),
+        # D1: a Custom PBE relaxation and static only precede a PBE analysis,
+        # and a PBE DOS takes no SOC, so the static's user choice is
+        # dispersion and spin here (v1.11.0: a two-stage relax -> static
+        # with dispersion and SOC on the static).
+        _stage("dos", modifiers=["spin_polarized"]),
     ]
     response = _build(
         BI2SE3_POSCAR,
@@ -197,11 +212,11 @@ def test_custom_settings_selected_by_the_user_are_preserved():
     options = dict(workflow["stages"][0]["options"])
     assert options.pop("plane_wave_cutoff")["rule"]["id"] == "bmd_compute.plane_wave_cutoff"
     assert options == dispersion_option_payload("dftd3")
-    assert workflow["stages"][1]["modifiers"] == ["dispersion", "soc"]
+    assert workflow["stages"][1]["modifiers"] == ["dispersion", "spin_polarized"]
 
 
 def test_canonical_custom_spec_matches_the_clean_browser_and_api_plans():
-    stages = [_stage("relax"), _stage("relax")]
+    stages = [_stage("relax", "pbesol"), _stage("relax", "r2scan")]
     spoofed = _build(
         BI2SE3_POSCAR,
         workflow="custom",
@@ -281,7 +296,7 @@ def _route(route, built_context, *, workflow, workflow_spec_json, **extra):
 
 @pytest.mark.parametrize("metadata", ["managed_recipe_and_label", "conflicting_recipe_and_label", "legacy_recipe"])
 def test_prepare_and_submit_with_stale_or_malicious_metadata_keep_the_custom_spec(intercepted, metadata):
-    stages = [_stage("relax"), _stage("relax")]
+    stages = [_stage("relax", "pbesol"), _stage("relax", "r2scan")]
     built = _build(BI2SE3_POSCAR, workflow="custom", workflow_spec={"stages": stages}).context
     # The client edits the recipe/label between Build and Prepare/Submit.
     tampered = json.dumps({"stages": stages, **MALICIOUS_METADATA[metadata]})
@@ -301,7 +316,7 @@ def test_prepare_and_submit_with_stale_or_malicious_metadata_keep_the_custom_spe
 def test_managed_desired_outputs_keep_their_recipe_and_treatments():
     for desired_output, structure in (("relaxed_structure", BI2SE3_POSCAR), ("relaxed_energy", NIO_POSCAR)):
         # Stage JSON posted with a managed selection (even spoofed) is ignored.
-        spoofed = {"stages": [_stage("static")], "recipe": "custom", "label": "Mine"}
+        spoofed = {"stages": [_stage("static", "r2scan")], "recipe": "custom", "label": "Mine"}
         context = _build(structure, workflow=desired_output, workflow_spec=spoofed).context
         workflow = _workflow(context["submission_spec"])
         treatments = context["submission_spec"]["flow_spec"]["automatic_treatments"]
@@ -344,7 +359,7 @@ def _record(spec):
 def _contaminated_custom_spec():
     """A record written before the fix: a Custom workflow with a client-supplied managed recipe."""
 
-    spec = _plan_spec(BI2SE3_POSCAR, custom={"stages": [_stage("relax"), _stage("relax")]})
+    spec = _plan_spec(BI2SE3_POSCAR, custom={"stages": [_stage("relax", "pbesol"), _stage("relax", "r2scan")]})
     spec["flow_spec"]["workflow_spec"]["recipe"] = "relaxed_structure"
     spec["flow_spec"]["workflow_spec"]["label"] = "Relaxed structure"
     return spec
@@ -358,26 +373,29 @@ RECORDS = {
         ["static"],
         [["spin_polarized"]],  # always-on spin, method considerations policy v8
     ),
+    # The r2SCAN standard takes no DFT+U and no D3 (method considerations
+    # policy 9); v1.11.0 recorded [dft_u, spin_polarized] x 3 for NiO and D3
+    # on every stage for Bi2SE3. The record names are kept.
     "relaxed_energy_with_treatments": (
         lambda: _plan_spec(NIO_POSCAR, desired_output="relaxed_energy"),
         "relaxed_energy",
         ["relax", "relax", "static"],
-        [["dft_u", "spin_polarized"]] * 3,
+        [["spin_polarized"]] * 3,
     ),
     "relaxed_energy_d3_soc": (
         lambda: _plan_spec(BI2SE3_POSCAR, desired_output="relaxed_energy"),
         "relaxed_energy",
         ["relax", "relax", "static"],
-        [["dispersion", "spin_polarized"], ["dispersion", "spin_polarized"], ["dispersion", "soc", "spin_polarized"]],
+        [["spin_polarized"], ["spin_polarized"], ["soc", "spin_polarized"]],
     ),
     "custom_resembling_relaxed_structure": (
-        lambda: _plan_spec(BI2SE3_POSCAR, custom={"stages": [_stage("relax"), _stage("relax")]}),
+        lambda: _plan_spec(BI2SE3_POSCAR, custom={"stages": [_stage("relax", "pbesol"), _stage("relax", "r2scan")]}),
         "custom",
         ["relax", "relax"],
         [[], []],
     ),
     "custom_resembling_energy_only": (
-        lambda: _plan_spec(BI2SE3_POSCAR, custom={"stages": [_stage("static")]}),
+        lambda: _plan_spec(BI2SE3_POSCAR, custom={"stages": [_stage("static", "r2scan")]}),
         "custom",
         ["static"],
         [[]],
@@ -613,14 +631,16 @@ def test_monitor_without_a_recorded_structure_keeps_the_field_and_shows_no_carri
 
 
 def test_monitor_treatment_display_comes_from_the_record(remote):
-    spec = _plan_spec(NIO_POSCAR, desired_output="relaxed_energy")
+    # A plan that still applies DFT+U: the PBE relaxations of the HSE06 DOS
+    # (policy 9; v1.11.0 used Relaxed Energy, U on all three stages).
+    spec = _plan_spec(NIO_POSCAR, desired_output="electronic_dos")
     remote(BoundaryRunner(_record(spec)))
     html = _render(_monitor(spec))
     panel = html[html.index("data-submitted-workflow"):]
     panel = panel[:panel.index("</table>")]
 
-    assert panel.count("DFT+U") == 3
-    assert panel.count("Spin Polarised") == 3
+    assert panel.count("DFT+U") == 2
+    assert panel.count("Spin Polarised") == 4
     assert "Applied Treatments" in html
 
 
