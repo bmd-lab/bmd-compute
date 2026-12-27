@@ -180,7 +180,7 @@ The VASP `KSPACING` convention includes 2π; BMD's static rule
 
 | Setting | BMD now (PBE) | MP r2SCAN | Stricter |
 | --- | --- | --- | --- |
-| Relax `ENCUT` | `ceil(1.3·ENMAX/50)·50` (`plane_wave_cutoff/1`) | 680 eV | MP for every POTCAR in BMD's PBE_64 set (the rule never exceeds 680 eV over the 97 datasets in `potcar_enmax_PBE_64.json`; highest: 650 eV for `Li_sv` and `He`) |
+| Relax `ENCUT` | `ceil(1.3·ENMAX/50)·50` (`plane_wave_cutoff/1`) | 680 eV | MP for every POTCAR in BMD's PBE_64 set (the rule never exceeds 680 eV over the 123 datasets in `potcar_enmax_PBE_64.json`, 97 before PR 3; highest: 650 eV for `Li_sv` and `He`) |
 | Static `ENCUT` | `max(620, rule, relax cutoff)` | 680 eV | MP |
 | `ENAUG` | not set (VASP default) | 1360 eV | MP |
 | Relax k-points | reciprocal density 64 (≈ 0.25 Å⁻¹) | 0.22–0.44(0.5) Å⁻¹ by gap | MP for metals and small gaps; BMD for wide gaps |
@@ -647,6 +647,13 @@ Each PR is small and separately testable; none submits anything to POWER.
    read-only and needs Lee's approval. Tests go in
    `tests/test_geometry_relaxation_protocol.py`. The POTCAR-choice table
    moves to PR 4, where the standard reads it.
+   *Done 27 Dec 2026:* regenerated from POWER with Lee's approval
+   ("Approve command 2").
+   - 123 datasets, metadata digest `sha256:b6aa0f30…a695af`.
+   - The 97 existing entries are unchanged: same TITEL, ENMAX, SHA-256 and
+     library paths.
+   - The highest new ENMAX is 429.583 eV (`Er_h`). The highest overall is
+     still 499.034 eV (`Li_sv`).
 4. **The r2SCAN standard, behind a flag** (`bmd_standard` 3 selectable,
    default still 2): `backend/calculations/bmd_standard.py` (functional,
    680/1360, k rule, ALGO, LMIXTAU, D3 parameters), `geometry_relaxation.py`,

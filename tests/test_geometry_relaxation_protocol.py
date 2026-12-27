@@ -300,8 +300,8 @@ def test_selectable_symbols_cover_atomate2_and_mp24_potcar_choices():
 
 def test_the_production_metadata_file_is_not_synthetic_when_present():
     from backend.calculations.potcar_enmax_metadata import (
-        generator_selectable_symbols,
         metadata_path,
+        selectable_symbols,
         validate_metadata,
     )
 
@@ -311,9 +311,10 @@ def test_the_production_metadata_file_is_not_synthetic_when_present():
     metadata = json.loads(path.read_text(encoding="utf-8"))
     assert metadata["synthetic"] is False
     assert validate_metadata(metadata, functional="PBE_64") == []
-    # Exactly the datasets Compute's executable generators can select, each one
+    # Exactly the datasets Compute's executable generators and the r2SCAN
+    # standard's MP24 POTCAR choices can select (P2, 27 Dec 2026), each one
     # present where atomate2/pymatgen read it at run time, and header values only.
-    assert set(metadata["potcars"]) == set(generator_selectable_symbols())
+    assert set(metadata["potcars"]) == set(selectable_symbols())
     assert metadata["source"]["library_root"] == "/bmd-db/potcars"
     for symbol, entry in metadata["potcars"].items():
         assert set(entry) == {"TITEL", "ENMAX", "sha256", "library_paths"}, symbol
