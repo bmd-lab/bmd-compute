@@ -220,21 +220,11 @@ def build_maker(
 ):
     """atomate2's maker for this stage's job, with BMD's allowed changes only."""
 
-    from atomate2.vasp.jobs.mp import MP24PreRelaxMaker, MP24RelaxMaker, MP24StaticMaker
-
     from backend.calculations.custodian_policy import unsuccessful_stage_stop_children_kwargs
 
-    job = implicit_job(stage)
-    if job is None:
-        raise ValueError(f"{stage.theory.value} {stage.stage_type.value} is not a job of the r2SCAN standard.")
-    maker_class = {PRE_RELAX: MP24PreRelaxMaker, RELAX: MP24RelaxMaker, STATIC: MP24StaticMaker}[job]
-    maker = maker_class()
-    generator = maker.input_set_generator
-    # Keep atomate2's own user settings (LWAVE; LELF and KPAR in the static)
-    # and add BMD's, without replacing the set.
-    user_incar = dict(generator.user_incar_settings or {})
-    user_incar.update(bmd_incar_overlay(stage, ncore=ncore, magmom_structure=magmom_structure))
-    generator.user_incar_settings = user_incar
+    job = _require_job(stage)
+    maker_class = _maker_class(job)
+    generator = input_set_generator(stage, ncore=ncore, magmom_structure=magmom_structure)
     kwargs = {
         "name": name,
         "input_set_generator": generator,
@@ -244,6 +234,35 @@ def build_maker(
     if COPIED_FILES[job]:
         kwargs["copy_vasp_kwargs"] = {"additional_vasp_files": COPIED_FILES[job]}
     return maker_class(**kwargs)
+
+
+def _require_job(stage: StageSpec) -> str:
+    job = implicit_job(stage)
+    if job is None:
+        raise ValueError(f"{stage.theory.value} {stage.stage_type.value} is not a job of the r2SCAN standard.")
+    return job
+
+
+def _maker_class(job: str):
+    from atomate2.vasp.jobs.mp import MP24PreRelaxMaker, MP24RelaxMaker, MP24StaticMaker
+
+    return {PRE_RELAX: MP24PreRelaxMaker, RELAX: MP24RelaxMaker, STATIC: MP24StaticMaker}[job]
+
+
+def input_set_generator(stage: StageSpec, *, ncore: int | None, magmom_structure=None):
+    """The input set generator of atomate2's maker for this job, with BMD's overlay.
+
+    Used both to run the job and to preview its inputs, so the two cannot differ.
+    """
+
+    job = _require_job(stage)
+    generator = _maker_class(job)().input_set_generator
+    # Keep atomate2's own user settings (LWAVE; LELF and KPAR in the static)
+    # and add BMD's, without replacing the set.
+    user_incar = dict(generator.user_incar_settings or {})
+    user_incar.update(bmd_incar_overlay(stage, ncore=ncore, magmom_structure=magmom_structure))
+    generator.user_incar_settings = user_incar
+    return generator
 
 
 def protocol_payload() -> dict[str, Any]:
@@ -303,6 +322,7 @@ __all__ = [
     "build_maker",
     "custodian_run_vasp_kwargs",
     "implicit_job",
+    "input_set_generator",
     "job_option",
     "protocol_payload",
     "relaxation_stages",
