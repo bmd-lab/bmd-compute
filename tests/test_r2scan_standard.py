@@ -203,3 +203,31 @@ def test_the_preview_and_the_run_use_the_same_inputs():
     flow = _flow(r2scan_standard.standard_stages(SPIN))
     run_incar = str(flow.jobs[0].maker.input_set_generator.get_input_set(SI, potcar_spec=True).incar)
     assert str(previews[0]["input_set"]["INCAR"]).strip() == run_incar.strip()
+
+
+def _rendered_dispersion(workflow):
+    from test_method_considerations import mos2_structure
+
+    rendered = main.method_considerations_context(mos2_structure(), workflow=workflow)
+    return [
+        consideration
+        for consideration in rendered["considerations"]
+        if consideration["id"] in main.R2SCAN_DISPERSION_LIMITATION_CONSIDERATION_IDS
+    ]
+
+
+def test_an_r2scan_only_plan_shows_the_dispersion_limitation_once():
+    # Decision C: nothing on an r2SCAN plan can act on the dispersion
+    # consideration, so it is the standard's stated limitation (spec 4.4 (ii)).
+    cards = _rendered_dispersion(desired_output_workflow_spec("relaxed_energy"))
+    assert len(cards) == 1
+    assert cards[0]["presentation"] == "limitation"
+    assert cards[0]["browser_display_name"] == main.R2SCAN_DISPERSION_LIMITATION_TITLE
+    assert "underbound" in cards[0]["browser_summary"]
+
+
+def test_a_plan_with_pbe_stages_keeps_the_dispersion_consideration():
+    cards = _rendered_dispersion(desired_output_workflow_spec("phonons"))
+    assert len(cards) == 1
+    assert cards[0]["presentation"] != "limitation"
+    assert cards[0]["browser_display_name"] != main.R2SCAN_DISPERSION_LIMITATION_TITLE
