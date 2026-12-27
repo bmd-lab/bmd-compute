@@ -584,12 +584,12 @@ def test_frozen_option_requires_a_pbe_relax_or_static_with_the_dft_u_modifier():
 # --- Freezing and runtime verification -------------------------------------------
 
 
-def _frozen_nio_generator(expected=None):
+def _frozen_nio_generator():
     stage = resolve("energy_only", NIO).resolved_workflow.stages[0]
     return build_static_input_set_generator(
         NIO,
         modifiers=stage.modifiers,
-        frozen_dft_u=frozen_dft_u_for_stage(stage, expected_generated=expected),
+        frozen_dft_u=frozen_dft_u_for_stage(stage),
     )
 
 
@@ -617,25 +617,6 @@ def test_runtime_refuses_generated_u_that_disagrees_with_the_frozen_values():
     decorated.add_site_property("ldauu", [4.0] * len(decorated))
     with pytest.raises(DftUFreezeError):
         _frozen_nio_generator().get_input_set(decorated, potcar_spec=True)
-
-
-@pytest.mark.parametrize(
-    ("key", "tampered"),
-    [
-        ("LDAUU", [1.0, 0.0]),
-        ("LMAXMIX", 6),
-        ("potcar_symbols", ["Ni", "O_h"]),
-        ("poscar_symbols", ["O", "Ni"]),
-    ],
-)
-def test_runtime_refuses_generated_inputs_that_disagree_with_preparation(key, tampered):
-    good = _frozen_nio_generator().get_input_set(NIO, potcar_spec=True)
-    expected = dft_u_policy.generated_dft_u_settings(good)
-    _frozen_nio_generator(expected).get_input_set(NIO, potcar_spec=True)  # matches
-
-    expected[key] = tampered
-    with pytest.raises(DftUFreezeError, match="preparation recorded"):
-        _frozen_nio_generator(expected).get_input_set(NIO, potcar_spec=True)
 
 
 def test_prepared_record_carries_full_provenance():
@@ -724,15 +705,6 @@ def test_preview_runtime_and_reference_share_the_frozen_u(structure, desired_out
         )
         assert list(runtime.incar["LDAUU"]) == generated["LDAUU"]
         assert runtime.incar["LMAXMIX"] == generated["LMAXMIX"]
-
-
-def test_runtime_flow_fails_when_prepared_expectations_are_tampered():
-    response = build_route(NIO, workflow="energy_only")
-    submission_spec = json.loads(json.dumps(response.context["submission_spec"]))
-    submission_spec["flow_spec"]["automatic_treatments"]["dft_u"]["generated_stages"][0]["LDAUU"] = [3.0, 0.0]
-    runtime_structure, jobs = runtime_jobs(submission_spec)
-    with pytest.raises(DftUFreezeError):
-        job_maker(jobs[0]).input_set_generator.get_input_set(runtime_structure, potcar_spec=True)
 
 
 # --- Method Considerations text -----------------------------------------------------

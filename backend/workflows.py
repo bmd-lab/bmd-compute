@@ -406,7 +406,7 @@ def apply_modifier_incar_settings(user_incar, *, modifiers) -> dict:
 def apply_frozen_dft_u_settings(user_incar, *, frozen_dft_u=None, modifiers=None) -> dict:
     """Write frozen BMD +U parameters as explicit user INCAR settings.
 
-    ``frozen_dft_u`` is ``{"parameters": ..., "expected_generated": ...}``;
+    ``frozen_dft_u`` is ``{"parameters": ...}``;
     the parameters are the MP/pymatgen values frozen at preparation.
     """
 
@@ -436,13 +436,13 @@ def _frozen_dft_u_generator_kwargs(frozen_dft_u) -> dict:
     return {"bmd_frozen_dft_u": dict(frozen_dft_u)} if frozen_dft_u else {}
 
 
-def frozen_dft_u_for_stage(stage: StageSpec, expected_generated=None) -> dict | None:
+def frozen_dft_u_for_stage(stage: StageSpec) -> dict | None:
     from backend.calculations.dft_u_policy import stage_frozen_dft_u
 
     parameters = stage_frozen_dft_u(stage)
     if parameters is None:
         return None
-    return {"parameters": parameters, "expected_generated": expected_generated}
+    return {"parameters": parameters}
 
 
 def apply_dft_u_settings(user_incar, *, dft_u: bool) -> dict:
@@ -1830,7 +1830,6 @@ def build_atomate2_flow_for_workflow_spec(
     kpoints=None,
     resources=None,
     potcar_functional="PBE_64",
-    dft_u_expectations=None,
 ):
     from atomate2.vasp.jobs.core import NonSCFMaker, RelaxMaker, StaticMaker
 
@@ -1876,10 +1875,7 @@ def build_atomate2_flow_for_workflow_spec(
         spin_polarized = Modifier.SPIN_POLARIZED in stage.modifiers
         stage_dispersion_method = dispersion_method_for_stage(stage)
         run_vasp_kwargs = run_vasp_kwargs_for_modifiers(stage.modifiers)
-        frozen_dft_u = frozen_dft_u_for_stage(
-            stage,
-            expected_generated=(dft_u_expectations or {}).get(index + 1),
-        )
+        frozen_dft_u = frozen_dft_u_for_stage(stage)
 
         standard_job = r2scan_standard.implicit_job(stage)
         if standard_job is not None:
@@ -2432,18 +2428,6 @@ def build_atomate2_flow(
     )
 
 
-def frozen_dft_u_expectations_from_flow_spec(flow_spec: dict | None) -> dict[int, dict]:
-    """Per-stage +U settings recorded at preparation, keyed by 1-based stage index."""
-
-    treatments = dict((flow_spec or {}).get("automatic_treatments") or {})
-    record = dict(treatments.get("dft_u") or {})
-    expectations = {}
-    for stage in record.get("generated_stages") or ():
-        if isinstance(stage, dict) and isinstance(stage.get("stage_index"), int):
-            expectations[stage["stage_index"]] = dict(stage)
-    return expectations
-
-
 def build_atomate2_flow_from_spec(
     structure,
     flow_spec: dict,
@@ -2472,7 +2456,6 @@ def build_atomate2_flow_from_spec(
         kpoints=flow_spec.get("kpoints"),
         resources=execution_resources,
         potcar_functional=potcar_functional,
-        dft_u_expectations=frozen_dft_u_expectations_from_flow_spec(flow_spec),
     )
 
     if getattr(flow, "name", None) == run_name:
