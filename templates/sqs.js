@@ -184,8 +184,9 @@
         v.removeAllModels();
         current = v.addModel(cif, "cif");
         const n = Number(copies.value);
-        const repeats=[n,n,n];
-        if (parent.system==="slab") repeats[id==="Final"?record.spec.axis:num("Axis")]=1;
+        const repeats = [n, n, n];
+        if (parent.system === "slab")
+          repeats[id === "Final" ? record.spec.axis : num("Axis")] = 1;
         if (n > 1) v.replicateUnitCell(...repeats, current);
         draw();
         v.zoomTo();
@@ -633,7 +634,7 @@
       esc(r.partition) +
       " · " +
       r.ntasks +
-      " CPUs · " +
+      " CPU · " +
       r.mem_gb +
       " GB · " +
       esc(r.walltime) +
@@ -648,7 +649,7 @@
     const data = await api(
       "submit/" + review.token + "?accepted=" + checked("Accept"),
     );
-    openJob(data.job);
+    openJob(data.job, data.resume_code);
   });
   function plot(id, traces, title, x, y) {
     if (!window.Plotly) {
@@ -674,7 +675,7 @@
       s = r.spec;
     const link = (file, label) =>
       '<a href="/sqs/download/' +
-      r.token +
+      r.job +
       "/" +
       encodeURIComponent(file) +
       '">' +
@@ -682,7 +683,7 @@
       "</a>";
     $("Results").innerHTML = `
     <div class="bar">${link(s.stem + ".vasp", "Download POSCAR")} ${link("sqs-results.zip", "Download all (.zip)")}
-    <form action="/analyze" method="post"><input type="hidden" name="output" value="relaxed_structure"><input type="hidden" name="fmt" value="poscar"><textarea hidden name="structure" id="sqTransfer"></textarea><button>Relax structure</button></form></div>
+    ${s.system === "bulk" ? '<form action="/analyze" method="post"><input type="hidden" name="output" value="relaxed_structure"><input type="hidden" name="fmt" value="poscar"><textarea hidden name="structure" id="sqTransfer"></textarea><button>Relax structure</button></form>' : "<p>Slab relaxation is disabled. The bulk recipe can change the vacuum spacing. Download the structure for a slab-specific workflow.</p>"}</div>
     <div id="sqFinal"></div>
     <h3>Verified composition</h3>${summary(s, d.counts)}
     <h3>SQS quality</h3>${table(
@@ -700,7 +701,7 @@
     <small>ICET log samples every 1,000 steps (rounded to three decimals) and the recomputed final objective.</small> ${link("convergence.csv")}</details>
     <details><summary>Settings and provenance</summary><pre>${esc(JSON.stringify({ ...s, runtime: d.versions, occupationLabels: d.labels }, null, 2))}</pre></details>
     <details class="files"><summary>Download files</summary>${r.files.map((f) => link(f)).join("")}</details>`;
-    $("Transfer").value = r.poscar;
+    if (s.system === "bulk") $("Transfer").value = r.poscar;
     viewer("Final", r.cif);
     const details = $("Results").querySelectorAll("details");
     details[0].ontoggle = () => {
@@ -809,10 +810,11 @@
         );
     };
   }
-  async function refresh() {
+  async function refresh(code = "") {
     clearTimeout(poll);
     const current = job;
-    const r = await api("status/" + job);
+    const r = await api("status/" + job, { code });
+    if (current === job) $("Access").value = "";
     if (current !== job) return;
     record = r;
     parent = r.parent;
@@ -833,10 +835,16 @@
             Math.round((Date.now() - Date.parse(r.spec.submitted)) / 1000),
           ) + " s since submission");
     const latest = [...r.log.matchAll(/MC step (\d+)\/(\d+)/g)].pop();
-    if(latest && r.state==="RUNNING") $("Status").textContent+=" · Step "+latest[1]+" of "+latest[2];
-    if(["FAILED","TIMEOUT","NODE_FAIL","OUT_OF_MEMORY","CANCELLED"].includes(r.state)){
-      $("Status").textContent+=" · Inspect the calculation log below before retrying.";
-      $("Log").parentElement.open=true;
+    if (latest && r.state === "RUNNING")
+      $("Status").textContent += " · Step " + latest[1] + " of " + latest[2];
+    if (
+      ["FAILED", "TIMEOUT", "NODE_FAIL", "OUT_OF_MEMORY", "CANCELLED"].includes(
+        r.state,
+      )
+    ) {
+      $("Status").textContent +=
+        " · Inspect the calculation log below before retrying.";
+      $("Log").parentElement.open = true;
     }
     $("Log").textContent = r.log || "No log yet.";
     show("Edit", true);
@@ -852,9 +860,13 @@
       );
     }
   }
-  function openJob(id) {
+  function openJob(id, issued = "", provided = "") {
     if (!/^\d+$/.test(id)) throw Error("Enter a numeric SLURM job ID.");
     job = id;
+    $("JobId").value = id;
+    $("Code").textContent = issued;
+    show("Secret", !!issued);
+    $("Secret").open = !!issued;
     clearTimeout(poll);
     revision++;
     history.replaceState(null, "", "/sqs?job=" + id);
@@ -866,11 +878,16 @@
     $("Status").textContent = "SLURM job " + job;
     $("Log").textContent = "";
     $("Job").scrollIntoView();
-    refresh().catch((e) => message(e.message));
+    refresh(provided).catch((e) => {
+      if (job !== id) return;
+      message(e.message);
+      $("Resume").open = true;
+    });
   }
-  action("Find", () => openJob(val("JobId").trim()));
+  action("Find", () => openJob(val("JobId").trim(), "", val("Access").trim()));
   action("Refresh", refresh);
-  action("Edit", () => {
+  action("Edit", async () => {
+    const draft = await api("status/" + job + "?edit=true");
     clearTimeout(poll);
     job = null;
     history.replaceState(null, "", "/sqs");
@@ -878,7 +895,7 @@
     show("Setup", true);
     $("Parent").hidden = true;
 
-    load(record, record.options);
+    load({ ...record, token: draft.token }, record.options);
     $("Config").scrollIntoView();
   });
   const initial = new URLSearchParams(location.search).get("job");

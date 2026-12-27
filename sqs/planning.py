@@ -15,7 +15,8 @@ from pymatgen.core import Element
 from pymatgen.io.vasp import Poscar
 from pymatgen.symmetry.analyzer import SpacegroupAnalyzer
 
-from backend.calculations.resources import ExecutionResources
+from backend.calculations.resources import validate_queue, validate_walltime
+from backend.config import DEFAULT_ACCOUNT
 from backend.parser import parse_structure
 
 
@@ -60,10 +61,10 @@ class Options(Inputs):
     triplet: float = Field(default=4, gt=0, le=30)
     steps: int = Field(default=200000, ge=1, le=10000000)
     seed: int = Field(default=0, ge=0, le=2147483647)
-    cpus: int = 24
-    memory: int = 16
+    cpus: Literal[1] = 1
+    memory: Literal[4, 8, 16] = 4
     queue: str
-    walltime: str = "36:00:00"
+    walltime: str = "01:00:00"
 
 
 def relaxed(job):
@@ -81,8 +82,12 @@ def relaxed(job):
             f"Job {job} must be a successfully completed BMD standard relaxation with a readable CONTCAR."
         ) from exc
     with connected_remote_runner(profile=default_connection_profile()) as runner:
+        # load_source_run resolves the accepted relaxation directory, even
+        # when the overall workflow ends in a static or electronic stage.
         data = extract_remote_vasp_result(
-            runner, result_file_paths(source.contcar_path.rsplit("/", 1)[0]), {}
+            runner,
+            result_file_paths(source.contcar_path.rsplit("/", 1)[0]),
+            {"workflow_spec": {"stages": [{"stage_type": "relax"}]}},
         )
     if not (data.get("converged_ionic") and data.get("converged_electronic")):
         raise ValueError(
@@ -340,9 +345,15 @@ def plan(parent, opt, check=True):
     from ase.io import read
     from pymatgen.io.ase import AseAtomsAdaptor
 
-    resources = ExecutionResources(
-        cpus=opt.cpus, memory_gb=opt.memory, walltime=opt.walltime, queue=opt.queue
-    )
+    # The ICET optimizer is serial. VASP's rank-count policy is inapplicable.
+    resources = {
+        "nodes": 1,
+        "ntasks": 1,
+        "mem_gb": opt.memory,
+        "walltime": validate_walltime(opt.walltime),
+        "partition": validate_queue(opt.queue),
+        "account": DEFAULT_ACCOUNT,
+    }
     matrix, groups, error, n, shortest = choose(parent, opt, distributions(parent, opt))
     base = read(StringIO(parent["poscar"]), format="vasp")
     # ASE enumerates the integer bounding box, which can be enormous for
@@ -379,7 +390,7 @@ def plan(parent, opt, check=True):
         "steps": opt.steps,
         "seed": opt.seed,
         "cutoffs": [opt.pair, opt.triplet],
-        "resources": resources.to_dict(),
+        "resources": resources,
         "versions": {k: version(k) for k in ("icet", "ase", "numpy")},
         "stem": f"sqs_{''.join(names)}_{n}",
         "lattice": list(structure.lattice.parameters),

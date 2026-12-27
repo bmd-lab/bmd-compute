@@ -58,7 +58,7 @@ EXPECTED_BROWSER_OPENAPI_PATHS = [
     "/prepare-remote",
     "/resume",
     "/sqs",
-    "/sqs/download/{token}/{name}",
+    "/sqs/download/{job}/{name}",
     "/sqs/parent",
     "/sqs/plan/{token}",
     "/sqs/status/{job}",

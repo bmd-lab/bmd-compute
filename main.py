@@ -2121,6 +2121,10 @@ def analyze(
     # the default (Relaxed Energy) as before.
     chosen, chosen_workflow = _front_page_workflow(output)
     try:
+        try:
+            sqs_jobs.provenance(structure)
+        except ValueError as exc:
+            raise StructureValidationError(str(exc)) from exc
         structure_obj = parse_structure(structure, fmt)
     except StructureValidationError as exc:
         return structure_error_response(

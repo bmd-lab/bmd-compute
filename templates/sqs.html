@@ -33,6 +33,7 @@
 <div id="sqSetup">
 <section id="sqParent">
 <h3>1 · Parent structure</h3>
+<p>Start with an ordered structure. CIF files with partial occupancies are rejected. Define the site occupations manually in step 2.</p>
 <div class="bar">
 <label class="pick"><input type="radio" name="sqSystem" value="bulk"> <b>Bulk</b><br>Repeat in three directions</label>
 <label class="pick"><input type="radio" name="sqSystem" value="slab"> <b>Slab</b><br>Repeat in the surface plane</label>
@@ -95,6 +96,7 @@
 </section>
 <section>
 <h3>4 · ICET settings</h3>
+<p>One cell and one seed give a single approximation of disorder. Check sensitivity by repeating the calculation with different seeds or larger cells.</p>
 <div class="grid">
 <label>Pair cutoff (Å)<input id="sqPair" type="number" step="any" value="6"></label>
 <label>Triplet cutoff (Å)<input id="sqTriplet" type="number" step="any" value="4"></label>
@@ -106,11 +108,11 @@
 <h3>5 · POWER resources</h3>
 <div class="grid">
 {% for key,label in [('queue','Queue'),('cpus','CPUs'),('memory','Memory (GB)')] %}
-<label>{{ label }}<select id="sq{{ key }}">{% for v in sqs_resources[key] %}<option {% if key=='memory' and v==16 %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+<label>{{ label }}<select id="sq{{ key }}">{% for v in sqs_resources[key] %}<option {% if key=='memory' and v==4 %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
 {% endfor %}
-<label>Wall time (h:mm:ss)<input id="sqWalltime" value="36:00:00"></label>
+<label>Wall time (h:mm:ss)<input id="sqWalltime" value="01:00:00"></label>
 </div>
-<p class="hint">One SLURM task with the selected CPUs. A single ICET search may not use every core.</p>
+<p class="hint">ICET runs one serial search on one CPU. The default request is 4 GB for one hour.</p>
 <button id="sqReview">Review calculation</button>
 </section>
 <section id="sqConfirm" hidden>
@@ -123,12 +125,14 @@
 </div>
 <section id="sqJob" hidden>
 <div id="sqStatus"></div>
+<details id="sqSecret" hidden><summary>Save your private resume code</summary>
+<p>Keep this code with the job ID. You need both to access your files from another browser or after this session ends.</p><code id="sqCode"></code></details>
 <div class="bar"><button id="sqRefresh">Refresh status</button><button id="sqEdit" class="secondary-button">Modify and regenerate</button><a href="/sqs">New SQS</a></div>
 <div id="sqResults"></div>
 <details><summary>Calculation log</summary><pre id="sqLog"></pre></details>
 </section>
 <details id="sqResume"><summary>Resume an SQS calculation</summary>
-<div class="bar"><label>SLURM job ID<input id="sqJobId" inputmode="numeric"></label><button id="sqFind">View job</button></div></details>
+<div class="bar"><label>SLURM job ID<input id="sqJobId" inputmode="numeric"></label><label>Private resume code<input id="sqAccess" type="password" autocomplete="off"></label><button id="sqFind">View job</button></div></details>
 </div>
 <script defer src="https://3Dmol.org/build/3Dmol-min.js"></script>
 <script defer src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>

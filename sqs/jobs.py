@@ -64,7 +64,7 @@ def resume(job):
     if not re.fullmatch("[0-9]+", job) or not os.environ.get("BMD_API_STATE_DIR"):
         return None
     try:
-        return lookup(job, True)["token"]
+        return bool(lookup(job, True)["job"])
     except (ValueError, sqlite3.Error):
         return None
 
@@ -74,7 +74,9 @@ def inputs(record, root):
     r = spec["resources"]
     python = os.environ.get("BMD_ICET_PYTHON", "")
     if not re.fullmatch(r"/[a-zA-Z0-9_./+-]+", python):
-        raise ValueError("Set BMD_ICET_PYTHON to the absolute path of the ICET interpreter on POWER.")
+        raise ValueError(
+            "Set BMD_ICET_PYTHON to the absolute path of the ICET interpreter on POWER."
+        )
     script = f"""#!/bin/bash
 #SBATCH --job-name=BMD-SQS
 #SBATCH --partition={r["partition"]}
@@ -82,7 +84,7 @@ def inputs(record, root):
 #SBATCH --qos={DEFAULT_QOS}
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task={r["ntasks"]}
+#SBATCH --cpus-per-task=1
 #SBATCH --mem={r["mem_gb"]}G
 #SBATCH --time={r["walltime"]}
 #SBATCH --chdir={root}
@@ -112,6 +114,8 @@ def submit(token, accepted):
     spec = record["spec"]
     if spec["adjusted"] and not accepted:
         raise ValueError("Accept the adjusted composition before submitting.")
+    if spec["resources"]["ntasks"] != 1:
+        raise ValueError("Review this job again with the single-CPU SQS settings.")
     root = f"{DEFAULT_FLOWS_DIR}/sqs-{token}"
     spec["submitted"] = datetime.now(UTC).isoformat()
     files = inputs(record, root)
@@ -152,9 +156,13 @@ def submit(token, accepted):
             job = str(runner.submit_batch(request).job_id)
             if not re.fullmatch("[0-9]+", job):
                 raise RuntimeError("Missing scheduler ID")
+            # Never use a review token that appears in URLs or scheduler
+            # paths as the capability for the submitted job.
+            access = uuid.uuid4().hex
             with store() as db:
                 db.execute(
-                    "UPDATE jobs SET state='PENDING', job=? WHERE token=?", (job, token)
+                    "UPDATE jobs SET state='PENDING', job=?, token=? WHERE token=?",
+                    (job, access, token),
                 )
     except Exception as exc:
         if attempted:
@@ -164,7 +172,7 @@ def submit(token, accepted):
         raise RuntimeError(
             "Staging failed before submission. Check POWER access and review again."
         ) from exc
-    return job
+    return job, access
 
 
 def verify_export(spec, text):
@@ -237,6 +245,10 @@ def refresh(token):
 
 
 def transfer(record):
+    if record["spec"]["system"] != "bulk":
+        raise ValueError(
+            "Slab SQS relaxation is unavailable until a vacuum-preserving recipe is approved."
+        )
     poscar = record["files"][record["spec"]["stem"] + ".vasp"]
     return (
         f"BMD SQS {record['job']} {record['spec']['system']}\n"

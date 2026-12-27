@@ -21,19 +21,27 @@ and batch script go to POWER. The reviewed VASP runtime package is unchanged.
   must see the same database and support SQLite locking. Back it up with service
   state. Unsubmitted drafts are pruned after 24 hours as new drafts are saved.
   Submitted jobs and POWER working directories are retained.
-- The service uses BMD's SSH profile, allowed queues, CPU counts, memory sizes,
-  account and QOS. A request allocates one task with the selected CPUs. No GPU
-  is requested. Confirm the queue supports that many CPUs on one node. Review
-  the resource cost because ICET's annealing loop is a single search.
+- SQS uses BMD's SSH profile, queue validation, account, wall-time validation
+  and QOS. The serial ICET search requests one task on one CPU, no GPU,
+  4 GB and one hour by default. Users can request 8 or 16 GB or adjust wall time.
 - Materials Project imports need the existing server-side `MP_API_KEY`. SLURM
   imports require a tracked, completed BMD standard relaxation, a readable final
   CONTCAR and affirmative electronic and ionic convergence from vasprun.xml.
-- Like the existing resume screen, SQS uses job IDs for lookup. Anyone with
-  site access and a job ID can retrieve that job's structures and downloads.
+- The submitter receives a private resume code. Status, files, scripts and
+  archives require that code or the matching HttpOnly session cookie.
+  Serve the application over HTTPS and treat the code as a bearer credential.
   Keep the service behind the intended access controls. 3Dmol and Plotly use
   the same external script hosts as the existing results page.
 
 ## Scientific behavior
+
+Start with an ordered parent. The importer rejects partial occupancies in CIF
+files. Enter occupations manually for the selected groups in step 2.
+
+One result is a finite-cell approximation for a single seed. Its correlations
+and calculated properties can depend on cell size, shape and seed. Repeat the
+search with several seeds or compare larger cells to check convergence of
+the property of interest before drawing conclusions about a disordered material.
 
 The user specifies bulk or slab before loading a parent. A slab uses the largest
 projected gap as a suggestion for the vacuum direction. Confirm it manually.
@@ -74,22 +82,30 @@ final score. A successful job does not guarantee a close random-alloy match.
 ## Operations and validation
 
 Review alone never contacts the scheduler. Submission reserves a single-use
-review token and creates a private `sqs-<token>` directory under the POWER flows
+review token and creates a private `sqs-<review-token>` directory under the POWER flows
 directory. If acknowledgment is lost after submission, check scheduler records
-and that directory before submitting another job. Resume via the homepage or
-`/sqs?job=<SLURM ID>`. Download the archive to reproduce the calculation in an
+and that directory before submitting another job. The private resume code is
+separate from the review token. Save the code with the job ID at submission.
+Resume via the homepage or `/sqs?job=<SLURM ID>`. On a new browser or after
+the session ends, enter both values under **Resume an SQS calculation**.
+Download the archive to reproduce the calculation in an
 empty local directory with the same dependencies using
 `python generate-sqs-icet.py`. The archived SLURM script contains the original
 absolute paths. Do not resubmit it in the original working directory.
 
-**Relax structure** opens the existing relaxation review flow. The first line
-of the POSCAR carries the SQS source. BMD checks the structure against the saved
-result before recording the source job, dimensionality and vacuum axis. This
-handoff does not change the existing VASP relaxation recipe. Review slab settings
-before submitting a relaxation.
+**Relax structure** is available for bulk SQS only. The first POSCAR line
+carries the source job ID, and BMD verifies the structure against the stored
+result. Slab handoff is blocked because the bulk recipe (ISIF = 3) can change
+the vacuum. Download the slab for a separate vacuum-preserving workflow.
 
 Run `python -m pytest tests/test_sqs.py -q` with the web dependencies installed.
 The tests run real ICET calculations on small cells and replace POWER transport.
 For a cluster smoke test, use two-atom BCC Nb, 4×4×4, Nb/Ta/Ti/V at 25% each,
 cutoffs 6 and 4 Å, 200,000 steps and seed 0. Expect 32 atoms per species.
 Verify status, results, downloads and relaxation review before general use.
+
+## Method references
+
+- A. Zunger, S.-H. Wei, L. G. Ferreira and J. E. Bernard, [Special quasirandom structures](https://doi.org/10.1103/PhysRevLett.65.353), *Physical Review Letters* **65**, 353–356 (1990). Introduces the SQS method.
+- M. Ångqvist et al., [ICET, a Python library for constructing and sampling alloy cluster expansions](https://doi.org/10.1002/adts.201900015), *Advanced Theory and Simulations* **2**, 1900015 (2019). Describes the cluster-space software.
+- A. van de Walle et al., [Efficient stochastic generation of special quasirandom structures](https://doi.org/10.1016/j.calphad.2013.06.006), *CALPHAD* **42**, 13–18 (2013). Describes the objective used by [ICET’s SQS search](https://icet.materialsmodeling.org/advanced_topics/sqs_generation.html), combining correlation mismatch with a reward for matching short-range pairs.

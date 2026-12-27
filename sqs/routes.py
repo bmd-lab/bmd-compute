@@ -2,14 +2,14 @@
 
 import io
 import logging
+import re
+import secrets
 import zipfile
 from functools import wraps
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Body, HTTPException, Request, Response
 
 from backend.calculations.resources import (
-    ALLOWED_CPU_COUNTS,
-    ALLOWED_MEMORY_GB,
     ALLOWED_QUEUES,
 )
 
@@ -41,6 +41,34 @@ def guarded(fn):
     return call
 
 
+def remember(request, response, job, code):
+    response.headers["Cache-Control"] = "no-store"
+    response.set_cookie(
+        f"sqs_{job}",
+        code,
+        httponly=True,
+        path="/sqs",
+        samesite="strict",
+        secure=request.url.scheme == "https",
+    )
+
+
+def authorize(request, job, code=""):
+    denied = HTTPException(403, "Enter this job’s private resume code.")
+    if not re.fullmatch("[0-9]+", job):
+        raise denied
+    code = code or request.cookies.get(f"sqs_{job}", "")
+    if not re.fullmatch("[a-f0-9]{32}", code):
+        raise denied
+    try:
+        record = jobs.lookup(code)
+    except ValueError:
+        raise denied from None
+    if not record["job"] or not secrets.compare_digest(record["job"], job):
+        raise denied
+    return record
+
+
 def routes(templates, context):
     router = APIRouter(prefix="/sqs")
 
@@ -52,8 +80,8 @@ def routes(templates, context):
             context={
                 **context(page_mode="sqs"),
                 "sqs_resources": {
-                    "cpus": ALLOWED_CPU_COUNTS,
-                    "memory": ALLOWED_MEMORY_GB,
+                    "cpus": (1,),
+                    "memory": (4, 8, 16),
                     "queue": ALLOWED_QUEUES,
                 },
             },
@@ -68,7 +96,10 @@ def routes(templates, context):
     @router.post("/plan/{token}")
     @guarded
     def review(token: str, options: Options, preview: bool = False):
-        parent = jobs.lookup(token)["parent"]
+        draft = jobs.lookup(token)
+        if draft["state"] != "parent":
+            raise HTTPException(404)
+        parent = draft["parent"]
         spec, cif = plan(parent, options, check=not preview)
         key = (
             None
@@ -82,27 +113,45 @@ def routes(templates, context):
 
     @router.post("/submit/{token}")
     @guarded
-    def submit(token: str, accepted: bool = False):
-        return {"job": jobs.submit(token, accepted)}
+    def submit(
+        request: Request, response: Response, token: str, accepted: bool = False
+    ):
+        job, code = jobs.submit(token, accepted)
+        remember(request, response, job, code)
+        return {"job": job, "resume_code": code}
 
     @router.post("/status/{job}")
     @guarded
-    def status(job: str):
-        token = jobs.lookup(job, True)["token"]
-        record = jobs.refresh(token)
-        files = record.pop("files")
-        record["files"] = list(files)
-        record["log"] = files.get("log-sqs", "")[-12000:]
+    def status(
+        request: Request,
+        response: Response,
+        job: str,
+        code: str = Body("", embed=True),
+        edit: bool = False,
+    ):
+        saved = authorize(request, job, code)
+        remember(request, response, job, saved["token"])
+        if edit:
+            return {"token": jobs.save({"parent": saved["parent"]}, "parent")}
+        record = jobs.refresh(saved["token"])
+        files = record["files"]
+        public = {
+            k: record[k]
+            for k in ("job", "state", "spec", "options", "parent", "result")
+            if k in record
+        }
+        public["files"] = list(files)
+        public["log"] = files.get("log-sqs", "")[-12000:]
         if record.get("result"):
-            record["cif"] = files[record["spec"]["stem"] + ".cif"]
-            record["poscar"] = jobs.transfer({**record, "files": files})
-        record.pop("root")
-        return record
+            public["cif"] = files[record["spec"]["stem"] + ".cif"]
+            if record["spec"]["system"] == "bulk":
+                public["poscar"] = jobs.transfer(record)
+        return public
 
-    @router.get("/download/{token}/{name}")
+    @router.get("/download/{job}/{name}")
     @guarded
-    def download(token: str, name: str):
-        files = jobs.lookup(token).get("files", {})
+    def download(request: Request, job: str, name: str):
+        files = authorize(request, job)["files"]
         if name == "sqs-results.zip" and files:
             output = io.BytesIO()
             with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -116,7 +165,10 @@ def routes(templates, context):
         return Response(
             data,
             media_type="application/octet-stream",
-            headers={"Content-Disposition": f'attachment; filename="{name}"'},
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Disposition": f'attachment; filename="{name}"',
+            },
         )
 
     return router

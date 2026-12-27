@@ -848,7 +848,7 @@ def test_browser_routes_and_openapi_are_unchanged(tokens):
         "/prepare-remote",
         "/resume",
         "/sqs",
-        "/sqs/download/{token}/{name}",
+        "/sqs/download/{job}/{name}",
         "/sqs/parent",
         "/sqs/plan/{token}",
         "/sqs/status/{job}",
