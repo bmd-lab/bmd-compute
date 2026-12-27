@@ -369,9 +369,10 @@ def _desired_output_workflows() -> tuple[tuple[str, str, str, WorkflowSpec | Non
             ),
         ),
         (
-            # Listed after ``energy_only`` (same stage shape), so a workflow
-            # identified by shape alone is still ``energy_only``; the
-            # phase-diagram static is identified by its recorded recipe.
+            # Until BMD standard 3 this had ``energy_only``'s stage shape and was
+            # listed after it so that shape alone still meant ``energy_only``.
+            # ``energy_only`` is now the r2SCAN static; the phase-diagram static
+            # is identified by its recorded recipe, never by shape.
             "phase_diagram_static",
             "Phase-diagram static",
             (

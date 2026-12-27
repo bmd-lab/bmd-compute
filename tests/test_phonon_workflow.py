@@ -436,8 +436,10 @@ def test_browser_and_planner_build_the_same_phonon_submission():
 @pytest.mark.parametrize(
     ("desired_output", "shape"),
     [
-        ("energy_only", [("static", "pbe")]),
-        ("relaxed_structure", [("relax", "pbe"), ("relax", "pbe")]),
+        # BMD standard 3: r2SCAN static (v1.11.0: PBE static).
+        ("energy_only", [("static", "r2scan")]),
+        # BMD standard 3: PBEsol pre-relax + r2SCAN relax (v1.11.0: PBE two-pass).
+        ("relaxed_structure", [("relax", "pbesol"), ("relax", "r2scan")]),
         ("electronic_dos", [("relax", "pbe"), ("relax", "pbe"), ("static", "hse06"), ("dos", "hse06")]),
         (
             "electronic_band_structure",

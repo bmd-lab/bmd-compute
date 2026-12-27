@@ -116,8 +116,9 @@ def _incar_lines(structure, workflow, *prefixes):
 # --------------------------------------------------------------------------
 
 
-def test_policy_version_is_8():
-    assert POLICY_VERSION == 8
+def test_policy_version_is_9():
+    # Policy 9 (r2SCAN switch) keeps always-on spin unchanged (v1.11.0: policy 8).
+    assert POLICY_VERSION == 9
     assert SPIN_ALWAYS_ON_CONSIDERATION_ID == SPIN_CONSIDERATION_ID == "spin.always_on"
     # The v1-v7 ID is kept so earlier records stay readable.
     assert SPIN_COMPOSITION_CONSIDERATION_ID == SPIN_COMPOSITION_SCREEN_CONSIDERATION_ID
@@ -148,7 +149,8 @@ def test_every_structure_raises_always_on_spin_with_screen_as_evidence(factory, 
     assert spin["trigger_classes"] == ["always_on"]
     assert spin["observed_evidence"]["rule"] == "always_on"
     assert spin["observed_evidence"]["spin_screen_elements"] == screen_elements
-    assert spin["policy_source"]["policy_version"] == 8
+    # policy 9: version bump only, the always-on rule is unchanged (v1.11.0: 8).
+    assert spin["policy_source"]["policy_version"] == 9
 
 
 def test_spin_consideration_cites_materials_project_pymatgen_and_horton():
@@ -228,7 +230,8 @@ def test_soc_stage_outside_spin_screen_is_spin_polarised_and_starts_from_default
     pbte = rocksalt_pbte()
     result = _resolve(pbte, "energy_only")
 
-    assert _modifiers(result.resolved_workflow) == [("static", "pbe", ["soc", "spin_polarized"])]
+    # BMD standard 3: energy_only is the r2SCAN static (v1.11.0: PBE).
+    assert _modifiers(result.resolved_workflow) == [("static", "r2scan", ["soc", "spin_polarized"])]
     spin = next(
         treatment
         for treatment in result.applied_treatments
@@ -244,10 +247,12 @@ def test_soc_stage_outside_spin_screen_is_spin_polarised_and_starts_from_default
 def test_relaxed_energy_soc_static_is_spin_polarised_for_every_structure():
     result = _resolve(rocksalt_pbte(), "relaxed_energy")
 
+    # BMD standard 3: PBEsol pre-relax, r2SCAN relax, r2SCAN static (v1.11.0:
+    # PBE relax, PBE relax, PBE static); spin on all, SOC on the static only.
     assert _modifiers(result.resolved_workflow) == [
-        ("relax", "pbe", ["spin_polarized"]),
-        ("relax", "pbe", ["spin_polarized"]),
-        ("static", "pbe", ["soc", "spin_polarized"]),
+        ("relax", "pbesol", ["spin_polarized"]),
+        ("relax", "r2scan", ["spin_polarized"]),
+        ("static", "r2scan", ["soc", "spin_polarized"]),
     ]
     spin = next(
         treatment
@@ -261,7 +266,8 @@ def test_soc_stage_inside_spin_screen_keeps_spin_and_magnetic_moments():
     ir = fcc_iridium()
     result = _resolve(ir, "energy_only")
 
-    assert _modifiers(result.resolved_workflow) == [("static", "pbe", ["soc", "spin_polarized"])]
+    # BMD standard 3: energy_only is the r2SCAN static (v1.11.0: PBE).
+    assert _modifiers(result.resolved_workflow) == [("static", "r2scan", ["soc", "spin_polarized"])]
     magmom = _incar_lines(ir, result.resolved_workflow, "MAGMOM")
     assert magmom and any(any(component for component in vector) for vector in _vector_magmom(magmom[0]))
 

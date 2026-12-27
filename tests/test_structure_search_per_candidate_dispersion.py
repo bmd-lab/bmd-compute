@@ -125,7 +125,7 @@ def test_an_incar_that_already_sets_ivdw_is_refused(tmp_path):
 
 
 def test_the_real_check_agrees_with_the_relaxed_structure_resolver(tmp_path):
-    """Guard (g): for the same structure, the search's verdict is what an ordinary Relaxed Structure decides."""
+    """Guard (g): for the same structure, the search's verdict is what an ordinary PBE relaxation decides."""
 
     from pymatgen.core import Lattice, Structure
 
@@ -141,7 +141,10 @@ def test_the_real_check_agrees_with_the_relaxed_structure_resolver(tmp_path):
     n2_crystal = Structure(Lattice.cubic(6.0), ["N", "N"], [[0, 0, 0], [0.183, 0, 0]])
     for structure in (graphite, silicon, n2_crystal):
         verdict = candidate_verdict(structure)
-        resolved = resolve_default_treatments(structure, desired_output_workflow_spec("relaxed_structure"))
+        # BMD standard 3: Relaxed Structure is now r2SCAN and never takes D3; the search's
+        # step 4 still mirrors BMD's PBE relaxation, whose D3 decision the Electronic DOS's
+        # two PBE relaxations carry (v1.11.0: relaxed_structure, then PBE).
+        resolved = resolve_default_treatments(structure, desired_output_workflow_spec("electronic_dos"))
         applied = {t.consideration_id for t in resolved.applied_treatments} & {TWO_D, ZERO_D}
         assert verdict["status"] == "observed"
         assert ({verdict["trigger"]} - {None}) == applied

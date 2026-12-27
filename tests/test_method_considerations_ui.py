@@ -147,12 +147,16 @@ def analyze_poscar(poscar: str):
 
 
 def build_energy_only(poscar: str):
-    """Build the legacy Energy only Desired Output (a single PBE static).
+    """Build the Energy only Desired Output (BMD standard 3: a single r2SCAN static).
 
     Method Considerations describe a successfully built calculation, so they
     are rendered on the built page, not on the analysed page.
     """
 
+    return build_desired_output(poscar, "energy_only")
+
+
+def build_desired_output(poscar: str, desired_output: str):
     response = main.build_workflow(
         request("/build-calculation"),
         structure=poscar,
@@ -165,7 +169,7 @@ def build_energy_only(poscar: str):
         walltime=None,
         queue=None,
         workflow_spec_json=None,
-        workflow="energy_only",
+        workflow=desired_output,
         method=None,
     )
     assert response.status_code == 200
@@ -202,7 +206,8 @@ def test_bi_containing_structure_renders_method_considerations_only_after_build(
 
     built = build_energy_only(BI2SE3_POSCAR)
     html = render_response(built)
-    assert built.context["method_considerations"]["policy_version"] == 8
+    # policy 9: the r2SCAN switch (v1.11.0: policy 8).
+    assert built.context["method_considerations"]["policy_version"] == 9
     assert html.index("Structure Summary") < html.index("Calculation Definition")
     assert html.index('id="desired-output-select"') < html.index("<h3>Hardware Specification</h3>")
     assert html.index("<h3>Hardware Specification</h3>") < html.index("data-build-calculation-button")
@@ -246,15 +251,23 @@ def test_real_style_bi2se3_renders_independent_dispersion_and_soc_considerations
     assert dispersion["observed_evidence"]["triggers"][0]["dimensionality"] == 2
     assert soc["trigger_elements"] == ["Bi"]
     assert dispersion["display_name"] == "Dispersion Correction"
-    assert dispersion["browser_display_name"] == "van der Waals correction applied"
+    # Decision C / policy 9: Energy only is the r2SCAN static, which has no
+    # PBE stage, so the dispersion consideration is shown as the r2SCAN
+    # standard's limitation, not applied (v1.11.0: "van der Waals correction
+    # applied" to the PBE static).
+    assert dispersion["automatic_application_state"] == "advisory"
+    assert dispersion["presentation"] == "limitation"
+    assert dispersion["browser_display_name"] == "Limitation: no dispersion correction"
     assert "This structure has two-dimensional bonded connectivity" in dispersion["reason"]
     assert "Spin-Orbit Coupling (SOC)" in html
-    assert "van der Waals correction applied" in html
-    assert "Likely 2-dimensional structure detected" in html
-    assert "The van der Waals correction has been included automatically" in html
+    assert "Limitation: no dispersion correction" in html
+    assert "BMD&#39;s standard, r2SCAN, has no long-range dispersion correction" in html
+    assert "van der Waals correction applied" not in html
+    assert "The van der Waals correction has been included automatically" not in html
     assert soc["automatic_application_state"] == "applied"
     assert soc["browser_display_name"] == "Spin-Orbit Coupling (SOC) applied"
-    assert "Bi detected. Spin-orbit coupling (SOC) has been included automatically in the PBE Static Energy stage, which runs with vasp_ncl." in html
+    # BMD standard 3: SOC on the r2SCAN static (v1.11.0: PBE Static Energy stage).
+    assert "Bi detected. Spin-orbit coupling (SOC) has been included automatically in the r2SCAN Static Energy stage, which runs with vasp_ncl." in html
     assert "Suggested to activate the Spin-Orbit Coupling" not in html
     block = method_considerations_block(html)
     assert "Two-dimensional bonded connectivity" not in block
@@ -271,7 +284,8 @@ def test_pt_containing_structure_renders_soc_consideration_with_5d_trigger():
     assert consideration["trigger_elements"] == ["Pt"]
     assert consideration["trigger_classes"] == ["5d_transition_metals"]
     assert consideration["automatic_application_state"] == "applied"
-    assert "Pt detected. Spin-orbit coupling (SOC) has been included automatically in the PBE Static Energy stage, which runs with vasp_ncl." in html
+    # BMD standard 3: SOC on the r2SCAN static (v1.11.0: PBE Static Energy stage).
+    assert "Pt detected. Spin-orbit coupling (SOC) has been included automatically in the r2SCAN Static Energy stage, which runs with vasp_ncl." in html
     assert "Suggested to activate the Spin-Orbit Coupling" not in html
     assert "5d transition metal" not in method_considerations_block(html)
     assert "Se \u2014" not in html
@@ -293,7 +307,8 @@ def test_multi_trigger_bi_pt_se_renders_one_consideration_and_actual_triggers_on
         "heavy_p_block",
     ]
     assert html.count('data-method-consideration-id="soc.heavy_elements"') == 1
-    assert "Bi and Pt detected. Spin-orbit coupling (SOC) has been included automatically in the PBE Static Energy stage, which runs with vasp_ncl." in html
+    # BMD standard 3: SOC on the r2SCAN static (v1.11.0: PBE Static Energy stage).
+    assert "Bi and Pt detected. Spin-orbit coupling (SOC) has been included automatically in the r2SCAN Static Energy stage, which runs with vasp_ncl." in html
     block = method_considerations_block(html)
     assert "heavy p-block" not in block
     assert "5d transition metal" not in block
@@ -314,7 +329,10 @@ def test_si_does_not_render_empty_method_considerations_section():
 
 
 def test_sns2_renders_dispersion_consideration_with_structural_trigger():
-    response = build_energy_only(SNS2_POSCAR)
+    # policy 9: D3 is applied only to PBE relax/static stages, so the applied
+    # card is rendered for the electronic DOS, whose two PBE relaxations take
+    # it (v1.11.0: Energy only, a PBE static, now r2SCAN).
+    response = build_desired_output(SNS2_POSCAR, "electronic_dos")
     html = render_response(response)
     considerations = response.context["method_considerations"]["considerations"]
 
@@ -337,14 +355,15 @@ def test_sns2_renders_dispersion_consideration_with_structural_trigger():
     assert 'class="step-mark advisory"' in html
     assert "Likely 2-dimensional structure detected" in html
     assert "The van der Waals correction has been included automatically" in html
-    # The analysed default Desired Output (Static Energy) has a single PBE
-    # Static stage, so the summary names that stage and no relaxation.
+    # The electronic DOS applies D3 to its two PBE relaxations only, so the
+    # summary names those stages and no HSE06 stage (v1.11.0: Energy only,
+    # "PBE Static Energy stage.", with no relaxation named).
     assert (
         "The van der Waals correction has been included automatically in the "
-        "PBE Static Energy stage."
+        "PBE Geometry Optimisation stages."
     ) in html
     block = method_considerations_block(html)
-    assert "PBE Geometry Optimisation" not in block
+    assert "HSE06" not in consideration["browser_summary"]
     assert "Advisory</span>" not in block
     assert "Triggered by" not in block
     assert "Two-dimensional bonded connectivity" not in block
@@ -413,7 +432,8 @@ def test_eu_and_ir_render_independent_spin_and_soc_cards():
         assert "Spin Polarisation" in html
         assert "Spin-Orbit Coupling (SOC)" in html
         assert "BMD Compute runs every structure spin-polarised, as the Materials Project does, starting from ferromagnetic moments. Spin Polarisation has been included automatically in the BMD workflow." in html
-        assert f"{symbol} detected. Spin-orbit coupling (SOC) has been included automatically in the PBE Static Energy stage, which runs with vasp_ncl." in html
+        # BMD standard 3: SOC on the r2SCAN static (v1.11.0: PBE Static Energy stage).
+        assert f"{symbol} detected. Spin-orbit coupling (SOC) has been included automatically in the r2SCAN Static Energy stage, which runs with vasp_ncl." in html
         assert "Suggested to activate the Spin-Orbit Coupling" not in html
         block = method_considerations_block(html)
         assert spin_label not in block
@@ -489,7 +509,9 @@ def test_analyze_reuses_the_parsed_structure_for_method_considerations(monkeypat
 
 
 def test_method_consideration_ui_does_not_mutate_workflow_modifiers_or_inputs():
-    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)])
+    # Decision D1: a Custom PBE static must precede a PBE DOS (v1.11.0: a lone
+    # Custom PBE static, now refused).
+    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE), StageSpec(StageType.DOS, Theory.PBE)])
     workflow_before = workflow.to_dict()
     request_payload = {
         "structure": {
@@ -527,14 +549,21 @@ def test_method_consideration_ui_does_not_mutate_workflow_modifiers_or_inputs():
     ]
     assert "soc.heavy_elements" in consideration_ids
     assert response.context["selected_workflow"]["stages"][0]["modifiers"] == []
+    assert response.context["selected_workflow"]["stages"][1]["modifiers"] == []
     assert "LSORBIT" not in response.context["generated_inputs"]["incar"]
-    assert response.context["generated_inputs"]["vasp_executable"] == "vasp_std"
+    # Two Custom stages (decision D1): one executable per stage (v1.11.0: the
+    # single stage's "vasp_executable" == "vasp_std").
+    assert [
+        item["executable"] for item in response.context["generated_inputs"]["vasp_executables"]
+    ] == ["vasp_std", "vasp_std"]
     assert workflow.to_dict() == workflow_before
     assert reference_after == reference_before
 
 
 def test_spin_consideration_ui_does_not_mutate_workflow_modifiers_or_inputs():
-    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)])
+    # Decision D1: a Custom PBE static must precede a PBE DOS (v1.11.0: a lone
+    # Custom PBE static, now refused).
+    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE), StageSpec(StageType.DOS, Theory.PBE)])
     workflow_before = workflow.to_dict()
     request_payload = {
         "structure": {
@@ -571,6 +600,7 @@ def test_spin_consideration_ui_does_not_mutate_workflow_modifiers_or_inputs():
     assert consideration["id"] == "spin.always_on"
     assert consideration["selection_state"] == "not_selected"
     assert response.context["selected_workflow"]["stages"][0]["modifiers"] == []
+    assert response.context["selected_workflow"]["stages"][1]["modifiers"] == []
     assert "ISPIN = 1" in response.context["generated_inputs"]["incar"]
     assert "MAGMOM =" not in response.context["generated_inputs"]["incar"]
     assert workflow.to_dict() == workflow_before
@@ -578,7 +608,9 @@ def test_spin_consideration_ui_does_not_mutate_workflow_modifiers_or_inputs():
 
 
 def test_dispersion_consideration_ui_does_not_mutate_workflow_modifiers_or_inputs():
-    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)])
+    # Decision D1: a Custom PBE static must precede a PBE DOS (v1.11.0: a lone
+    # Custom PBE static, now refused).
+    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE), StageSpec(StageType.DOS, Theory.PBE)])
     workflow_before = workflow.to_dict()
     request_payload = {
         "structure": {
@@ -614,6 +646,7 @@ def test_dispersion_consideration_ui_does_not_mutate_workflow_modifiers_or_input
     assert consideration["id"] == "dispersion.two_dimensional_connectivity"
     assert consideration["selection_state"] == "not_selected"
     assert response.context["selected_workflow"]["stages"][0]["modifiers"] == []
+    assert response.context["selected_workflow"]["stages"][1]["modifiers"] == []
     assert "value=\"dispersion\" checked" not in render_response(response)
     assert "IVDW" not in response.context["generated_inputs"]["incar"]
     assert "dftd3" not in json.dumps(response.context["generated_inputs"], sort_keys=True).lower()
