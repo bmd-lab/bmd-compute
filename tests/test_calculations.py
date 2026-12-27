@@ -150,12 +150,13 @@ assert [option["label"] for option in form_options["desired_outputs"]] == [
     "Phonons",
     "Custom workflow",
 ]
-# Energy only is hidden from the browser menu but keeps its single-point meaning.
+# Energy only is hidden from the browser menu but keeps its single-point meaning;
+# from BMD standard 3 it is the r2SCAN static (v1.11.0: a PBE static).
 assert "energy_only" not in desired_outputs
 assert [
     (stage.stage_type.value, stage.theory.value)
     for stage in desired_output_workflow_spec("energy_only").stages
-] == [("static", "pbe")]
+] == [("static", "r2scan")]
 assert [
     stage["stage_type"]
     for stage in desired_outputs["relaxed_energy"]["workflow_spec"]["stages"]
@@ -164,10 +165,11 @@ assert [
     stage["stage_type"]
     for stage in desired_outputs["relaxed_structure"]["workflow_spec"]["stages"]
 ] == ["relax", "relax"]
+# BMD standard 3: the PBEsol pre-relaxation and the r2SCAN relaxation (v1.11.0: PBE, PBE).
 assert [
     stage["theory"]
     for stage in desired_outputs["relaxed_structure"]["workflow_spec"]["stages"]
-] == ["pbe", "pbe"]
+] == ["pbesol", "r2scan"]
 assert [
     (stage["stage_type"], stage["theory"])
     for stage in desired_outputs["electronic_dos"]["workflow_spec"]["stages"]

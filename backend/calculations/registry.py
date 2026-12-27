@@ -818,6 +818,11 @@ def calculation_spec_from_workflow_spec(workflow: WorkflowSpec) -> CalculationSp
         for key in dict(stage.options or {})
     ):
         return None
+    # The legacy calculations are PBE and HSE06 only. A Custom r2SCAN or
+    # PBEsol stage builds the r2SCAN standard's own job (BMD standard 3) and
+    # has no legacy calculation, marked or not.
+    if any(stage.theory in (Theory.R2SCAN, Theory.PBESOL) for stage in stages):
+        return None
 
     def same_stage_policy() -> tuple[Theory, frozenset[Modifier]] | None:
         if not stages:

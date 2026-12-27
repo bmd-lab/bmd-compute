@@ -39,16 +39,23 @@ def _stage(stage_type, theory="pbe"):
 
 
 # Every Custom stage sequence that matches (or once matched) a managed
-# Desired Output's shape.
+# Desired Output's shape. From BMD standard 3 the energy and structure shapes
+# are the r2SCAN standard's jobs, and decision D1 refuses a Custom PBE
+# relaxation or static that no PBE DOS, band structure or phonon calculation
+# follows; v1.11.0 ran these shapes with PBE stages. The HSE06 shapes start
+# from the r2SCAN relaxation, the Custom form that D1 still allows.
 CUSTOM_SHAPES = {
-    "static": ([_stage("static")], "energy_only"),
-    "relax": ([_stage("relax")], None),
-    "relax_static": ([_stage("relax"), _stage("static")], None),
-    "relax_relax": ([_stage("relax"), _stage("relax")], "relaxed_structure"),
-    "relax_relax_static": ([_stage("relax"), _stage("relax"), _stage("static")], "relaxed_energy"),
-    "dos": ([_stage("relax"), _stage("static", "hse06"), _stage("dos", "hse06")], "electronic_dos"),
+    "static": ([_stage("static", "r2scan")], "energy_only"),
+    "relax": ([_stage("relax", "r2scan")], None),
+    "relax_static": ([_stage("relax", "r2scan"), _stage("static", "r2scan")], None),
+    "relax_relax": ([_stage("relax", "pbesol"), _stage("relax", "r2scan")], "relaxed_structure"),
+    "relax_relax_static": (
+        [_stage("relax", "pbesol"), _stage("relax", "r2scan"), _stage("static", "r2scan")],
+        "relaxed_energy",
+    ),
+    "dos": ([_stage("relax", "r2scan"), _stage("static", "hse06"), _stage("dos", "hse06")], "electronic_dos"),
     "band_structure": (
-        [_stage("relax"), _stage("static", "hse06"), _stage("band_structure", "hse06")],
+        [_stage("relax", "r2scan"), _stage("static", "hse06"), _stage("band_structure", "hse06")],
         "electronic_band_structure",
     ),
     "phonons": ([_stage("relax"), _stage("phonon_forces")], "phonons"),
@@ -288,7 +295,14 @@ def test_custom_identity_survives_update_prepare_and_submit(intercepted, name, r
 def test_managed_desired_outputs_keep_identity_and_treatments_through_submit(intercepted, desired_output):
     built = _build(BI2SE3_POSCAR, workflow=desired_output)
     assert built.context["selected_workflow"]["desired_output"] == desired_output
-    assert any("dispersion" in modifiers for modifiers in _modifiers(built))
+    if desired_output in {"electronic_dos", "electronic_band_structure"}:
+        # Their PBE relaxations (a declared PBE exception until spec PR 7) keep D3.
+        assert any("dispersion" in modifiers for modifiers in _modifiers(built))
+    else:
+        # The r2SCAN standard takes no dispersion correction (method
+        # considerations policy 9, decision C); spin is still automatic.
+        assert not any("dispersion" in modifiers for modifiers in _modifiers(built))
+        assert all("spin_polarized" in modifiers for modifiers in _modifiers(built) if "spin_orbit_coupling" not in modifiers)
     assert built.context["default_treatment_resolution"] is not None
 
     prepared = _post(main.prepare_remote, _form_fields(_render(built), "/prepare-remote"))
@@ -370,9 +384,11 @@ def test_managed_and_custom_versions_of_a_shape_differ_only_by_treatments():
 
     assert managed["selected_workflow"]["desired_output"] == "relaxed_structure"
     assert custom["selected_workflow"]["desired_output"] == "custom"
+    # No D3 on the r2SCAN standard (policy 9, decision C); v1.11.0 had
+    # ["dispersion", "spin_polarized"] on both PBE relaxations.
     assert _modifiers(managed) == [
-        ["dispersion", "spin_polarized"],
-        ["dispersion", "spin_polarized"],
+        ["spin_polarized"],
+        ["spin_polarized"],
     ]
     assert _modifiers(custom) == [[], []]
 
