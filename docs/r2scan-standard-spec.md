@@ -823,7 +823,7 @@ Each PR is small and separately testable; none submits anything to POWER.
      - The builder takes `--symbol-set {atomate2,mp24}`.
    - The highest new ENMAX is 429.583 eV (`Er_h`). The highest overall is
      still 499.034 eV (`Li_sv`).
-*Single switch, decided by Lee Burton on 27 Dec 2026 (section 8.1).* PRs 4–7
+*Single switch, decided by Lee Burton on 27 Dec 2026 (section 8.1).* PRs 4–8
 are no longer a flag followed by a default switch. They are one switch,
 split into reviewable PRs that merge in order to `main` and end in the
 **v2.0.0** tag. Until the tag, `main` is between methods and is not
@@ -933,7 +933,8 @@ with "Yes, switch over":
    note naming v1.11.0; no stored record of a finished run is rewritten;
 3. V0 runs straight after deployment, each sbatch approved separately, and is
    finished before students return; v1.11.0 is the rollback;
-4. release v2.0.0 carries PRs 4–7 and the Methods-text changes;
+4. release v2.0.0 carries PRs 4–7 and the Methods-text changes (PR 8, the
+   V0 tools, added since);
 5. V0 tools kept out of the reader's way (starting moments; validation-only
    `KSPACING` plans);
 6. `NCORE` only; the SOC treatment kept, with r2SCAN + `LSORBIT` and `LELF`
