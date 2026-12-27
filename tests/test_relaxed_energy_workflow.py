@@ -219,8 +219,10 @@ def test_plain_pbe_structure_receives_only_always_on_spin():
 
 
 def test_dft_u_and_spin_apply_to_every_stage():
+    # No U (method considerations policy 9, r2SCAN spec PR 4): the three jobs
+    # are the r2SCAN standard, which has no +U; spin is still on every stage.
     plan = _plan(NIO_POSCAR)
-    assert _resolved_modifiers(plan) == [["dft_u", "spin_polarized"]] * 3
+    assert _resolved_modifiers(plan) == [["spin_polarized"]] * 3
 
 
 def test_spin_applies_to_every_stage_for_a_magnetic_metal():

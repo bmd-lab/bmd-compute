@@ -446,12 +446,26 @@ dispersion correction. All five steps read the MP24 POTCAR file.
 
 ### 4.1 DFT+U: removed under r2SCAN
 
-- No automatic +U on any r2SCAN stage. `dft_u_policy.py` stays, unchanged,
-  for two uses: reading and rebuilding historical records exactly, and
-  explicit Custom PBE+U stages (user-managed, as now).
+- No automatic +U on any r2SCAN stage. `dft_u_policy.py` stays for reading
+  historical records, explicit Custom PBE+U stages (user-managed, as now) and
+  the phonon refusal. *Amendment, 27 Dec 2026:* its run-time comparison of
+  generated +U inputs with the values recorded at preparation is removed,
+  under Lee Burton's rule "Code no path can reach after v2.0.0 is removed
+  together with its tests": no v2.0.0 ordinary plan carries an automatic
+  +U record, and an older submission runs the runtime package shipped with
+  it. v1.11.0 reproduces the check. The rest of the automatic +U machinery
+  stays while the structure search reaches it and is removed in PR 6
+  (section 10), once the search carries no +U.
 - The resolver records the decision: consideration `dftu.mp_oxide_fluoride`
-  is no longer raised for Desired Outputs; method considerations policy
-  8 → 9. The DFT+U row of `methodology.md` section 2 becomes "not applied
+  is raised only on a plan with a PBE Geometry Optimisation or Static
+  Energy stage (method considerations policy 8 → 9). *Amendment, 27 Dec
+  2026 (supervisor, on Lee Burton's dispersion rule of decision C):*
+  considerations follow the functional of the plan's stages. A plan with
+  no PBE stage gets no +U consideration; a PBE exception plan keeps
+  v1.11.0's behaviour, so a Custom PBE DOS of a transition-metal oxide still
+  shows the DFT+U advisory. Reason: plain PBE gets such oxides
+  qualitatively wrong (NiO comes out metallic), and a student must not
+  receive that result without the advisory. The DFT+U row of `methodology.md` section 2 becomes "not applied
   (r2SCAN standard, `BMD_STANDARD_VERSION` 3)" with a history line.
 - The search's composition resolver (`resolve_composition_treatments`) stops
   returning +U, so search steps carry no `LDAU*` (INCAR policy 6).
@@ -719,8 +733,8 @@ over".
 | `bmd_compute.static_energy_cutoff` | 1 (620 floor) | no longer reached by a Desired Output (fixed 680 eV, MP24) |
 | `bmd_compute.geometry_relaxation` | 1 | used only by the PBE phonon exception |
 | `bmd_compute.geometry_convergence` | 1 | dropped (section 2.7) |
-| method considerations | 8 | 9 (+U and dispersion not raised) |
-| `bmd_compute.dft_u` | 1 | 1, unchanged; reached only by explicit Custom PBE+U |
+| method considerations | 8 | 9 (+U raised only on plans with a PBE Geometry Optimisation or Static Energy stage; dispersion raised on every plan, shown as the stated limitation when the plan has no PBE stage) |
+| `bmd_compute.dft_u` | 1 | 1; automatic +U placement reached by no v2.0.0 Desired Output (phonons refuse such structures); the advisory on Custom PBE plans and explicit Custom PBE+U remain |
 | `bmd_compute.phase_diagram_static` | 1 | 2 (`MP24StaticMaker`) |
 | `bmd_compute.static_kpoints`, `static_smearing` | 1, 2 | used only by the Custom PBE DOS and band structure |
 | `bmd_compute.vasp` (Custodian) | 1 | 2 (atomate2's defaults less `FrozenJobErrorHandler`, section 4.5) |

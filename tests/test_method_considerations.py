@@ -220,7 +220,9 @@ def test_policy_v8_membership_is_explicit_and_centralized():
     # v6: SOC capabilities follow new-calculation admission (no HSE06 + SOC).
     # v7: zero-dimensional (molecular solid) connectivity also raises dispersion.
     # v8: spin polarisation is always on; the spin screen below is evidence.
-    assert POLICY_VERSION == 8
+    # v9 (r2SCAN spec PR 4): DFT+U only on plans with a PBE Geometry
+    # Optimisation or Static Energy stage; trigger classes unchanged.
+    assert POLICY_VERSION == 9
     assert SOC_TRIGGER_CLASSES == {
         "4d_transition_metals": ("Y", "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd"),
         "5d_transition_metals": ("Hf", "Ta", "W", "Re", "Os", "Ir", "Pt", "Au", "Hg"),
@@ -408,13 +410,21 @@ def test_heavy_element_detection_produces_single_conservative_soc_consideration(
     # HSE06 + SOC is structurally valid but closed to new calculations, so it
     # is never offered as a supported SOC capability.
     assert consideration.applicable_stage_types == ("static",)
+    # From v2.0.0 the r2SCAN standard's Static Energy also takes SOC (r2SCAN
+    # spec PR 4, section 4.3).
     assert consideration.bmd_compute_support["supported_stage_capabilities"] == [
         {
             "stage_type": "static",
             "stage_label": "Static Energy",
             "theory": "pbe",
             "theory_label": "PBE",
-        }
+        },
+        {
+            "stage_type": "static",
+            "stage_label": "Static Energy",
+            "theory": "r2scan",
+            "theory_label": "r2SCAN",
+        },
     ]
     assert consideration.bmd_compute_support["workflow"] == {
         "provided": False,
@@ -428,7 +438,7 @@ def test_heavy_element_detection_produces_single_conservative_soc_consideration(
     assert "may be important" in reason
     for forbidden in ("required", "necessary", "mandatory", "invalid"):
         assert forbidden not in reason
-    assert consideration.policy_source["policy_version"] == 8
+    assert consideration.policy_source["policy_version"] == 9  # v9: r2SCAN spec PR 4
     assert consideration.policy_source["rule_id"] == SOC_HEAVY_ELEMENTS_CONSIDERATION_ID
     assert "composition-based screening" in consideration.limitations[0]
 
@@ -479,7 +489,7 @@ def test_spin_screen_detection_produces_single_conservative_spin_consideration()
     assert "ferromagnetic" in reason
     for forbidden in ("is magnetic", "required", "necessary", "mandatory"):
         assert forbidden not in reason
-    assert consideration.policy_source["policy_version"] == 8
+    assert consideration.policy_source["policy_version"] == 9  # v9: r2SCAN spec PR 4
     assert consideration.policy_source["rule_id"] == SPIN_ALWAYS_ON_CONSIDERATION_ID
     references = consideration.policy_source["references"]
     assert references[0]["url"] == (
@@ -540,7 +550,7 @@ def test_sns2_dimensionality_observation_produces_dispersion_consideration():
     assert "Consider enabling a dispersion correction" in consideration.reason
     for forbidden in ("definitely", "required", "D3(BJ) is scientifically correct", "vdW material"):
         assert forbidden.lower() not in consideration.reason.lower()
-    assert consideration.policy_source["policy_version"] == 8
+    assert consideration.policy_source["policy_version"] == 9  # v9: r2SCAN spec PR 4
     assert consideration.policy_source["rule_id"] == (
         DISPERSION_TWO_DIMENSIONAL_CONNECTIVITY_CONSIDERATION_ID
     )

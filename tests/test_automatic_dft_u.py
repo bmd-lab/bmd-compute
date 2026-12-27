@@ -41,6 +41,7 @@ from backend.calculations.dft_u_policy import (
     frozen_parameters,
     mp_hubbard_table,
 )
+from backend.calculations.geometry_relaxation import protocol_relaxation_stages
 from backend.calculations.input_reference import build_input_reference_payload
 from backend.calculations.models import Modifier, StageSpec, StageType, Theory, WorkflowSpec
 from backend.calculations.registry import (
@@ -129,7 +130,19 @@ def build_route(structure: Structure, *, workflow: str, workflow_spec: WorkflowS
     )
 
 
-def resolve(desired_output: str, structure: Structure):
+# From v2.0.0 the Energy only and Relaxed structure Desired Outputs are the
+# r2SCAN standard, which has no +U (method considerations policy 9). The
+# automatic +U rule acts on PBE Geometry Optimisation and Static Energy
+# stages, so its placement is tested on the PBE shapes those Desired Outputs
+# had in v1.11.0: the same shapes the structure search (pass 1 and the static)
+# and, until PR 5, the phase-diagram static still plan.
+PBE_STATIC_ENERGY = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)])
+PBE_RELAXATIONS = WorkflowSpec(list(protocol_relaxation_stages()))
+
+
+def resolve(desired_output: str | WorkflowSpec, structure: Structure):
+    if isinstance(desired_output, WorkflowSpec):
+        return resolve_default_treatments(structure, desired_output)
     return resolve_default_treatments(
         structure,
         desired_output_workflow_spec(desired_output),
@@ -319,7 +332,7 @@ def test_gate_never_removes_u_from_one_species():
     assert record["parameters"]["species"]["Fe"]["U"] == MP_U["Fe"]
     assert record["parameters"]["species"]["W"]["U"] == MP_U["W"]
 
-    preview = preview_generated_inputs(FEWO4, resolve("energy_only", FEWO4).resolved_workflow)
+    preview = preview_generated_inputs(FEWO4, resolve(PBE_STATIC_ENERGY, FEWO4).resolved_workflow)
     symbols = preview["poscar"].splitlines()[5].split()
     u_values = dict(zip(symbols, numbers(incar_value(preview["incar"], "LDAUU"))))
     assert u_values == {"Fe": MP_U["Fe"], "W": MP_U["W"], "O": 0.0}
@@ -329,7 +342,7 @@ def test_gate_only_suppresses_and_never_introduces_u():
     for formula in NOT_TRIGGERED:
         record = evaluate_dft_u(composition_structure(formula))
         assert record["decision"] == DECISION_NOT_TRIGGERED
-        resolution = resolve("energy_only", composition_structure(formula))
+        resolution = resolve(PBE_STATIC_ENERGY, composition_structure(formula))
         assert all(Modifier.DFT_U not in stage.modifiers for stage in resolution.resolved_workflow.stages)
         assert resolution.dft_u is None or resolution.dft_u["decision"] != DECISION_APPLY
 
@@ -364,8 +377,24 @@ def test_atomate2_generator_table_matches_mprelaxset():
 # --- Desired Output stage placement --------------------------------------------
 
 
+@pytest.mark.parametrize("desired_output", ["energy_only", "relaxed_structure", "relaxed_energy"])
+def test_r2scan_standard_plans_raise_no_u_consideration(desired_output):
+    # Method considerations policy 9: the r2SCAN standard has no +U, so a plan
+    # with no PBE Geometry Optimisation or Static Energy stage gets no DFT+U
+    # consideration, no +U stage and no +U record.
+    resolution = resolve(desired_output, NIO)
+    assert all(stage.theory is not Theory.PBE for stage in resolution.resolved_workflow.stages)
+    assert all(Modifier.DFT_U not in stage.modifiers for stage in resolution.resolved_workflow.stages)
+    assert DFT_U_CONSIDERATION_ID not in [t.consideration_id for t in resolution.applied_treatments]
+    assert resolution.dft_u is None
+    response = build_route(NIO, workflow=desired_output)
+    assert response.status_code == 200
+    assert DFT_U_CONSIDERATION_ID not in considerations_by_id(response.context)
+    assert "LDAU" not in response.context["generated_inputs"]["incar"]
+
+
 def test_static_energy_places_u_on_the_pbe_static():
-    resolution = resolve("energy_only", NIO)
+    resolution = resolve(PBE_STATIC_ENERGY, NIO)
     assert signature(resolution.resolved_workflow) == [
         ("static", "pbe", ("dft_u", "spin_polarized")),
     ]
@@ -376,7 +405,7 @@ def test_static_energy_places_u_on_the_pbe_static():
 
 
 def test_relaxed_structure_places_u_on_both_pbe_relaxations():
-    resolution = resolve("relaxed_structure", FE2O3)
+    resolution = resolve(PBE_RELAXATIONS, FE2O3)
     assert signature(resolution.resolved_workflow) == [
         ("relax", "pbe", ("dft_u", "spin_polarized")),
         ("relax", "pbe", ("dft_u", "spin_polarized")),
@@ -414,7 +443,7 @@ def test_dos_and_band_place_u_on_the_pbe_relaxation_only(desired_output, termina
 
 
 def test_d0_suppression_leaves_every_desired_output_without_u():
-    for desired_output in ("energy_only", "relaxed_structure", "electronic_dos", "electronic_band_structure"):
+    for desired_output in (PBE_STATIC_ENERGY, PBE_RELAXATIONS, "electronic_dos", "electronic_band_structure"):
         resolution = resolve(desired_output, WO3)
         assert all(Modifier.DFT_U not in stage.modifiers for stage in resolution.resolved_workflow.stages)
         suppressed = [
@@ -432,7 +461,7 @@ def test_d0_suppression_leaves_every_desired_output_without_u():
 def test_u_does_not_change_the_spin_decision():
     # Spin is always on (method considerations policy v8), SOC stages included;
     # it comes from spin.always_on, never from +U.
-    for desired_output in ("energy_only", "relaxed_structure", "electronic_dos"):
+    for desired_output in (PBE_STATIC_ENERGY, PBE_RELAXATIONS, "electronic_dos"):
         resolution = resolve(desired_output, WO2)
         assert any(Modifier.DFT_U in stage.modifiers for stage in resolution.resolved_workflow.stages)
         assert all(
@@ -440,18 +469,18 @@ def test_u_does_not_change_the_spin_decision():
         )
         assert [t.consideration_id for t in resolution.applied_treatments][0] == SPIN_CONSIDERATION_ID
 
-    preview = preview_generated_inputs(WO2, resolve("energy_only", WO2).resolved_workflow)
+    preview = preview_generated_inputs(WO2, resolve(PBE_STATIC_ENERGY, WO2).resolved_workflow)
     assert "ISPIN =" not in preview["incar"]  # SOC stage: non-collinear, no ISPIN
 
 
 def test_spin_is_decided_independently_and_composes_with_u():
-    resolution = resolve("energy_only", NIO)
+    resolution = resolve(PBE_STATIC_ENERGY, NIO)
     applied = [t.consideration_id for t in resolution.applied_treatments]
     assert applied == [SPIN_CONSIDERATION_ID, DFT_U_CONSIDERATION_ID]
 
 
 def test_soc_and_u_coexist_on_the_pbe_static():
-    resolution = resolve("energy_only", WO2)
+    resolution = resolve(PBE_STATIC_ENERGY, WO2)
     assert signature(resolution.resolved_workflow) == [("static", "pbe", ("dft_u", "soc", "spin_polarized"))]
     preview = preview_generated_inputs(WO2, resolution.resolved_workflow)
     assert preview["vasp_executable"] == "vasp_ncl"
@@ -467,7 +496,7 @@ def test_soc_u_and_d3_coexist_on_one_pbe_static(monkeypatch):
         "observe_structure_dimensionality",
         lambda structure: StructureDimensionalityObservation(status=OBSERVED, dimensionality=2),
     )
-    resolution = resolve("energy_only", WO2)
+    resolution = resolve(PBE_STATIC_ENERGY, WO2)
     assert signature(resolution.resolved_workflow) == [
         ("static", "pbe", ("dft_u", "dispersion", "soc", "spin_polarized")),
     ]
@@ -503,8 +532,13 @@ def test_hse_stages_never_receive_u_when_the_soc_policy_also_triggers():
 # --- Custom workflows -------------------------------------------------------------
 
 
+# D1 (r2SCAN spec PR 4): a Custom PBE relaxation or static is accepted only as
+# the precursor of a PBE DOS or band structure.
 def test_custom_workflow_is_never_altered_and_gets_an_advisory():
-    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)], recipe="custom")
+    workflow = WorkflowSpec(
+        [StageSpec(StageType.STATIC, Theory.PBE), StageSpec(StageType.DOS, Theory.PBE)],
+        recipe="custom",
+    )
     response = build_route(NIO, workflow="custom", workflow_spec=workflow)
 
     assert response.status_code == 200
@@ -518,7 +552,13 @@ def test_custom_workflow_is_never_altered_and_gets_an_advisory():
 
 
 def test_custom_manual_dft_u_stays_the_users_choice():
-    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE, {Modifier.DFT_U})], recipe="custom")
+    workflow = WorkflowSpec(
+        [
+            StageSpec(StageType.STATIC, Theory.PBE, {Modifier.DFT_U}),
+            StageSpec(StageType.DOS, Theory.PBE, {Modifier.DFT_U}),
+        ],
+        recipe="custom",
+    )
     response = build_route(WO3, workflow="custom", workflow_spec=workflow)
     assert response.status_code == 200
     # The d0 gate never removes a user's explicit DFT+U choice.
@@ -585,7 +625,7 @@ def test_frozen_option_requires_a_pbe_relax_or_static_with_the_dft_u_modifier():
 
 
 def _frozen_nio_generator():
-    stage = resolve("energy_only", NIO).resolved_workflow.stages[0]
+    stage = resolve(PBE_STATIC_ENERGY, NIO).resolved_workflow.stages[0]
     return build_static_input_set_generator(
         NIO,
         modifiers=stage.modifiers,
@@ -657,7 +697,8 @@ def test_prepared_record_carries_full_provenance():
 
 
 def test_suppressed_record_is_preserved_without_generated_stages():
-    response = build_route(WO3, workflow="energy_only")
+    # The website's PBE Static Energy plan from v2.0.0 (r2SCAN spec PR 4).
+    response = build_route(WO3, workflow="phase_diagram_static")
     record = response.context["submission_spec"]["flow_spec"]["automatic_treatments"]["dft_u"]
     assert record["decision"] == DECISION_SUPPRESS
     assert record["gate"] == GATE_ALL_D0
@@ -669,7 +710,10 @@ def test_suppressed_record_is_preserved_without_generated_stages():
 
 
 @pytest.mark.parametrize("structure", [NIO, FE2O3], ids=["NiO", "Fe2O3"])
-@pytest.mark.parametrize("desired_output", ["energy_only", "relaxed_structure", "electronic_band_structure"])
+# The website's PBE plans from v2.0.0 (r2SCAN spec PR 4): the phase-diagram
+# static (a PBE Static Energy, until PR 5) and the electronic DOS (the PBE
+# relaxations, until PR 8) take the places of Energy only and Relaxed structure.
+@pytest.mark.parametrize("desired_output", ["phase_diagram_static", "electronic_dos", "electronic_band_structure"])
 def test_preview_runtime_and_reference_share_the_frozen_u(structure, desired_output):
     response = build_route(structure, workflow=desired_output)
     assert response.status_code == 200
@@ -711,7 +755,9 @@ def test_preview_runtime_and_reference_share_the_frozen_u(structure, desired_out
 
 
 def test_applied_text_names_stages_values_and_source():
-    response = build_route(NIO, workflow="relaxed_structure")
+    # The PBE relaxations of the electronic DOS from v2.0.0 (r2SCAN spec PR 4);
+    # its HSE06 sentence is test_dos_text_states_u_is_on_the_pbe_relaxation_only.
+    response = build_route(NIO, workflow="electronic_dos")
     dftu = considerations_by_id(response.context)[DFT_U_CONSIDERATION_ID]
     assert dftu["automatic_application_state"] == AUTOMATIC_APPLICATION_APPLIED
     rendered = response.template.render(response.context)
@@ -719,7 +765,6 @@ def test_applied_text_names_stages_values_and_source():
     assert "DFT+U has been included automatically in the" in rendered
     assert "Ni U = 6.2 eV, J = 0 eV" in rendered
     assert "Materials Project/pymatgen GGA+U oxide/fluoride" in rendered
-    assert "HSE06 electronic-structure stages do not use +U" not in rendered
     summary = main._dft_u_browser_summary(dftu, is_applied=True)
     assert "Geometry Optimisation stages" in summary
     assert "not values determined for this material" in summary
@@ -735,7 +780,8 @@ def test_dos_text_states_u_is_on_the_pbe_relaxation_only():
 
 
 def test_suppressed_text_explains_the_d0_gate():
-    response = build_route(WO3, workflow="energy_only")
+    # The website's PBE Static Energy plan from v2.0.0 (r2SCAN spec PR 4).
+    response = build_route(WO3, workflow="phase_diagram_static")
     dftu = considerations_by_id(response.context)[DFT_U_CONSIDERATION_ID]
     assert dftu["automatic_application_state"] == AUTOMATIC_APPLICATION_NOT_APPLICABLE
     rendered = response.template.render(response.context)

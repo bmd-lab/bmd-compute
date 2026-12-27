@@ -724,12 +724,15 @@ def test_heavy_element_band_structure_keeps_hse06_and_records_the_soc_omission(c
 
 
 def test_automatic_dft_u_record_is_preserved(client, tokens):
+    # No U (method considerations policy 9, r2SCAN spec PR 4): the plan is the
+    # r2SCAN standard, which has no +U, so it carries no DFT+U record, no
+    # LDAU and no frozen parameters. v1.11.0 reproduces the PBE+U plan.
     payload = post_plan(client, tokens["plan"], plan_body(NIO_POSCAR)).json()
-    record = payload["automatic_treatments"]["dft_u"]
-    assert record is not None
-    stage = payload["scientific_inputs"]["stages"][0]
-    assert stage["incar"]["settings"].get("LDAU") is True
-    assert payload["workflow"]["stages"][0]["options"], "frozen DFT+U parameters travel with the stage"
+    assert payload["automatic_treatments"]["dft_u"] is None
+    for stage in payload["scientific_inputs"]["stages"]:
+        assert stage["incar"]["settings"].get("LDAU") is not True
+    for stage in payload["workflow"]["stages"]:
+        assert "dft_u" not in (stage.get("options") or {})
 
 
 # ----------------------------------------------------------------- 6. plan digest
