@@ -249,3 +249,79 @@ def test_remote_parsing_hands_the_parser_every_stage_directory():
         f"{RUN_DIR}/stage_03",
     ]
     results.clear_results_cache()
+
+
+# VASP's "Dimension of arrays" block, as VASP 6 writes it after the POTCAR
+# headers. The count VASP's tetrahedron check uses is NKPTS, the irreducible one.
+OUTCAR_DIMENSIONS = (
+    " Dimension of arrays:\n"
+    "   k-points           NKPTS =      3   k-points in BZ     NKDIM =      3   number of bands    NBANDS=     16\n"
+    "   number of dos      NEDOS =    301   number of ions     NIONS =      2\n"
+)
+
+
+def _outcar(directory, *, nkpts_block=OUTCAR_DIMENSIONS, gzipped=False):
+    # A long POTCAR preamble puts NKPTS well past the first few kB, as in a real
+    # OUTCAR with several species.
+    text = " vasp.6.4.2 18Apr23 (build Jan 01 2024) complex\n" + " POTCAR:    PAW_PBE Si 05Jan2001\n" * 2000 + nkpts_block
+    if gzipped:
+        (directory / "OUTCAR.gz").write_bytes(gzip.compress(text.encode()))
+    else:
+        (directory / "OUTCAR").write_bytes(text.encode())
+
+
+@pytest.mark.parametrize("gzipped", [False, True])
+def test_the_irreducible_kpoint_count_is_read_from_outcar(tmp_path, gzipped):
+    static = _stage(tmp_path, "stage_03", incar="ENCUT = 680\nKSPACING = 0.5\nISMEAR = 0\nSIGMA = 0.05\n",
+                    custodian=_custodian_log([TET_CORRECTION]))
+    _outcar(static, gzipped=gzipped)
+    record = parser.stage_execution_record({"stage": 3, "name": "stage_03", "stage_type": "static",
+                                            "directory": str(static)})
+    assert record["incar"]["irreducible_kpoints"] == {
+        "status": "available",
+        "nkpts_irreducible": 3,
+        "file": "OUTCAR.gz" if gzipped else "OUTCAR",
+    }
+
+
+def test_a_missing_or_incomplete_outcar_is_stated_not_guessed(tmp_path):
+    no_outcar = _stage(tmp_path, "stage_01", incar="ENCUT = 680\n")
+    no_count = _stage(tmp_path, "stage_02", incar="ENCUT = 680\n")
+    _outcar(no_count, nkpts_block="")
+    first = parser.stage_execution_record({"stage": 1, "directory": str(no_outcar)})
+    second = parser.stage_execution_record({"stage": 2, "directory": str(no_count)})
+    assert first["incar"]["irreducible_kpoints"] == {"status": "unavailable",
+                                                     "reason": "OUTCAR not found in the stage directory"}
+    assert second["incar"]["irreducible_kpoints"] == {"status": "unavailable", "reason": "OUTCAR records no NKPTS"}
+
+
+def test_the_results_page_shows_the_irreducible_count():
+    from tests.test_geometry_convergence import _render_results
+
+    execution = {"correction_count": 1, "stages_with_corrections": [3], "stages": [
+        {"stage": 3, "name": "stage_03", "stage_type": "static", "status": "available",
+         "incar": {"status": "available", "values": {"ENCUT": 680, "KSPACING": 0.5, "ISMEAR": 0, "SIGMA": 0.05},
+                   "irreducible_kpoints": {"status": "available", "nkpts_irreducible": 3, "file": "OUTCAR"}},
+         "custodian": {"status": "available", "runs": 2, "correction_count": 1,
+                       "corrections": [{"run": 1, "handler": "VaspErrorHandler", "errors": ["tet"],
+                                        "actions": TET_CORRECTION["actions"]}]}}]}
+    html = _render_results({"stage_execution": execution})
+    assert 'data-stage-execution-nkpts="3"' in html and "3 irreducible" in html
+    assert "every correction Custodian recorded" in html
+
+
+def test_a_truncated_correction_list_says_how_many_are_shown(tmp_path):
+    many = [TET_CORRECTION] * 51
+    stage = _stage(tmp_path, "stage_01", incar="ENCUT = 680\n", custodian=_custodian_log(many))
+    payload = parser.stage_execution_payload([{"stage": 1, "name": "stage_01", "stage_type": "static",
+                                               "directory": str(stage)}])
+    custodian = payload["stages"][0]["custodian"]
+    assert custodian["truncated"] is True and custodian["correction_count"] == 51
+    assert len(custodian["corrections"]) == 50
+
+    from tests.test_geometry_convergence import _render_results
+
+    html = _render_results({"stage_execution": payload})
+    assert "the first 50 of 51 corrections are shown; the rest are in custodian.json" in html
+    assert "every correction Custodian recorded" not in html
+    assert "the first 50 per stage" in html

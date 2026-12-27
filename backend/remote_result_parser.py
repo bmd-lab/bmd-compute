@@ -5,6 +5,7 @@ import gzip
 import lzma
 import math
 import os
+import re
 import time
 import traceback
 from typing import Any
@@ -62,6 +63,11 @@ CUSTODIAN_LOG_FILENAME = "custodian.json"
 # Stages whose directory holds no single VASP run (Phonopy task sets).
 _STAGE_TYPES_WITHOUT_SINGLE_RUN = ("phonon_forces",)
 _STAGE_EXECUTION_MAX_CORRECTIONS = 50
+# VASP prints the irreducible k-point count once, in OUTCAR's "Dimension of
+# arrays" block, after the POTCAR headers; reading this much covers any
+# number of species.
+_OUTCAR_NKPTS = re.compile(rb"NKPTS\s*=\s*(\d+)")
+_OUTCAR_NKPTS_READ_BYTES = 1 << 20
 
 
 def parse_result_paths(
@@ -227,6 +233,7 @@ def _executed_incar(directory: str) -> dict:
     incar = Incar.from_str(text)
     values = {key: _json_scalar(incar.get(key)) for key in EXECUTED_INCAR_KEYS}
     payload = {"status": "available", "file": os.path.basename(path), "values": values}
+    payload["irreducible_kpoints"] = _outcar_irreducible_kpoints(directory)
     kpoints_text, kpoints_path = _read_optional_text(directory, "KPOINTS")
     if values.get("KSPACING") is None and kpoints_text is not None:
         payload["kpoints"] = _kpoints_summary(kpoints_text)
@@ -235,6 +242,30 @@ def _executed_incar(directory: str) -> dict:
         payload["kpoints"] = _kpoints_summary(kpoints_text)
         payload["kpoints"]["note"] = "a KPOINTS file is present, so VASP used it instead of KSPACING"
     return payload
+
+
+def _outcar_irreducible_kpoints(directory: str) -> dict:
+    """VASP's own count of irreducible k-points (``NKPTS``) from the stage's OUTCAR.
+
+    This is the count VASP's tetrahedron check uses ("fewer than 4"). After a
+    Custodian rerun, OUTCAR belongs to the last run, so the count is the one
+    the final settings gave.
+    """
+
+    for name in ("OUTCAR", "OUTCAR.gz"):
+        path = os.path.join(directory, name)
+        if not os.path.isfile(path):
+            continue
+        try:
+            with _open_outcar(path) as handle:
+                head = handle.read(_OUTCAR_NKPTS_READ_BYTES)
+        except Exception as exc:
+            return {"status": "unreadable", "reason": _short_message(exc)}
+        match = _OUTCAR_NKPTS.search(head)
+        if match is None:
+            return {"status": "unavailable", "reason": "OUTCAR records no NKPTS"}
+        return {"status": "available", "nkpts_irreducible": int(match.group(1)), "file": name}
+    return {"status": "unavailable", "reason": "OUTCAR not found in the stage directory"}
 
 
 def _kpoints_summary(text: str) -> dict:
