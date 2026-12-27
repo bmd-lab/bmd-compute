@@ -78,7 +78,9 @@ def test_relaxation_smearing_ignores_previous_stage_evidence(structure, kwargs):
 
 
 def test_every_relaxation_in_the_managed_workflows_is_fixed():
-    for output in ("relaxed_energy", "relaxed_structure", "electronic_dos", "electronic_band_structure", "phonons"):
+    # The PBE relaxations (the DOS and band structure until PR 8, and the
+    # phonon exception) keep BMD's fixed relaxation smearing.
+    for output in ("electronic_dos", "electronic_band_structure", "phonons"):
         flow = build_atomate2_flow_for_workflow_spec(
             SI, planned(SI, desired_output_workflow_spec(output)), resources={"ntasks": 24}
         )
@@ -87,6 +89,24 @@ def test_every_relaxation_in_the_managed_workflows_is_fixed():
         for job in relaxes:
             settings = job.maker.input_set_generator.user_incar_settings
             assert (settings["ISMEAR"], settings["SIGMA"]) == (0, 0.2), output
+    # From v2.0.0 Relaxed Energy and Relaxed structure relax with the r2SCAN
+    # standard's MP24 makers (r2SCAN spec PR 4, section 2.3): their smearing
+    # is MP24's own, fixed in the set (ISMEAR 0, SIGMA 0.05), and BMD sets
+    # neither tag.
+    for output in ("relaxed_energy", "relaxed_structure"):
+        flow = build_atomate2_flow_for_workflow_spec(
+            SI, planned(SI, desired_output_workflow_spec(output)), resources={"ntasks": 24}
+        )
+        relaxes = [
+            job for job in flow.jobs
+            if type(getattr(job, "maker", None)).__name__ in {"MP24PreRelaxMaker", "MP24RelaxMaker"}
+        ]
+        assert len(relaxes) == 2, output
+        for job in relaxes:
+            generator = job.maker.input_set_generator
+            assert "ISMEAR" not in generator.user_incar_settings and "SIGMA" not in generator.user_incar_settings
+            assert (generator.config_dict["INCAR"]["ISMEAR"], generator.config_dict["INCAR"]["SIGMA"]) == (0, 0.05)
+            assert generator.auto_ismear is False, output
 
 
 # ------------------------------------------------------ PBE band structure
@@ -170,6 +190,22 @@ def test_only_phonon_and_relaxation_stages_drop_large_sigma_handler():
     phonon = resolved_custodian_policy("phonon_forces", "pbe")
     assert phonon["explicit_handler_exclusions"] == [FROZEN_JOB_HANDLER, LARGE_SIGMA_HANDLER]
     assert [item["class"] for item in phonon["handlers"]] == [name for name in default_names if name != LARGE_SIGMA_HANDLER]
+
+
+def test_r2scan_standard_jobs_run_every_default_handler_but_the_frozen_job_handler():
+    # Custodian policy 2 (r2SCAN spec PR 4, section 4.5): the PBEsol
+    # pre-relax and the r2SCAN relax and static keep LargeSigmaHandler.
+    from backend.calculations import r2scan_standard
+
+    default_names = [_qualified(handler) for handler in bmd_custodian_handlers()]
+    for stage_type, theory in [("relax", "pbesol"), ("relax", "r2scan"), ("static", "r2scan")]:
+        assert handler_exclusions_for_stage(stage_type, theory) == ()
+        policy = resolved_custodian_policy(stage_type, theory)
+        assert [item["class"] for item in policy["handlers"]] == default_names
+        assert policy["explicit_handler_exclusions"] == [FROZEN_JOB_HANDLER]
+        assert policy["policy_version"] == 2
+    run_handlers = r2scan_standard.custodian_run_vasp_kwargs()["handlers"]
+    assert [_qualified(handler) for handler in run_handlers] == default_names
 
 
 def test_phonon_plan_identity_records_the_handler_choice():
