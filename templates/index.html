@@ -1224,7 +1224,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
         {% endfor %}
     </table>
 </details>
-{%- endmacro %}
+{% endmacro %}
 
 {% macro geometry_convergence_panel(convergence) -%}
 {% set labels = {"accepted": "Accepted", "scientific_non_acceptance": "Not accepted (scientific criteria)", "missing_or_invalid_evidence": "Missing or invalid evidence", "execution_failure": "Execution failure", "resource_exhaustion": "Resource budget exhausted", "interrupted_or_abandoned": "Interrupted or abandoned (no failure observed)"} %}
