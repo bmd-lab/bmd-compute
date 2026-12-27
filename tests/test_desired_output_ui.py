@@ -388,10 +388,10 @@ def test_relaxed_structure_workflow_construction_chains_second_relax_to_first():
         resources={"ntasks": 24},
     )
 
-    # BMD standard 3: the PBEsol -> r2SCAN pair is a generic two-stage flow
-    # with no geometry-convergence controller (v1.11.0: "Si-relaxed_double_relax"
-    # with relax_01, relax_02, geometry_convergence).
-    assert flow.name == "Si-relaxed_custom_workflow"
+    # BMD standard 3: the PBEsol -> r2SCAN pair keeps Relaxed structure's run
+    # name but has no geometry-convergence controller and generic stage
+    # directories (v1.11.0: relax_01, relax_02, geometry_convergence).
+    assert flow.name == "Si-relaxed_double_relax"
     assert flow.metadata["bmd_stage_directories"] == ("stage_01", "stage_02")
     assert [job.name for job in flow.jobs] == ["stage_01", "stage_02"]
     assert flow.jobs[0].function_args == (structure,)

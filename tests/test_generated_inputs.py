@@ -67,23 +67,45 @@ def without_incar_key(incar_text, key):
     return [line for line in incar_text.splitlines() if not line.startswith(f"{key} = ")]
 
 
-def workflow_spec_json(stage_type, *, theory="pbe", modifiers=None, recipe=None):
+def workflow_spec_json(stage_type, *, theory="pbe", modifiers=None, recipe=None, then=()):
+    """A Custom workflow JSON: one stage, followed by the ``then`` stage types
+    with the same theory and modifiers."""
+
     return json.dumps(
         {
             "stages": [
                 {
-                    "stage_type": stage_type,
+                    "stage_type": each_stage_type,
                     "theory": theory,
                     "modifiers": list(modifiers or []),
                     "label": None,
                     "options": {},
                 }
+                for each_stage_type in (stage_type, *then)
             ],
             "label": None,
             "recipe": recipe,
         },
         sort_keys=True,
     )
+
+
+def stage_section(generated_text, stage_number):
+    """One stage's text from a multi-stage generated-inputs pane, without the
+    "# Stage N - ..." and "# VASP executable - ..." header lines."""
+
+    for section in generated_text.split("\n\n"):
+        lines = section.splitlines()
+        if lines and lines[0].startswith(f"# Stage {stage_number} - "):
+            return "\n".join(line for line in lines[1:] if not line.startswith("# VASP executable - "))
+    raise AssertionError(f"No stage {stage_number} section in {generated_text!r}")
+
+
+def workflow_stage_shape(submission_spec):
+    return [
+        (stage["stage_type"], stage["theory"], stage["modifiers"])
+        for stage in submission_spec["flow_spec"]["workflow_spec"]["stages"]
+    ]
 
 
 def input_set_generator_from_job(job):
@@ -578,26 +600,32 @@ response = build_workflow(
     memory_gb=None,
     walltime=None,
     queue=None,
-    workflow_spec_json=workflow_spec_json("static"),
+    # Decision D1 refuses a Custom PBE static with no PBE analysis after it,
+    # so the PBE static is built as the precursor of a PBE DOS and its stage-1
+    # inputs are compared (v1.11.0: a single-stage Custom PBE static).
+    workflow_spec_json=workflow_spec_json("static", then=("dos",)),
     workflow=None,
     method=None,
 )
 assert response.status_code == 200
-assert response.context["generated_inputs"]["incar"] == static_preview["incar"]
-assert response.context["generated_inputs"]["kpoints"] == static_preview["kpoints"]
-assert response.context["generated_inputs"]["poscar"] == static_preview["poscar"]
+assert stage_section(response.context["generated_inputs"]["incar"], 1) == static_preview["incar"]
+assert stage_section(response.context["generated_inputs"]["kpoints"], 1) == static_preview["kpoints"]
+assert stage_section(response.context["generated_inputs"]["poscar"], 1) == static_preview["poscar"]
 assert response.context["generated_inputs"]["exact_slurm_script"] == build_sbatch_script(
     response.context["submission_spec"]
 )
 assert "mpirun -n $SLURM_NTASKS vasp_std" in response.context["generated_inputs"][
     "slurm_script"
 ]
-assert response.context["submission_spec"]["flow_spec"]["calculation_spec"] == {
-    "purpose": "static",
-    "theory": "pbe",
-    "modifiers": [],
-    "label": None,
-}
+# [static, dos] has no legacy calculation (calculation_spec_from_workflow_spec
+# maps only relax, static, relax+static, relax+relax, relax+static+dos and
+# relax+static+band), so the flow spec records the workflow alone (v1.11.0:
+# calculation_spec {"purpose": "static", "theory": "pbe", ...}).
+assert "calculation_spec" not in response.context["submission_spec"]["flow_spec"]
+assert workflow_stage_shape(response.context["submission_spec"]) == [
+    ("static", "pbe", []),
+    ("dos", "pbe", []),
+]
 assert response.context["selected_resources"]["cpus"] == 24
 
 resource_response = build_workflow(
@@ -611,12 +639,13 @@ resource_response = build_workflow(
     memory_gb="256",
     walltime="12:00:00",
     queue=DEFAULT_PARTITION,
-    workflow_spec_json=workflow_spec_json("static"),
+    # Decision D1: PBE static as the precursor of a PBE DOS (v1.11.0: PBE static alone).
+    workflow_spec_json=workflow_spec_json("static", then=("dos",)),
     workflow=None,
     method=None,
 )
 assert resource_response.status_code == 200
-assert resource_response.context["generated_inputs"]["incar"] == static_preview["incar"]
+assert stage_section(resource_response.context["generated_inputs"]["incar"], 1) == static_preview["incar"]
 selected_resource_context = resource_response.context["selected_resources"]
 assert {
     key: selected_resource_context[key]
@@ -657,7 +686,9 @@ assert resource_response.context["generated_inputs"]["exact_slurm_script"] == bu
 )
 assert f"#SBATCH -p {DEFAULT_PARTITION}" in resource_response.context["generated_inputs"]["slurm_script"]
 assert f"#SBATCH --account={DEFAULT_ACCOUNT}" in resource_response.context["generated_inputs"]["slurm_script"]
-assert "#SBATCH -J vasp_run_static" in resource_response.context["generated_inputs"]["slurm_script"]
+# The [static, dos] chain has no legacy workflow name, so the job is the
+# Custom workflow's (v1.11.0: vasp_run_static for the single static).
+assert "#SBATCH -J vasp_run_custom_workflow" in resource_response.context["generated_inputs"]["slurm_script"]
 assert "#SBATCH --nodes=1" in resource_response.context["generated_inputs"]["slurm_script"]
 assert "#SBATCH --ntasks=48" in resource_response.context["generated_inputs"]["slurm_script"]
 assert "#SBATCH --mem=256G" in resource_response.context["generated_inputs"]["slurm_script"]
@@ -674,7 +705,9 @@ invalid_memory_response = build_workflow(
     memory_gb="100",
     walltime="12:00:00",
     queue=DEFAULT_PARTITION,
-    workflow_spec_json=workflow_spec_json("static"),
+    # Decision D1: a workflow D1 accepts, so the memory check is what refuses
+    # (v1.11.0: PBE static alone).
+    workflow_spec_json=workflow_spec_json("static", then=("dos",)),
     workflow=None,
     method=None,
 )
@@ -692,7 +725,9 @@ invalid_queue_response = build_workflow(
     memory_gb="256",
     walltime="12:00:00",
     queue="debug; rm -rf /",
-    workflow_spec_json=workflow_spec_json("static"),
+    # Decision D1: a workflow D1 accepts, so the queue check is what refuses
+    # (v1.11.0: PBE static alone).
+    workflow_spec_json=workflow_spec_json("static", then=("dos",)),
     workflow=None,
     method=None,
 )
@@ -710,26 +745,33 @@ spin_response = build_workflow(
     memory_gb=None,
     walltime=None,
     queue=None,
-    workflow_spec_json=workflow_spec_json("static", modifiers=["spin_polarized"]),
+    # Decision D1: the spin-polarised PBE static as the precursor of a PBE DOS
+    # (v1.11.0: PBE static alone).
+    workflow_spec_json=workflow_spec_json("static", modifiers=["spin_polarized"], then=("dos",)),
     workflow=None,
     method=None,
 )
 assert spin_response.status_code == 200
-assert "ISPIN = 2" in spin_response.context["generated_inputs"]["incar"]
-assert "MAGMOM = 2*0.6" in spin_response.context["generated_inputs"]["incar"]
+assert "ISPIN = 2" in stage_section(spin_response.context["generated_inputs"]["incar"], 1)
+assert "MAGMOM = 2*0.6" in stage_section(spin_response.context["generated_inputs"]["incar"], 1)
 
 soc_response = build_workflow(
     request,
     structure=poscar,
     fmt="poscar",
     purpose="static",
-    theory="pbe",
+    theory="r2scan",
     modifiers=["soc"],
     cpus=None,
     memory_gb=None,
     walltime=None,
     queue=None,
-    workflow_spec_json=workflow_spec_json("static", modifiers=["soc"]),
+    # Decision D1 refuses a Custom PBE SOC static alone, and no PBE chain can
+    # carry it: a PBE DOS or band structure cannot take SOC, and one without
+    # SOC cannot restart from the SOC static's density. The browser SOC static
+    # that remains is the r2SCAN static (the BMD standard static), so the SOC
+    # input handling is checked there (v1.11.0: PBE static + SOC).
+    workflow_spec_json=workflow_spec_json("static", theory="r2scan", modifiers=["soc"]),
     workflow=None,
     method=None,
 )
@@ -752,14 +794,16 @@ gamma_response = build_workflow(
     memory_gb=None,
     walltime=None,
     queue=None,
-    workflow_spec_json=workflow_spec_json("static", modifiers=["gamma_only"]),
+    # Decision D1: the Gamma-only PBE static as the precursor of a PBE DOS (a
+    # PBE band structure cannot be Gamma-only) (v1.11.0: PBE static alone).
+    workflow_spec_json=workflow_spec_json("static", modifiers=["gamma_only"], then=("dos",)),
     workflow=None,
     method=None,
 )
 assert gamma_response.status_code == 200
 assert any(
     line.split() == ["1", "1", "1"]
-    for line in gamma_response.context["generated_inputs"]["kpoints"].splitlines()
+    for line in stage_section(gamma_response.context["generated_inputs"]["kpoints"], 1).splitlines()
 )
 
 dft_u_error_response = build_workflow(
@@ -773,7 +817,9 @@ dft_u_error_response = build_workflow(
     memory_gb=None,
     walltime=None,
     queue=None,
-    workflow_spec_json=workflow_spec_json("static", modifiers=["dft_u"]),
+    # Decision D1: a workflow D1 accepts, so the missing-U check is what
+    # refuses (v1.11.0: PBE static alone).
+    workflow_spec_json=workflow_spec_json("static", modifiers=["dft_u"], then=("dos",)),
     workflow=None,
     method=None,
 )
@@ -791,19 +837,26 @@ relax_response = build_workflow(
     memory_gb=None,
     walltime=None,
     queue=None,
-    workflow_spec_json=workflow_spec_json("relax"),
+    # Decision D1 refuses a Custom PBE relaxation alone; it is built as the
+    # precursor of a PBE DOS (a PBE DOS must follow a Static Energy) and its
+    # stage-1 inputs are checked (v1.11.0: a single-stage PBE relax).
+    workflow_spec_json=workflow_spec_json("relax", then=("static", "dos")),
     workflow=None,
     method=None,
 )
 assert relax_response.status_code == 200
-assert relax_response.context["calculation"]["calculation_type"] == "Geometry Optimisation"
+# The legacy mapping of relax + static + DOS is the DOS calculation (v1.11.0:
+# "Geometry Optimisation" for the relax alone).
+assert relax_response.context["calculation"]["calculation_type"] == "Density of States"
 # Planned relaxations use the species-dependent cutoff (550 eV with the
 # SYNTHETIC test metadata); the legacy single-calculation preview above keeps 580.
-assert "ENCUT = 550.0" in relax_response.context["generated_inputs"]["incar"]
-assert "ADDGRID" not in relax_response.context["generated_inputs"]["incar"]
-assert "ISIF = 3" in relax_response.context["generated_inputs"]["incar"]
+assert "ENCUT = 550.0" in stage_section(relax_response.context["generated_inputs"]["incar"], 1)
+assert "ADDGRID" not in stage_section(relax_response.context["generated_inputs"]["incar"], 1)
+assert "ISIF = 3" in stage_section(relax_response.context["generated_inputs"]["incar"], 1)
+# calculation_spec_from_workflow_spec maps relax + static + DOS (one theory,
+# no modifiers) to the legacy "dos" purpose (v1.11.0: "relax").
 assert relax_response.context["submission_spec"]["flow_spec"]["calculation_spec"] == {
-    "purpose": "relax",
+    "purpose": "dos",
     "theory": "pbe",
     "modifiers": [],
     "label": None,

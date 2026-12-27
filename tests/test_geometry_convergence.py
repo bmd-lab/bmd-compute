@@ -202,17 +202,21 @@ def test_the_spin_polarised_final_pass_and_its_adaptive_stages_write_site_moment
     # LORBIT is output only: VASP then writes the OUTCAR "magnetization (x)"
     # table pymatgen's Outcar.magnetization reads. From method considerations
     # policy v8 every Desired Output is spin-polarised, Si included.
-    nio = _plan(NIO_POSCAR, desired_output="relaxed_energy")
-    first, final, static = (preview["input_set"].incar for preview in _previews(nio))
+    # BMD standard 3: the adaptive controller runs on the PBE two-pass
+    # relaxation of Electronic DOS (v1.11.0: relaxed_energy / relaxed_structure).
+    nio = _plan(NIO_POSCAR, desired_output="electronic_dos")
+    first, final, _static, _dos = (preview["input_set"].incar for preview in _previews(nio))
     assert final["LORBIT"] == 11 and "LORBIT" not in first
     extra = gc.worst_case_stage_previews(_previews(nio))
+    assert len(extra) == 3
     assert all(p["input_set"].incar["LORBIT"] == 11 for p in extra)
-    si = _previews(_plan(desired_output="relaxed_structure"))
+    si = _previews(_plan(desired_output="electronic_dos"))
     assert si[1]["input_set"].incar["LORBIT"] == 11 and "LORBIT" not in si[0]["input_set"].incar
 
 
 def test_tampered_or_misplaced_records_are_refused():
-    plan = _plan(desired_output="relaxed_structure")
+    # BMD standard 3: the PBE two-pass relaxation (v1.11.0: relaxed_structure).
+    plan = _plan(desired_output="electronic_dos")
     stages = [stage.to_dict() for stage in plan.workflow_spec.stages]
     assert stages[1]["options"][gc.OPTION_KEY] == gc.convergence_record(550)
     tampered = json.loads(json.dumps(stages))
@@ -240,6 +244,11 @@ def test_every_managed_relaxation_freezes_the_policy_on_its_final_pass():
     for output in protocol_cases.MANAGED_RELAXING_OUTPUTS:
         plan = _plan(desired_output=output)
         stages = plan.workflow_spec.stages
+        if output in ("relaxed_structure", "relaxed_energy"):
+            # BMD standard 3: the r2SCAN standard has no adaptive controller,
+            # so no stage carries the policy (v1.11.0: frozen on the final pass).
+            assert all(gc.stage_convergence_record(stage) is None for stage in stages), output
+            continue
         assert gc.stage_convergence_record(stages[0]) is None
         assert gc.stage_convergence_record(stages[1]) == gc.convergence_record(550), output
         for stage in stages[2:]:
@@ -248,7 +257,8 @@ def test_every_managed_relaxation_freezes_the_policy_on_its_final_pass():
 
 
 def test_plan_digest_covers_the_policy_and_its_possible_stages():
-    plan = _plan(desired_output="relaxed_structure")
+    # BMD standard 3: the PBE two-pass relaxation (v1.11.0: relaxed_structure).
+    plan = _plan(desired_output="electronic_dos")
     material = _ctrl_stage_inputs(plan)
     convergence = material[1]["geometry_relaxation"]["geometry_convergence"]
     assert convergence["record"] == gc.convergence_record(550)
@@ -295,7 +305,8 @@ def _worst_case_previews(plan):
 
 
 def test_worst_case_stage_inputs_are_the_final_pass_with_only_the_cutoff_changed():
-    plan = _plan(desired_output="relaxed_structure")
+    # BMD standard 3: the PBE two-pass relaxation (v1.11.0: relaxed_structure).
+    plan = _plan(desired_output="electronic_dos")
     previews = _previews(plan)
     final = dict(previews[1]["input_set"].incar)
     extra = gc.worst_case_stage_previews(previews)
@@ -308,12 +319,16 @@ def test_worst_case_stage_inputs_are_the_final_pass_with_only_the_cutoff_changed
 
 
 def test_downstream_cutoffs_are_plan_fixed():
+    # BMD standard 3: Relaxed Energy's r2SCAN static is MP24's 680 eV, with no
+    # controller floor (v1.11.0: 700 = max(620, refinement cutoff)); the floor
+    # is checked on Electronic DOS's HSE06 static below.
     energy = _previews(_plan(desired_output="relaxed_energy"))
-    assert energy[2]["input_set"].incar["ENCUT"] == 700  # max(620, refinement cutoff)
+    assert energy[2]["input_set"].incar["ENCUT"] == 680
     phonons = _previews(_plan(desired_output="phonons"))
     assert phonons[2]["input_set"].incar["ENCUT"] == 850  # the probe cutoff
     dos = _previews(_plan(desired_output="electronic_dos"))
-    assert (dos[2]["input_set"].incar["ENCUT"], dos[3]["input_set"].incar["ENCUT"]) == (700, 620)  # HSE06 DOS: own SCF
+    # max(620, refinement cutoff); HSE06 DOS: own SCF
+    assert (dos[2]["input_set"].incar["ENCUT"], dos[3]["input_set"].incar["ENCUT"]) == (700, 620)
     custom = {
         "stages": [
             _stage("relax", options=gr.protocol_option(1)),
@@ -335,17 +350,23 @@ def test_browser_and_api_plan_the_same_policy_and_resources():
         response = main.build_workflow(
             request, structure=SI_POSCAR, fmt="poscar", purpose=None, theory=None, modifiers=None,
             cpus=None, memory_gb=None, walltime=None, queue=None, workflow_spec_json=None,
-            workflow="relaxed_energy", method=None,
+            # BMD standard 3: the adaptive policy is on Electronic DOS's PBE
+            # relaxation (v1.11.0: relaxed_energy).
+            workflow="electronic_dos", method=None,
         )
     assert response.status_code == 200
-    api = _plan(desired_output="relaxed_energy")
+    api = _plan(desired_output="electronic_dos")
     browser_spec = response.context["submission_spec"]
     assert browser_spec["flow_spec"]["workflow_spec"] == api.submission_spec["flow_spec"]["workflow_spec"]
     assert browser_spec["resources"] == api.submission_spec["resources"]
 
 
 def test_custom_workflows_get_the_policy_and_cannot_supply_or_echo_it():
-    plan = _plan(custom={"stages": [_stage("relax", options=gr.protocol_option(1)), _stage("relax", options=gr.protocol_option(2))]})
+    # Decision D1: Custom PBE relaxations precede a PBE analysis, here a PBE
+    # static and DOS (v1.11.0: the relaxations alone).
+    analysis = [_stage("static"), _stage("dos")]
+    plan = _plan(custom={"stages": [_stage("relax", options=gr.protocol_option(1)), _stage("relax", options=gr.protocol_option(2)),
+                                    *analysis]})
     assert gc.stage_convergence_record(plan.workflow_spec.stages[1]) == gc.convergence_record(550)
     stages = [stage.to_dict() for stage in plan.workflow_spec.stages]
     with pytest.raises(CalculationValidationError):
@@ -353,8 +374,8 @@ def test_custom_workflows_get_the_policy_and_cannot_supply_or_echo_it():
     canonical = canonical_custom_workflow_spec(WorkflowSpec.from_dict({"stages": stages}))
     assert all(gc.OPTION_KEY not in stage.options for stage in canonical.stages)
     # An unmarked Custom relaxation has no adaptive controller.
-    single = _plan(custom={"stages": [_stage("relax")]})
-    assert gc.stage_convergence_record(single.workflow_spec.stages[0]) is None
+    single = _plan(custom={"stages": [_stage("relax"), *analysis]})
+    assert all(gc.stage_convergence_record(stage) is None for stage in single.workflow_spec.stages)
 
 
 def test_recorded_workflows_without_the_policy_build_exactly_as_recorded():
@@ -387,7 +408,9 @@ def test_the_controller_follows_the_final_pass_and_feeds_the_downstream_stages()
 
 
 def test_probe_and_refinement_makers_keep_the_final_pass_settings_and_custodian_policy():
-    plan = _plan(NIO_POSCAR, desired_output="relaxed_structure")
+    # BMD standard 3: the PBE two-pass relaxation, with DFT+U on NiO under
+    # policy 9 (v1.11.0: relaxed_structure).
+    plan = _plan(NIO_POSCAR, desired_output="electronic_dos")
     flow = build_atomate2_flow_for_workflow_spec(plan.structure, plan.workflow_spec, resources={"ntasks": 24})
     final = flow.jobs[1].maker
     record = gc.convergence_record(gr.stage_cutoff_record(plan.workflow_spec.stages[1])["ENCUT"])
@@ -416,10 +439,12 @@ def test_results_report_the_accepted_geometry_and_the_record():
     location = results_location_from_submission_spec(spec)
     assert location["output_dir"] == "/runs/x/geometry_convergence/accepted"
     assert location["optional_result_file_paths"]["geometry_convergence_record"] == "/runs/x/geometry_convergence/geometry_convergence.json"
-    energy = dict(_plan(desired_output="relaxed_energy").submission_spec)
+    # BMD standard 3: a PBE two-pass relaxation followed by other stages is
+    # Electronic DOS's, read from its DOS stage (v1.11.0: relaxed_energy, stage_03).
+    energy = dict(_plan(desired_output="electronic_dos").submission_spec)
     energy["paths"] = {**energy["paths"], "run_dir": "/runs/y"}
     location = results_location_from_submission_spec(energy)
-    assert location["output_dir"].endswith("/stage_03")
+    assert location["output_dir"].endswith("/stage_04")
     assert location["optional_result_file_paths"]["geometry_relaxation_vasprun"] == "/runs/y/geometry_convergence/accepted/vasprun.xml"
 
 
@@ -667,10 +692,14 @@ def test_a_plan_built_before_the_adaptive_controller_is_refused_as_stale(monkeyp
     # prepared under the adaptive plan.
     import test_automatic_resources as resource_cases
 
-    built = resource_cases._build(workflow="relaxed_structure")
+    # BMD standard 3: the adaptive controller runs on the PBE two-pass
+    # relaxation of Phonons (v1.11.0: relaxed_structure, 04:45:00 adaptive
+    # against 01:30:00 for the relaxation passes only).
+    built = resource_cases._build(workflow="phonons")
     token = built["selected_resources"]["planned_token"]
-    assert "walltime=04:45:00" in token  # spin-polarised from policy v8
-    stale = token.replace("walltime=04:45:00", "walltime=01:30:00")
+    assert "walltime=07:15:00" in token  # spin-polarised from policy v8
+    # 05:45:00: the same stages without the adaptive worst case.
+    stale = token.replace("walltime=07:15:00", "walltime=05:45:00")
     identity = built["submission_spec"]["submission"]
     monkeypatch.setattr(main, "prepare_remote_submission", lambda *a, **k: pytest.fail("prepared"))
     with warnings.catch_warnings():
@@ -681,7 +710,7 @@ def test_a_plan_built_before_the_adaptive_controller_is_refused_as_stale(monkeyp
             cpus="", memory_gb="", walltime="", queue=None, created_at=None,
             submission_attempt_id=identity["attempt_id"],
             submission_identity_token=identity["identity_token"],
-            workflow_spec_json=None, workflow="relaxed_structure", method=None,
+            workflow_spec_json=None, workflow="phonons", method=None,
             planned_resources=stale,
         )
     assert response.status_code == 400
@@ -689,7 +718,8 @@ def test_a_plan_built_before_the_adaptive_controller_is_refused_as_stale(monkeyp
 
 
 def test_the_runtime_budget_uses_the_planning_estimate_of_the_same_stage():
-    plan = _plan(desired_output="relaxed_structure")
+    # BMD standard 3: the PBE two-pass relaxation (v1.11.0: relaxed_structure).
+    plan = _plan(desired_output="electronic_dos")
     flow = build_atomate2_flow_for_workflow_spec(plan.structure, plan.workflow_spec, resources={"ntasks": 24})
     record = gc.convergence_record(550)
     final = flow.jobs[1].maker
@@ -709,7 +739,8 @@ def test_the_runtime_budget_uses_the_planning_estimate_of_the_same_stage():
 
 
 def test_controller_stages_fail_the_workflow_when_unsuccessful():
-    plan = _plan(desired_output="relaxed_structure")
+    # BMD standard 3: the PBE two-pass relaxation (v1.11.0: relaxed_structure).
+    plan = _plan(desired_output="electronic_dos")
     flow = build_atomate2_flow_for_workflow_spec(plan.structure, plan.workflow_spec, resources={"ntasks": 24})
     record = gc.convergence_record(550)
     for maker in (gcj.probe_maker(flow.jobs[1].maker, record, name="p"), gcj.refinement_maker(flow.jobs[1].maker, record, name="r")):
@@ -720,7 +751,9 @@ def test_controller_stages_fail_the_workflow_when_unsuccessful():
 
 
 def test_the_input_set_uses_a_frozen_mesh_verbatim_where_it_would_otherwise_regenerate_it():
-    plan = _plan(desired_output="relaxed_structure")
+    # BMD standard 3: the PBE two-pass relaxation, which still writes an
+    # automatic KPOINTS mesh (v1.11.0: relaxed_structure).
+    plan = _plan(desired_output="electronic_dos")
     flow = build_atomate2_flow_for_workflow_spec(plan.structure, plan.workflow_spec, resources={"ntasks": 24})
     final = flow.jobs[1].maker
     record = gc.convergence_record(550)
@@ -897,8 +930,9 @@ def test_custom_validation_refuses_two_canonical_pairs():
         validate_user_workflow_spec(WorkflowSpec.from_dict(TWO_PAIRS))
     assert excinfo.value.diagnostic["code"] == "geometry_relaxation_multiple_pairs"
     assert "one BMD Geometry Relaxation" in str(excinfo.value)
-    # Ordinary explicit relaxations beside one pair remain valid.
-    one_pair = {"stages": [*TWO_PAIRS["stages"][:2], _stage("relax"), _stage("static")]}
+    # Ordinary explicit relaxations beside one pair remain valid (decision D1:
+    # followed by a PBE DOS; v1.11.0: ending at the static).
+    one_pair = {"stages": [*TWO_PAIRS["stages"][:2], _stage("relax"), _stage("static"), _stage("dos")]}
     validate_user_workflow_spec(WorkflowSpec.from_dict(one_pair))
 
 
@@ -947,12 +981,17 @@ def _adaptive_job_record(run_dir=None):
     import test_monitor_trust_boundary as boundary
 
     spec = boundary.submission_spec()
-    spec["flow_spec"]["workflow_spec"] = _plan(desired_output="relaxed_structure").workflow_spec.to_dict()
+    # BMD standard 3: the PBE two-pass relaxation (v1.11.0: relaxed_structure).
+    spec["flow_spec"]["workflow_spec"] = _plan(desired_output="electronic_dos").workflow_spec.to_dict()
     spec["flow_spec"]["workflow"] = "custom_workflow"
     if run_dir is not None:
         spec["paths"]["run_dir"] = str(run_dir)
     run_dir = spec["paths"]["run_dir"]
-    spec["paths"]["stage_dirs"] = {name: f"{run_dir}/{name}" for name in ("relax_01", "relax_02")}
+    # One directory per stage of the four-stage Electronic DOS workflow
+    # (v1.11.0: the two relaxations of relaxed_structure).
+    spec["paths"]["stage_dirs"] = {
+        name: f"{run_dir}/{name}" for name in ("relax_01", "relax_02", "stage_03", "stage_04")
+    }
     return boundary, spec, boundary.job_record(spec=spec)
 
 
@@ -1352,10 +1391,15 @@ def test_the_accepted_refinement_is_labelled_as_the_refinement_not_stage_2():
     initial = parser.geometry_convergence_summary(_accepted_record("initial"))
     assert initial["accepted_stage_label"].startswith("stage 2")
     # The stress diagnostic of the result describes the accepted relaxation.
-    plan = _plan(desired_output="relaxed_structure")
+    # BMD standard 3: the PBE two-pass relaxation is Electronic DOS's, whose
+    # accepted relaxation is read from its own vasprun.xml (v1.11.0:
+    # relaxed_structure, whose result vasprun was the relaxation's).
+    plan = _plan(desired_output="electronic_dos")
     vasprun = protocol_cases._relax_vasprun([[0.1, 0, 0], [0, 0.1, 0], [0, 0, 0.1]])
+    accepted = {protocol_cases.GEOMETRY_RELAXATION_VASPRUN_KEY: "accepted/vasprun.xml"}
     relaxation = parser._geometry_relaxation_payload(
-        plan.submission_spec["flow_spec"]["workflow_spec"], vasprun=vasprun, local_paths={}, vasprun_class=None
+        plan.submission_spec["flow_spec"]["workflow_spec"], vasprun=None, local_paths=accepted,
+        vasprun_class=lambda *args, **kwargs: vasprun,
     )
     assert relaxation["stage_index"] == 2
     parser.apply_accepted_relaxation(relaxation, refined)
@@ -1363,7 +1407,8 @@ def test_the_accepted_refinement_is_labelled_as_the_refinement_not_stage_2():
         None, "refinement", refined["accepted_stage_label"]
     )
     kept = parser._geometry_relaxation_payload(
-        plan.submission_spec["flow_spec"]["workflow_spec"], vasprun=vasprun, local_paths={}, vasprun_class=None
+        plan.submission_spec["flow_spec"]["workflow_spec"], vasprun=None, local_paths=accepted,
+        vasprun_class=lambda *args, **kwargs: vasprun,
     )
     parser.apply_accepted_relaxation(kept, initial)
     assert kept["stage_index"] == 2 and kept["stage_label"].startswith("stage 2")

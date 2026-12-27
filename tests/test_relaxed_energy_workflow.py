@@ -1,11 +1,14 @@
 """Relaxed Energy Desired Output (E1).
 
-Relaxed Energy is two PBE Geometry Optimisations followed by an accurate PBE
-Static Energy, run in one allocation. It reuses the existing stage definitions
-unchanged: each stage starts from the previous stage's final structure, the
-automatic treatments apply exactly as they do to the same stages elsewhere,
-and the energy is read from the final static while the structure is the one
-the second relax produced.
+Relaxed Energy is the BMD r2SCAN standard (BMD standard 3; v1.11.0: two PBE
+Geometry Optimisations and a PBE Static Energy): atomate2's MP24 three-job
+flow, a PBEsol pre-relaxation, an r2SCAN relaxation and an r2SCAN Static
+Energy, run in one allocation. It reuses the existing stage definitions
+unchanged: its relaxations are exactly the Relaxed Structure stages and its
+static exactly the Energy only static, each stage starts from the previous
+stage's final structure, the automatic treatments apply exactly as they do to
+the same stages elsewhere, and the energy is read from the final static while
+the structure is the one the r2SCAN relax produced.
 
 The legacy ``energy_only`` identifier keeps its single-point meaning for the
 machine API, BMD Run and historical records, and is only hidden from the
@@ -25,6 +28,7 @@ import main
 import test_automatic_soc as soc_cases
 import test_input_reference_contract as reference_cases
 import test_results as results_cases
+from backend.calculations import r2scan_standard
 from backend.calculations.models import Modifier, StageSpec, StageType, Theory, WorkflowSpec
 from backend.calculations.registry import (
     BROWSER_HIDDEN_DESIRED_OUTPUTS,
@@ -142,17 +146,25 @@ def _select_block(html: str) -> str:
 # ------------------------------------------------- 1. composition and order
 
 
-def test_relaxed_energy_is_two_pbe_relaxes_then_a_pbe_static():
+def test_relaxed_energy_is_the_mp24_pbesol_relax_r2scan_relax_then_r2scan_static():
     workflow = desired_output_workflow_spec("relaxed_energy")
 
-    assert _pairs(workflow) == [("relax", "pbe"), ("relax", "pbe"), ("static", "pbe")]
+    # BMD standard 3: the MP24 jobs (v1.11.0: [relax pbe, relax pbe, static pbe]).
+    assert _pairs(workflow) == [("relax", "pbesol"), ("relax", "r2scan"), ("static", "r2scan")]
+    # Each stage is marked as its MP24 job (v1.11.0: geometry_relaxation on the relaxes).
+    assert [stage.options for stage in workflow.stages] == [
+        r2scan_standard.job_option(r2scan_standard.PRE_RELAX),
+        r2scan_standard.job_option(r2scan_standard.RELAX),
+        r2scan_standard.job_option(r2scan_standard.STATIC),
+    ]
     assert workflow.recipe == "relaxed_energy"
     assert all(not stage.modifiers for stage in workflow.stages)
     assert desired_output_from_workflow_spec(workflow) == "relaxed_energy"
+    # BMD standard 3: labels name the functional (v1.11.0: unqualified PBE labels).
     assert calculation_plan_from_workflow_spec(workflow) == [
-        "Geometry Optimisation",
-        "Geometry Optimisation",
-        "Static Energy",
+        "Geometry Optimisation (PBEsol)",
+        "Geometry Optimisation (r2SCAN)",
+        "Static Energy (r2SCAN)",
     ]
     assert workflow_stage_directories(workflow) == ("stage_01", "stage_02", "stage_03")
 
@@ -171,37 +183,91 @@ def test_relaxed_energy_is_the_first_browser_option_with_its_label_and_descripti
 # --------------------------------------------- 2. structure chaining (flow graph)
 
 
-def test_each_stage_starts_from_the_previous_stage_final_structure():
+def _flow(desired_output):
     structure = parse_structure(SI_POSCAR, "poscar")
     flow = build_atomate2_flow_for_workflow_spec(
         structure,
-        planned(structure, desired_output_workflow_spec("relaxed_energy")),
+        planned(structure, desired_output_workflow_spec(desired_output)),
         label="Si",
         resources={"ntasks": 24},
     )
-    first_relax, second_relax, controller, static = flow.jobs
+    return structure, flow
 
-    assert [job.name for job in flow.jobs] == ["stage_01", "stage_02", "geometry_convergence", "stage_03"]
-    assert flow.metadata["bmd_stage_directories"] == ("stage_01", "stage_02", "geometry_convergence", "stage_03")
+
+def test_each_stage_starts_from_the_previous_stage_final_structure():
+    structure, flow = _flow("relaxed_energy")
+    # BMD standard 3: the three MP24 jobs and no geometry_convergence
+    # controller (v1.11.0: stage_01, stage_02, geometry_convergence, stage_03).
+    first_relax, second_relax, static = flow.jobs
+
+    assert [job.name for job in flow.jobs] == ["stage_01", "stage_02", "stage_03"]
+    assert flow.metadata["bmd_stage_directories"] == ("stage_01", "stage_02", "stage_03")
     assert first_relax.function_args == (structure,)
 
     second_input = second_relax.function_args[0]
     assert second_input.uuid == first_relax.uuid
     assert second_input.attributes == (("a", "structure"),)
+    # MP24RelaxMaker reads the pre-relaxation's directory, as atomate2's own
+    # MP24 flow (v1.11.0: the PBE second pass started from a new basis).
+    assert second_relax.function_kwargs["prev_dir"].uuid == first_relax.uuid
+    assert second_relax.function_kwargs["prev_dir"].attributes == (("a", "dir_name"),)
 
-    # The adaptive geometry convergence follows the SECOND relax; the final
-    # static receives the geometry it accepted (the second relax's, or its
-    # single refinement's), never the first relax's or the input structure.
+    # The final static receives the r2SCAN relax's geometry, never the
+    # pre-relaxation's or the input structure (v1.11.0: the controller's
+    # accepted geometry).
+    static_input = static.function_args[0]
+    assert static_input.uuid == second_relax.uuid
+    assert static_input.uuid != first_relax.uuid
+    assert static_input.attributes == (("a", "structure"),)
+    # It also reads that stage's directory (the existing chaining, unchanged).
+    prev_dir = static.function_kwargs["prev_dir"]
+    assert prev_dir.uuid == second_relax.uuid
+    assert prev_dir.attributes == (("a", "dir_name"),)
+    # BMD's own artifact plumbing copies nothing (unchanged policy); the copies
+    # are atomate2's own MP24 ones, WAVECAR and CHGCAR into jobs 2 and 3
+    # (BMD standard 3; v1.11.0: no stage copied charge densities or wavefunctions).
+    assert all(
+        artifact == {"write_wavecar": False, "copy_from_previous": []}
+        for artifact in flow.metadata["bmd_stage_artifacts"]
+    )
+    assert [job.function.__self__.copy_vasp_kwargs for job in flow.jobs] == [
+        {},
+        {"additional_vasp_files": ("WAVECAR", "CHGCAR")},
+        {"additional_vasp_files": ("WAVECAR", "CHGCAR")},
+    ]
+
+
+def test_the_pbe_static_after_a_two_pass_relaxation_starts_from_the_accepted_geometry():
+    # Re-pointed from Relaxed Energy (v1.11.0) to Electronic DOS, which still
+    # has the PBE two-pass relaxation and its geometry_convergence controller.
+    structure, flow = _flow("electronic_dos")
+    first_relax, second_relax, controller, static, dos = flow.jobs
+
+    assert [job.name for job in flow.jobs] == ["stage_01", "stage_02", "geometry_convergence", "stage_03", "stage_04"]
+    assert flow.metadata["bmd_stage_directories"] == (
+        "stage_01",
+        "stage_02",
+        "geometry_convergence",
+        "stage_03",
+        "stage_04",
+    )
+    assert first_relax.function_args == (structure,)
+    second_input = second_relax.function_args[0]
+    assert second_input.uuid == first_relax.uuid
+    assert second_input.attributes == (("a", "structure"),)
+
+    # The adaptive geometry convergence follows the SECOND relax; the static
+    # receives the geometry it accepted (the second relax's, or its single
+    # refinement's), never the first relax's or the input structure.
     assert controller.function_args[0].uuid == second_relax.uuid
     static_input = static.function_args[0]
     assert static_input.uuid == controller.uuid
     assert static_input.uuid != first_relax.uuid
     assert static_input.attributes == (("a", "structure"),)
-    # As for every PBE static that follows a stage, it also reads that
-    # stage's directory (the existing chaining, unchanged).
     prev_dir = static.function_kwargs["prev_dir"]
     assert prev_dir.uuid == controller.uuid  # the accepted relaxation's directory
     assert prev_dir.attributes == (("a", "dir_name"),)
+    assert dos.function_args[0].uuid == static.uuid
     # No stage copies charge densities or wavefunctions (unchanged policy).
     assert all(
         artifact == {"write_wavecar": False, "copy_from_previous": []}
@@ -234,13 +300,26 @@ def test_d3_on_every_stage_and_soc_only_on_the_final_static():
     plan = _plan(BI2SE3_POSCAR)
 
     # Always-on spin on every stage, the SOC static included (policy v8).
+    # Policy 9 / decision C: D3 is applied only to PBE relax/static stages, so
+    # none of the r2SCAN standard's (v1.11.0: dispersion on all three stages).
     assert _resolved_modifiers(plan) == [
-        ["dispersion", "spin_polarized"],
-        ["dispersion", "spin_polarized"],
-        ["dispersion", "soc", "spin_polarized"],
+        ["spin_polarized"],
+        ["spin_polarized"],
+        ["soc", "spin_polarized"],
     ]
     executables = [item["executable"] for item in plan.generated_inputs["vasp_executables"]]
     assert executables == ["vasp_std", "vasp_std", "vasp_ncl"]
+
+    # D3 on every PBE relaxation: re-pointed to Electronic DOS's two-pass PBE
+    # relaxation (v1.11.0: Relaxed Energy's). The HSE06 stages never had D3
+    # and never take SOC here.
+    dos_plan = _plan(BI2SE3_POSCAR, "electronic_dos")
+    assert _resolved_modifiers(dos_plan) == [
+        ["dispersion", "spin_polarized"],
+        ["dispersion", "spin_polarized"],
+        ["spin_polarized"],
+        ["spin_polarized"],
+    ]
 
 
 @pytest.mark.parametrize("structure", [SI_POSCAR, NIO_POSCAR, BI2SE3_POSCAR, FE_POSCAR])
@@ -253,14 +332,20 @@ def test_stages_reuse_existing_definitions_with_no_new_incar_defaults(structure)
     energy_only = _stage_material(_plan(structure, "energy_only"))
 
     assert relaxed_energy[:2] == relaxed_structure
-    # The static is the Energy only static except for its ENCUT floor: the
-    # highest relaxation cutoff the adaptive geometry convergence may accept.
-    def without_encut(material):
-        return [{**stage, "incar": {k: v for k, v in stage["incar"].items() if k != "ENCUT"}} for stage in material]
-
-    assert without_encut(relaxed_energy[2:]) == without_encut(energy_only)
-    floor = _plan(structure, "relaxed_energy").workflow_spec.stages[1].options["geometry_convergence"]["refinement_encut"]
-    assert relaxed_energy[2]["incar"]["ENCUT"] == max(energy_only[0]["incar"]["ENCUT"], floor)
+    # BMD standard 3: the static is the Energy only static exactly, ENCUT
+    # included (MP24's 680 eV, no cutoff record and no geometry_convergence
+    # floor; v1.11.0: ENCUT = max(Energy only's, the controller's refinement_encut)).
+    assert relaxed_energy[2:] == energy_only
+    assert [stage["incar"]["ENCUT"] for stage in relaxed_energy] == [r2scan_standard.ENCUT_EV] * 3
+    # KSPACING, not a KPOINTS file (v1.11.0: an explicit KPOINTS mesh); the
+    # preview shows 0.22, the first job's value, the later jobs' being set at
+    # run time from the previous job's band gap.
+    assert [stage["kpoints_text"] for stage in relaxed_energy] == [None] * 3
+    assert [stage["incar"]["KSPACING"] for stage in relaxed_energy] == [r2scan_standard.KSPACING_UNKNOWN_GAP] * 3
+    assert all(
+        "geometry_convergence" not in stage.options and "plane_wave_cutoff" not in stage.options
+        for stage in _plan(structure, "relaxed_energy").workflow_spec.stages
+    )
     assert _resolved_modifiers(_plan(structure, "relaxed_energy")) == (
         _resolved_modifiers(_plan(structure, "relaxed_structure"))
         + _resolved_modifiers(_plan(structure, "energy_only"))
@@ -279,16 +364,21 @@ def test_generated_inputs_preview_all_three_stages():
     )
     headers = [line for line in preview["incar"].splitlines() if line.startswith("# Stage")]
 
+    # BMD standard 3: the MP24 jobs (v1.11.0: three PBE stage headers).
     assert headers == [
-        "# Stage 1 - Geometry Optimisation (PBE)",
-        "# Stage 2 - Geometry Optimisation (PBE)",
-        "# Stage 3 - Static Energy (PBE)",
+        "# Stage 1 - Geometry Optimisation (PBEsol)",
+        "# Stage 2 - Geometry Optimisation (r2SCAN)",
+        "# Stage 3 - Static Energy (r2SCAN)",
     ]
     stage_texts = preview["incar"].split("# Stage ")[1:]
     assert "IBRION = 2" in stage_texts[0] and "ISIF = 3" in stage_texts[0]
     assert "IBRION = 2" in stage_texts[1] and "ISIF = 3" in stage_texts[1]
+    # MP24 relaxes: PBEsol, then r2SCAN, Gaussian smearing (BMD standard 3).
+    assert "GGA = Ps" in stage_texts[0] and "ISMEAR = 0" in stage_texts[0]
+    assert "METAGGA = R2scan" in stage_texts[1] and "ISMEAR = 0" in stage_texts[1]
     assert "NSW = 0" in stage_texts[2]
     assert "ISMEAR = -5" in stage_texts[2]
+    assert "METAGGA = R2scan" in stage_texts[2]
     assert [item["stage"] for item in preview["vasp_executables"]] == [1, 2, 3]
 
 
@@ -303,10 +393,11 @@ def test_build_page_previews_all_three_stages():
         "static",
     ]
     assert context["generated_inputs"]["incar"].count("# Stage ") == 3
+    # BMD standard 3: labels name the functional (v1.11.0: unqualified PBE labels).
     assert context["calculation"]["calculation_plan"] == [
-        "Geometry Optimisation",
-        "Geometry Optimisation",
-        "Static Energy",
+        "Geometry Optimisation (PBEsol)",
+        "Geometry Optimisation (r2SCAN)",
+        "Static Energy (r2SCAN)",
     ]
 
 
@@ -367,8 +458,9 @@ def test_one_allocation_sized_for_all_three_stages():
     estimate = relaxed_energy.submission_spec["flow_spec"]["resource_selection"]["walltime_estimate"]
     workflow_stages = [stage for stage in estimate["stages"] if not stage.get("geometry_convergence_role")]
     assert [stage["stage_type"] for stage in workflow_stages] == ["relax", "relax", "static"]
-    # Plus the worst case of the adaptive geometry convergence.
-    assert [stage["geometry_convergence_role"] for stage in estimate["stages"][3:]] == ["initial_probe", "refinement", "final_probe"]
+    # BMD standard 3: no adaptive geometry convergence, so no worst-case
+    # controller stages (v1.11.0: plus initial_probe, refinement, final_probe).
+    assert estimate["stages"] == workflow_stages
 
     # One SLURM allocation, single node, for the whole workflow.
     assert relaxed_energy.submission_spec["resources"]["nodes"] == 1
@@ -445,27 +537,31 @@ def test_browser_build_and_api_plan_resolve_the_same_relaxed_energy_digest():
 def test_energy_only_keeps_its_single_point_meaning():
     workflow = desired_output_workflow_spec("energy_only")
 
-    assert _pairs(workflow) == [("static", "pbe")]
+    # BMD standard 3: the r2SCAN static (v1.11.0: a PBE static).
+    assert _pairs(workflow) == [("static", "r2scan")]
     assert workflow.recipe == "energy_only"
     assert desired_output_label("energy_only") == "Energy only"
     assert "energy_only" in BROWSER_HIDDEN_DESIRED_OUTPUTS
     assert "energy_only" not in {option["value"] for option in calculation_form_options()["desired_outputs"]}
 
     plan = _plan(SI_POSCAR, "energy_only")
-    assert _pairs(plan.workflow_spec) == [("static", "pbe")]
+    assert _pairs(plan.workflow_spec) == [("static", "r2scan")]
     # A single-stage run is still read from the run directory itself.
     assert result_stage_directory_from_submission_spec(plan.submission_spec) is None
-    assert plan.submission_spec["label"] == "vasp_run_static"
     assert len(_stage_material(plan)) == 1
+    assert plan.submission_spec["label"] == "vasp_run_static"
 
 
 def test_custom_single_static_is_unchanged_and_stays_custom_in_the_browser():
     # A Custom static keeps exactly what the student selects; with Spin
     # Polarised selected it is the same science as the legacy single point,
     # which receives always-on spin (method considerations policy v8).
+    # BMD standard 3 / decision D1: the legacy single point is the r2SCAN
+    # static, and a Custom r2SCAN static builds the same MP24StaticMaker
+    # (v1.11.0: a Custom PBE static, now refused without a PBE analysis).
     custom = {
         "stages": [
-            {"stage_type": "static", "theory": "pbe", "modifiers": ["spin_polarized"], "options": {}}
+            {"stage_type": "static", "theory": "r2scan", "modifiers": ["spin_polarized"], "options": {}}
         ]
     }
     custom_plan = _plan(SI_POSCAR, custom=custom)
@@ -474,7 +570,7 @@ def test_custom_single_static_is_unchanged_and_stays_custom_in_the_browser():
     assert _stage_material(custom_plan) == _stage_material(legacy_plan)
     # A Custom single static is not relabelled as the hidden legacy output.
     context = main.page_context(
-        selected_workflow=WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)], recipe=None)
+        selected_workflow=WorkflowSpec([StageSpec(StageType.STATIC, Theory.R2SCAN)], recipe=None)
     )
     assert context["selected_workflow"]["desired_output"] == "custom"
     assert context["selected_workflow"]["hidden_desired_output_label"] is None
@@ -524,8 +620,10 @@ def test_relaxed_energy_is_the_only_new_identifier():
 
 
 def test_existing_desired_outputs_keep_their_stages():
-    # Every managed relaxation is the two-pass BMD Standard Geometry Relaxation.
-    assert _pairs(desired_output_workflow_spec("relaxed_structure")) == [("relax", "pbe"), ("relax", "pbe")]
+    # Relaxed Structure is the r2SCAN standard's two relaxations (BMD
+    # standard 3; v1.11.0: the PBE two-pass relaxation); the PBE analyses
+    # keep the two-pass BMD Standard Geometry Relaxation.
+    assert _pairs(desired_output_workflow_spec("relaxed_structure")) == [("relax", "pbesol"), ("relax", "r2scan")]
     assert _pairs(desired_output_workflow_spec("electronic_dos")) == [
         ("relax", "pbe"),
         ("relax", "pbe"),
@@ -550,11 +648,13 @@ def test_existing_desired_outputs_keep_their_stages():
 @pytest.mark.parametrize(
     ("stages", "expected"),
     [
-        (["relax", "relax", "static"], "custom"),
-        (["static"], "custom"),
+        # Decision D1: the r2SCAN standard's own shapes (v1.11.0: the same
+        # shapes in PBE, now refused without a PBE analysis).
+        ([("relax", "pbesol"), ("relax", "r2scan"), ("static", "r2scan")], "custom"),
+        ([("static", "r2scan")], "custom"),
         # No Custom workflow is relabelled from its stage shape (see
         # test_custom_workflow_identity.py for every shape).
-        (["relax", "relax"], "custom"),
+        ([("relax", "pbesol"), ("relax", "r2scan")], "custom"),
     ],
 )
 def test_custom_workflows_are_not_relabelled_as_relaxed_energy_or_energy_only(stages, expected):
@@ -563,7 +663,10 @@ def test_custom_workflows_are_not_relabelled_as_relaxed_energy_or_energy_only(st
     # Submit carry workflow=custom, not a managed Desired Output that would be
     # re-resolved with automatic treatments.
     custom = {
-        "stages": [{"stage_type": stage, "theory": "pbe", "modifiers": [], "options": {}} for stage in stages],
+        "stages": [
+            {"stage_type": stage, "theory": theory, "modifiers": [], "options": {}}
+            for stage, theory in stages
+        ],
         "label": None,
         "recipe": None,
     }

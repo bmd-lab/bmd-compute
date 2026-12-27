@@ -450,14 +450,16 @@ def test_build_calculation_keeps_structure_input_expanded(monkeypatch):
         structure="Si edit structure",
         fmt="poscar",
         purpose="static",
-        theory="pbe",
+        theory="r2scan",
         modifiers=None,
         cpus="24",
         memory_gb="128",
         walltime="24:00:00",
         queue="leeburton-pool",
+        # Decision D1 refuses a Custom PBE static with no PBE analysis after
+        # it; the r2SCAN static is the standard single static (v1.11.0: PBE).
         workflow_spec_json=json.dumps(
-            WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)]).to_dict()
+            WorkflowSpec([StageSpec(StageType.STATIC, Theory.R2SCAN)]).to_dict()
         ),
     )
 

@@ -466,7 +466,10 @@ def test_legacy_purpose_fields_without_a_selection_are_not_relabelled():
         _request("/build-workflow"),
         structure=BI2SE3_POSCAR,
         fmt="poscar",
-        purpose="double_relax",
+        # Decision D1 applies to legacy fields too: a lone PBE double
+        # relaxation is refused, so the legacy PBE DOS (relax, static, DOS)
+        # is used (v1.11.0: purpose="double_relax", two stages).
+        purpose="dos",
         theory="pbe",
         modifiers=None,
         cpus=None,
@@ -479,7 +482,7 @@ def test_legacy_purpose_fields_without_a_selection_are_not_relabelled():
     )
     assert response.status_code == 200, response.context.get("calculation_error")
     assert response.context["selected_workflow"]["desired_output"] == "custom"
-    assert _modifiers(response) == [[], []]
+    assert _modifiers(response) == [[], [], []]
     assert _form_fields(_render(response), "/prepare-remote")["workflow"] == "custom"
 
 

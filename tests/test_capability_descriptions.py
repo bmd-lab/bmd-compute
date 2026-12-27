@@ -267,7 +267,9 @@ def test_managed_relaxations_run_the_described_protocol_not_the_stage_defaults(v
 def test_custom_relaxations_also_use_the_resolved_cutoff_as_described():
     cutoff = PAYLOAD["protocols"]["plane_wave_cutoff"]
     assert "Custom" in cutoff["applies_to"] and cutoff["applies_to_stage_types"] == ["phonon_forces", "relax", "static"]
-    plan = _plan(custom={"stages": [_stage("relax")]})
+    # Decision D1: a lone Custom PBE relaxation is refused; it is accepted as
+    # the precursor of a PBE DOS (v1.11.0: [PBE relax]).
+    plan = _plan(custom={"stages": [_stage("relax"), _stage("static"), _stage("dos")]})
     incar = _previews(plan)[0]["input_set"].incar
     record = plan.submission_spec["flow_spec"]["workflow_spec"]["stages"][0]["options"]["plane_wave_cutoff"]
     assert incar["ENCUT"] == record["ENCUT"] == gr.resolved_encut([entry["ENMAX"] for entry in record["potcars"]])
@@ -278,8 +280,12 @@ def test_custom_relaxations_also_use_the_resolved_cutoff_as_described():
 def test_replaced_settings_are_the_ones_relaxation_incar_settings_sets():
     section = PAYLOAD["protocols"]["stage_definition_defaults"]
     replaced = section["settings_replaced_for_new_calculations"]
-    plan = _plan(desired_output="relaxed_structure")
+    # BMD standard 3: relaxed_structure is the r2SCAN standard with no cutoff
+    # record; electronic_dos keeps the PBE two-pass protocol (v1.11.0:
+    # relaxed_structure).
+    plan = _plan(desired_output="electronic_dos")
     settings = gr.relaxation_incar_settings(plan.workflow_spec, 0)
+    assert settings
     assert replaced == sorted(settings)
     stage_defaults = describe_stage("relax", "pbe")["base_bmd_incar_amendments"]["executable_defaults"]
     assert section["replaced_stage_default_values"] == {k: stage_defaults[k] for k in replaced if k in stage_defaults}
