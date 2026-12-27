@@ -6,6 +6,19 @@ decide a BMD calculation's generated inputs. Every plan records it
 versions so records written before this module stay readable without any
 backfill. A change to any number or rule owned here bumps the version.
 
+From version 3 (r2SCAN spec PR 4, decided by Lee Burton on 27 Dec 2026, "Yes,
+switch over") the standard's geometry and energy are atomate2 0.1.5's
+``MP24DoubleRelaxStaticMaker`` on pymatgen's ``MP24RelaxSet`` /
+``MP24StaticSet``, unmodified: a PBEsol pre-relax, an r2SCAN relax and an
+r2SCAN static, at MP24's ENCUT of 680 eV and ``KSPACING`` from the previous
+job's band gap (``backend.calculations.r2scan_standard``). No +U and no
+dispersion correction. The version is recorded for provenance only.
+Declared exceptions, which keep the PBE rules below: phonons (wholly PBE);
+the HSE06 electronic structure (on a PBE geometry until PR 8); the
+phase-diagram static (PBE until PR 5); Custom PBE DOS and band structure and
+their PBE precursors; the structure search's screening steps (separately
+versioned). Sections 1 and 2 below now govern only those PBE stages.
+
 This module owns three things:
 
 1. **Static Energy cutoff** (``bmd_compute.static_energy_cutoff``, decided by
@@ -52,7 +65,10 @@ BMD_STANDARD_ID = "bmd_compute.bmd_standard"
 # tetrahedron rule, D8 declared inherited defaults).
 # Version 2: the explicit small-mesh smearing rule also set by BMD for the PBE
 # Density of States (static_smearing/2); no generated input changes.
-BMD_STANDARD_VERSION = 2
+# Version 3 (r2SCAN spec PR 4, 27 Dec 2026): the r2SCAN standard (atomate2
+# MP24 makers, unmodified; MP24 POTCARs; no +U, no dispersion), with the
+# declared PBE exceptions. v1.11.0 reproduces version 2.
+BMD_STANDARD_VERSION = 3
 
 # --------------------------------------------------------------------------
 # 1. Static Energy cutoff
@@ -124,6 +140,27 @@ INHERITED_DEFAULTS: Mapping[str, Mapping[str, Any]] = {
         "value": 100,
         "applies_to": "PBE Density of States k-points (uniform mode, pymatgen reciprocal density)",
         "source": "atomate2 NonSCFSetGenerator.reciprocal_density",
+    },
+    # The r2SCAN standard (version 3): every value of MP24's sets is inherited;
+    # these are the ones the reader needs, declared so an upstream change is
+    # caught (the golden file pins the rest).
+    "mp24_encut_ev": {
+        "value": 680,
+        "applies_to": "every job of the r2SCAN standard (INCAR ENCUT)",
+        "source": "pymatgen MP24RelaxSet.yaml via MP24RelaxSet / MP24StaticSet",
+    },
+    "mp24_kspacing_without_gap": {
+        "value": 0.22,
+        "applies_to": (
+            "r2SCAN standard job without a previous band gap, or with a metallic one "
+            "(INCAR KSPACING, 1/Angstrom)"
+        ),
+        "source": "pymatgen MP24RelaxSet.yaml KSPACING; auto_kspacing for a gap below bandgap_tol",
+    },
+    "mp24_relax_EDIFFG": {
+        "value": -0.02,
+        "applies_to": "r2SCAN standard relaxations (INCAR EDIFFG, eV/Angstrom)",
+        "source": "pymatgen MP24RelaxSet.yaml",
     },
 }
 
@@ -229,7 +266,7 @@ def static_smearing_record() -> dict[str, Any]:
 # because that module imports pymatgen and the standard is also described by
 # the dependency-free capability producer. tests/test_bmd_standard.py keeps
 # the two equal.
-METHOD_CONSIDERATIONS_POLICY_VERSION = 8
+METHOD_CONSIDERATIONS_POLICY_VERSION = 9
 
 
 def sub_rules() -> dict[str, dict[str, Any]]:
@@ -242,10 +279,12 @@ def sub_rules() -> dict[str, dict[str, Any]]:
         geometry_relaxation,
         hse_band_sigma,
         phase_diagram_recipe,
+        r2scan_standard,
         static_kpoints,
     )
 
     return {
+        "r2scan_standard": {"id": r2scan_standard.PROTOCOL_ID, "version": r2scan_standard.PROTOCOL_VERSION},
         "static_energy_cutoff": {"id": STATIC_ENERGY_CUTOFF_RULE_ID, "version": STATIC_ENERGY_CUTOFF_RULE_VERSION},
         "static_smearing": {"id": STATIC_SMEARING_RULE_ID, "version": STATIC_SMEARING_RULE_VERSION},
         "plane_wave_cutoff": {
@@ -301,11 +340,45 @@ def standard_record() -> dict[str, Any]:
     }
 
 
+DECLARED_EXCEPTIONS = {
+    "phonons": "wholly PBE (relaxation and forces), MP24 POTCARs; spec section 3",
+    "hse06_electronic_structure": "HSE06 DOS and band structure; on a PBE geometry until PR 8",
+    "phase_diagram_static": "PBE static until PR 5 (phase_diagram_static/2 is MP24StaticMaker)",
+    "custom_pbe_dos_band": "Custom PBE DOS and band structure and their PBE precursors (decision D1)",
+    "structure_search_screening": "search ladder steps, separately versioned (structure_search_incar)",
+}
+
+
+def r2scan_standard_record() -> dict[str, Any]:
+    """What version 3 adopts, for the reader (spec sections 2.3, 4.1, 4.2, 4.5)."""
+
+    from backend.calculations import custodian_policy, r2scan_standard
+
+    return {
+        "id": r2scan_standard.PROTOCOL_ID,
+        "version": r2scan_standard.PROTOCOL_VERSION,
+        "workflow": "atomate2.vasp.flows.mp.MP24DoubleRelaxStaticMaker",
+        "makers": dict(r2scan_standard.ATOMATE2_MAKERS),
+        "modified": False,
+        "bmd_sets_only": ["job name", "Custodian handlers", "NCORE", "ISPIN (spin rule)", "SOC tags (SOC rule)"],
+        "encut_ev": r2scan_standard.ENCUT_EV,
+        "kspacing": "auto_kspacing from the previous job's band gap; 0.22 without one",
+        "dft_u": "none",
+        "dispersion": "none (stated limitation)",
+        "custodian": {
+            "id": custodian_policy.BMD_CUSTODIAN_POLICY_ID,
+            "version": custodian_policy.BMD_CUSTODIAN_POLICY_VERSION,
+        },
+        "declared_exceptions": dict(DECLARED_EXCEPTIONS),
+    }
+
+
 def standard_payload() -> dict[str, Any]:
     """The full description: the record plus the rules it owns."""
 
     return {
         **standard_record(),
+        "r2scan_standard": r2scan_standard_record(),
         "static_energy_cutoff": static_energy_cutoff_record(),
         "static_smearing": static_smearing_record(),
         "inherited_defaults": {
@@ -319,6 +392,7 @@ def standard_payload() -> dict[str, Any]:
 __all__ = [
     "BMD_STANDARD_ID",
     "BMD_STANDARD_VERSION",
+    "DECLARED_EXCEPTIONS",
     "INHERITED_DEFAULTS",
     "SMALL_MESH_ISMEAR",
     "STATIC_ENERGY_CUTOFF_RULE_ID",
@@ -332,6 +406,7 @@ __all__ = [
     "TETRAHEDRON_MINIMUM_KPOINTS",
     "inherited_default",
     "kpoint_count",
+    "r2scan_standard_record",
     "standard_payload",
     "standard_record",
     "static_energy_cutoff",
