@@ -677,6 +677,10 @@ Anchor: a recent PBE Au SOC static used about 15 core-hours
 Order: V0 alone first; then V1; then V2 and V3. Each step is a separate
 approval.
 
+*Single switch, 27 Dec 2026 (section 8.1):* V0 runs straight after Lee
+deploys v2.0.0, and **must be finished before students return**. v1.11.0
+is the rollback.
+
 **CuAu-1** (V7) was set aside from the PBE service and moved to this
 campaign by Lee Burton on 26 Dec 2026: "set them aside please bring them back
 for the r2scan". It runs only under the r2SCAN standard; there are no PBE runs
@@ -685,37 +689,65 @@ step, Lee's approval for each sbatch.
 
 ## 8. Versioning and in-flight work
 
-### 8.1 Versions
+### 8.1 Versions: one switch, released as v2.0.0
 
-| Identifier | Now | After |
+*Decided by Lee Burton, 27 Dec 2026.* He rejected a selectable standard:
+"if i understand i dont approve. one of the core features of bmd-compute is
+simplicity for the reader providing multiple options with unhelpful names
+like "standard 3" is against that principle. i want everything switched over
+now on the holiday break". Then, answering the terms below: "Yes, switch
+over".
+
+- **One switch, no option.** The BMD standard becomes MP24 r2SCAN,
+  unmodified, with the signed exceptions (section 3). There is no flag, no
+  selectable standard and no second set of policy versions. The version
+  number `BMD_STANDARD_VERSION = 3` is recorded for provenance only; no
+  reader-facing text calls it "standard 3".
+- **Nothing stays on the old method** except the signed exceptions: phonons
+  (PBE, `_h` lanthanide compounds refused) and PBE DOS and band structure
+  (Custom only).
+- **Release v2.0.0** carries PRs 4–7 together (section 10). The live
+  release before it, **v1.11.0** (feb3628), is the rollback.
+
+| Identifier | v1.11.0 | v2.0.0 |
 | --- | --- | --- |
-| `bmd_compute.bmd_standard` | 2 | **3** (*amended:* atomate2 0.1.5 `MP24DoubleRelaxStaticMaker` unmodified; MP24 POTCARs; +U and dispersion removed) |
-| `bmd_compute.static_energy_cutoff` | 1 (620 floor) | *amended:* not used by standard 3 (fixed 680 eV, MP24); stays for standard 2 |
-| `bmd_compute.geometry_relaxation` | 1 | *amended:* not used by standard 3 (`MP24DoubleRelaxMaker`); stays for standard 2 |
-| `bmd_compute.geometry_convergence` | 1 | *amended:* not used by standard 3 (dropped, section 2.7); stays for standard 2 |
-| method considerations | 8 | 9 (+U and dispersion not raised under standard 3) |
-| `bmd_compute.dft_u` | 1 | 1 (unchanged; no longer reached by Desired Outputs) |
-| `bmd_compute.phase_diagram_static` | 1 | 2 |
-| `bmd_compute.static_kpoints`, `static_smearing` | 1, 2 | unchanged for standard 2; *amended:* not used by standard 3 (MP24 `KSPACING`, `ISMEAR = -5`) |
-| new: `bmd_compute.functional` | — | 1 (`r2scan`, MP24 set reference, POTCAR choice) |
-| search INCAR policy | 5 | 6 |
-| search admission | 4 | 5 (steps 1–3 PBEsol without +U; the admission text changes) |
-| phonon workflow | 2 | 3: PBE pinned as the declared exception, MP24 POTCARs, `_h` lanthanide compounds refused |
-| POTCAR metadata | `potcar_enmax_PBE_64.json` | done in PR 3 (#117): `potcar_enmax_PBE_64.json` unchanged for standard 2; standard 3 reads `potcar_enmax_PBE_64_mp24.json` |
-| Custodian policy `bmd_compute.vasp` | 1 | 2 if standard 3 needs its own handler set (atomate2 defaults less `FrozenJobErrorHandler`, section 4.5) |
+| `bmd_compute.bmd_standard` | 2 | **3**, recorded only: atomate2 0.1.5 `MP24DoubleRelaxStaticMaker` unmodified; MP24 POTCARs; +U and dispersion removed |
+| `bmd_compute.static_energy_cutoff` | 1 (620 floor) | no longer reached by a Desired Output (fixed 680 eV, MP24) |
+| `bmd_compute.geometry_relaxation` | 1 | used only by the PBE phonon exception |
+| `bmd_compute.geometry_convergence` | 1 | dropped (section 2.7) |
+| method considerations | 8 | 9 (+U and dispersion not raised) |
+| `bmd_compute.dft_u` | 1 | 1, unchanged; reached only by explicit Custom PBE+U |
+| `bmd_compute.phase_diagram_static` | 1 | 2 (`MP24StaticMaker`) |
+| `bmd_compute.static_kpoints`, `static_smearing` | 1, 2 | used only by the Custom PBE DOS and band structure |
+| `bmd_compute.vasp` (Custodian) | 1 | 2 (atomate2's defaults less `FrozenJobErrorHandler`, section 4.5) |
+| automatic resources | 3 | 4 (`KSPACING` meshes counted at 0.22) |
+| search INCAR policy | 5 | 6 (steps 1–3 PBEsol, step 4 MP24Relax, step 5 MP24Static, no D3) |
+| search admission | 4 | 5 |
+| phonon workflow | 2 | 3 (PBE pinned, MP24 POTCARs, `_h` lanthanide compounds refused) |
+| POTCAR metadata | `potcar_enmax_PBE_64.json` | `potcar_enmax_PBE_64_mp24.json` for everything except the Custom PBE DOS and band structure (PR 3, #117) |
 
 Consequences:
 
-- every plan digest changes for every Desired Output; every search plan
-  digest changes; the runtime package digest changes (`backend/` files);
-- old records stay readable and rebuild exactly as recorded; nothing is
-  re-labelled, and PBE and r2SCAN energies are never compared or placed on
-  one hull (enforced by section 5's check);
-- `tests/test_bmd_standard.py` golden INCAR/KPOINTS files are regenerated
-  deliberately, with a reviewed diff;
-- release number: a change of functional is a change of what every result
-  means. Recommended: **v2.0.0**, Lee's call. Only Lee merges, tags,
-  releases and deploys.
+- **Digests move.** Every calculation plan digest, every search plan digest
+  and the runtime package digest change.
+- **Pinned values in tests move, with history.** A test that rebuilds an old
+  plan or package (the v1.3.1 search pins, the USPEX kit tests, the package
+  pins) gets the new value and a history note naming the release whose code
+  reproduces the old one: v1.11.0. No pinned value is changed silently.
+- **No stored record of a finished run is rewritten**: run records, the
+  run-record fixtures and evidence tables stay as they are. Past results
+  stay traceable through their recorded digests and the release tag; the
+  v2.0.0 code still reads them but does not rebuild them.
+- PBE and r2SCAN energies are never compared or placed on one hull
+  (section 5's check).
+- `tests/test_bmd_standard.py` golden files are regenerated deliberately,
+  with a reviewed diff.
+- **Validation after deployment.** Lee deploys v2.0.0 over the break and
+  V0 runs straight after, each sbatch approved separately. **V0 must be
+  finished before students return.** If V0 shows a blocking failure, Lee
+  redeploys v1.11.0; plans and runs made under v2.0.0 keep their recorded
+  digests.
+- Only Lee merges, tags, releases and deploys.
 
 ### 8.2 In-flight PBE work (each one Lee's call)
 
@@ -787,44 +819,50 @@ Each PR is small and separately testable; none submits anything to POWER.
      - The builder takes `--symbol-set {atomate2,mp24}`.
    - The highest new ENMAX is 429.583 eV (`Er_h`). The highest overall is
      still 499.034 eV (`Li_sv`).
-4. **The r2SCAN standard, behind a flag** (`bmd_standard` 3 selectable,
-   default still 2). *Amended 27 Dec 2026:* the standard is atomate2 0.1.5
-   `MP24DoubleRelaxStaticMaker`, built unmodified, reading
-   `potcar_enmax_PBE_64_mp24.json`; no BMD numeric override (section 2.3).
-   Files: `backend/calculations/bmd_standard.py` (standard 3 names the MP24
-   makers), `vasp_stage_definitions.py`, `theory_policy.py` (r2SCAN stages
-   from the MP24 makers), `custodian_policy.py` (atomate2 defaults less
-   `FrozenJobErrorHandler`, section 4.5), `registry.py` (r2SCAN supported
-   for Geometry Optimisation and Static Energy), `models.py` (existing
-   `Theory.R2SCAN`), `default_treatments.py` and `method_considerations.py`
-   (+U and dispersion not raised, policy 9), `dispersion.py` (no dispersion
-   under standard 3), `automatic_resources.py` (r2SCAN cost factor from V0),
-   `publication_methods/citations.json` (retire `d3_bj_r2scan`, remove
-   `ehlert2021_r2scan_d4`), `tests/test_bmd_standard.py` and golden files,
-   `docs/methodology.md`. This PR lets V0–V4 run as ordinary plans. Its
-   scope goes to the supervisor before coding.
-5. **Phase diagram v2**: `backend/calculations/phase_diagram_recipe.py`
-   (policy 2), `phase_diagram/compatibility.py` (r2SCAN, +U refusal),
-   `phase_diagram/selection.py`/`mp_source.py` (prefer MP r2SCAN geometry,
-   if question 10 says so), `page.py` label, `docs/phase_diagram.md`, tests.
-6. **USPEX**: `backend/structure_search/incar_policy.py` (policy 6,
-   *amended:* steps 1–3 PBEsol without +U as `MP24RelaxSet` with
-   `xc_functional = "PBEsol"`; step 4 `MP24RelaxMaker` without the PBEsol
-   pre-relax; step 5 `MP24StaticMaker` with gap-dependent `KSPACING`; no
-   dispersion at any step; MP24 POTCARs throughout),
-   `bridge/dispersion_check.py` and launcher (no per-candidate dispersion
-   under standard 3), `finalists.py`, admission text, golden files in
-   `tests/fixtures/structure_search/`, `docs/structure_search.md`,
-   `methodology.md` section 10.
-7. **Switch the default** to standard 3 after V0–V3 pass and Lee approves:
-   flag default, phonon exception pinned (`phonons/workflow.py`, policy 3,
-   with the `_h` lanthanide refusal),
-   website wording (section 2.5 (a), amended),
-   `docs/atomate2_capabilities.md`, `calculation_architecture.md`, README and
-   ROADMAP entries that still call r2SCAN "future". Then release (Lee).
+*Single switch, decided by Lee Burton on 27 Dec 2026 (section 8.1).* PRs 4–7
+are no longer a flag followed by a default switch. They are one switch,
+split into reviewable PRs that merge in order to `main` and end in the
+**v2.0.0** tag. Until the tag, `main` is between methods and is not
+deployed; the live service stays on v1.11.0. Each PR's scope goes to the
+supervisor before coding; only Lee merges, tags and deploys.
 
-PRs 1–3 are merged (#114, #116, #117). PR 4 is unblocked by the amendment
-of 27 Dec 2026; V0 needs PR 4.
+4a. **Spec: single switch** (docs only): this section and section 8.1.
+4b. **Record Custodian corrections and executed values**: every stage's
+    `custodian.json` corrections (`tet`, `KspacingMetalHandler`,
+    `LargeSigma`, ...) and the executed `KSPACING`, `ISMEAR`, `SIGMA` and
+    `ENCUT`, in the run record and on the result page (section 2.7).
+4. **The switch**: the three MP24 makers built unmodified (BMD sets only the
+   job name, the handlers and `NCORE`; MP24's `KPAR = 1` in the static
+   stays); `bmd_standard.py` (version 3, recorded only); Relaxed Energy,
+   Relaxed structure and Energy only on MP24; the MP24 POTCAR file; +U and
+   dispersion no longer raised (method considerations 9); Custodian policy 2;
+   automatic resources 4 (`KSPACING` meshes); the SOC treatment kept.
+5. **Phase diagram**: `phase_diagram_static/2` (`MP24StaticMaker`), the
+   r2SCAN-only compatibility check with the +U refusal, MP r2SCAN geometries
+   preferred (question 10), the gas-element label.
+6. **USPEX**: INCAR policy 6 outright (steps 1–3 PBEsol, step 4 MP24Relax
+   without the pre-relax, step 5 MP24Static, no D3, MP24 POTCARs),
+   admission 5, finalists. A design note comes first: USPEX writes KPOINTS
+   from `KresolStart`, and VASP ignores `KSPACING` when a KPOINTS file is
+   present, so the launch bridge must apply MP24's gap-dependent mesh per
+   candidate.
+7. **HSE06, phonons, website, Methods text**: HSE06 DOS and band structure
+   on the MP24 geometry; phonon workflow 3 (PBE, MP24 POTCARs, `_h`
+   lanthanide compounds refused); the website and Methods wording of
+   section 2.5 (a); `d3_bj_r2scan` retired, `ehlert2021_r2scan_d4` removed,
+   the two section 4.4 limitations as pending text; README, ROADMAP and the
+   architecture documents.
+8. **V0 tools**, kept out of the reader's way: per-site starting magnetic
+   moments as a plain structure-input field (Machine API and website),
+   recorded in the plan, for NiO and MnO AFM-II; and validation-only plans
+   for the Au/Cu ±10 % `KSPACING` check, recorded as "not the BMD standard",
+   never offered on the website and never shown as BMD results.
+
+Then Lee tags **v2.0.0** and deploys it, and V0 runs straight after, each
+sbatch approved separately. V0 must be finished before students return.
+v1.11.0 is the rollback.
+
+PRs 1–3 are merged (#114, #116, #117), and the amendment is merged (#119).
 
 ## 11. Questions for Lee
 
@@ -876,6 +914,24 @@ recommendations:
 
 Questions 1 and 4–8 below are superseded by the amendment, and question 9
 is amended; each is marked.
+
+**Single switch (Lee Burton, 27 Dec 2026).** He rejected a selectable
+standard ("if i understand i dont approve. one of the core features of
+bmd-compute is simplicity for the reader providing multiple options with
+unhelpful names like "standard 3" is against that principle. i want
+everything switched over now on the holiday break") and accepted these terms
+with "Yes, switch over":
+1. one switch, no flag and no selectable standard; the version number is
+   recorded for provenance only;
+2. pinned values in tests that rebuild old plans move, each with a history
+   note naming v1.11.0; no stored record of a finished run is rewritten;
+3. V0 runs straight after deployment, each sbatch approved separately, and is
+   finished before students return; v1.11.0 is the rollback;
+4. release v2.0.0 carries PRs 4–7 and the Methods-text changes;
+5. V0 tools kept out of the reader's way (starting moments; validation-only
+   `KSPACING` plans);
+6. `NCORE` only; the SOC treatment kept, with r2SCAN + `LSORBIT` and `LELF`
+   with SOC as V0 checks.
 
 1. **Wording of the standard.** (a) "MP r2SCAN input set (`MP24RelaxSet`),
    applied consistently, with BMD's stricter convergence settings where they
