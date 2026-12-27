@@ -114,7 +114,9 @@ def test_successful_build_reveals_the_resolved_calculation():
 
     assert response.status_code == 200
     stages = response.context["selected_workflow"]["stages"]
-    assert stages[0]["modifiers"] == ["dispersion", "soc", "spin_polarized"]  # layered Bi2Se3: D3, SOC, always-on spin
+    # Layered Bi2Se3: SOC and always-on spin. BMD standard 3: energy_only is the
+    # r2SCAN static, which never takes D3 (v1.11.0: PBE with dispersion, soc, spin).
+    assert stages[0]["modifiers"] == ["soc", "spin_polarized"]
     assert 'class="applied-treatment-chip">Spin-Orbit Coupling (SOC)</span>' in page
     assert "<h3>Method Considerations</h3>" in page
     assert "Spin-orbit coupling (SOC) has been included automatically" in page
@@ -209,7 +211,9 @@ def test_prepare_and_submit_failures_redisplay_the_requested_selection(route, mo
 
 
 def test_custom_workflow_shows_user_options_without_automatic_treatments():
-    custom = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)], recipe="custom")
+    # D1: a lone Custom PBE static is refused, so the Custom static is r2SCAN
+    # (v1.11.0: a PBE static).
+    custom = WorkflowSpec([StageSpec(StageType.STATIC, Theory.R2SCAN)], recipe="custom")
     response = build(workflow="custom", workflow_spec=custom)
     page = markup(response)
 

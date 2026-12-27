@@ -111,9 +111,15 @@ def test_the_public_table_names_only_reference_systems(rows):
 @pytest.mark.parametrize(
     ("structure", "workflow", "coverage"),
     [
-        (SI_POSCAR, "energy_only", "calibrated"),
-        (SI40_POSCAR, "energy_only", "extrapolated"),
+        # The PBE calibration covers PBE stages; BMD standard 3 made energy_only
+        # the r2SCAN static, so the PBE static is the phase-diagram static
+        # (v1.11.0: energy_only).
+        (SI_POSCAR, "phase_diagram_static", "calibrated"),
+        (SI40_POSCAR, "phase_diagram_static", "extrapolated"),
         (SI_POSCAR, "electronic_dos", "fallback"),
+        # The r2SCAN static has no memory model: 128 GB fallback (automatic
+        # resources 4; v1.11.0: energy_only was the calibrated PBE static).
+        (SI_POSCAR, "energy_only", "fallback"),
     ],
 )
 def test_the_page_marks_how_far_the_resources_rest_on_measurements(structure, workflow, coverage):
@@ -136,7 +142,8 @@ def test_the_coverage_line_is_rendered_for_automatic_resources():
             walltime="",
             queue=None,
             workflow_spec_json=None,
-            workflow="energy_only",
+            # The PBE static (BMD standard 3; v1.11.0: energy_only, now r2SCAN).
+            workflow="phase_diagram_static",
             method=None,
         )
     html = response.body.decode()

@@ -290,11 +290,14 @@ def test_keyboard_order_follows_the_visual_order():
 
 
 def test_custom_workflow_keyboard_order_reaches_advanced_options_before_resources():
+    # D1: a lone Custom PBE static is refused, so the Custom static is r2SCAN
+    # (v1.11.0: a PBE static).
     workflow = soc_cases.WorkflowSpec(
-        [soc_cases.StageSpec(soc_cases.StageType.STATIC, soc_cases.Theory.PBE)],
+        [soc_cases.StageSpec(soc_cases.StageType.STATIC, soc_cases.Theory.R2SCAN)],
         recipe="custom",
     )
     response = soc_cases.build_route(soc_cases.SI_POSCAR, workflow="custom", workflow_spec=workflow)
+    assert response.status_code == 200
     order = controls(calculation_form(response.template.render(response.context))).focus_order
 
     assert order.index("workflow") < order.index("stage-theory") < order.index("modifier:soc")
