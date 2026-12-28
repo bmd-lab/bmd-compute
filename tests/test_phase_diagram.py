@@ -946,6 +946,7 @@ def test_static_output_reader_feeds_the_compatibility_check(tmp_path, monkeypatc
     assert outputs["convergence_assessment"] == {
         "status": "not_assessed", "defect": True, "reason": "converged_electronic not reported"}
     assert on_hull == [] and excluded[0].reasons == ["Convergence not assessed (BMD defect): converged_electronic not reported"]
+    monkeypatch.setattr(StubVasprun, "__init__", original)
     # No KSPACING in the INCAR: vasprun's default 0.5 is never taken for MP24's.
     outputs_default, (_on_hull, excluded) = read({"METAGGA": "R2scan", "ENCUT": 680.0, "ISPIN": 2})
     assert outputs_default["incar_kspacing"] is None and excluded[0].reasons == [REASON_KPOINTS]

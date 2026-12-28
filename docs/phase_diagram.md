@@ -48,14 +48,18 @@ structure came from (provenance only).
 
 ## Workflow
 
-1. **Unlock.** Phase diagram is locked for a compound until it has a completed
-   BMD calculation whose final relaxation is the BMD standard r2SCAN
-   relaxation (`r2scan_standard` job `relax`: Relaxed Energy, Relaxed
+1. **Unlock.** Phase diagram is locked for a compound until it has an ended
+   BMD calculation (any SLURM state) whose final relaxation is the BMD standard
+   r2SCAN relaxation, converged by VASP, (`r2scan_standard` job `relax`: Relaxed Energy, Relaxed
    structure, or a Custom PBEsol -> r2SCAN pair). The user starts from that
    job ID (`/phase-diagram`, or the link on the finished relaxation's
    results); the link is shown only on jobs that can unlock it. The CONTCAR of
-   that r2SCAN relaxation is used as-is. Before spec PR 5 the PBE Standard
-   Geometry Relaxation unlocked it (`phase_diagram_static/1`).
+   that r2SCAN relaxation is used as-is, and the hull marks the state its job
+   ended in (Q3, Lee Burton, 28 Dec 2026: a TIMEOUT job's converged r2SCAN
+   relaxation is on the hull, marked TIMEOUT; an unconverged one gives "VASP did
+   not converge this stage (...); no result is provided"). Up to v1.11.0 only
+   a COMPLETED job with exit code 0:0 unlocked. Before spec PR 5 the PBE
+   Standard Geometry Relaxation unlocked it (`phase_diagram_static/1`).
 2. **Competing phases.** Materials Project `summary.search` over every
    subsystem with `theoretical=False`; MP-relaxed structures as served, as-is.
    - Duplicates within a composition are merged with `StructureMatcher`
@@ -80,9 +84,15 @@ structure came from (provenance only).
    LHFCALC) with no +U, uses MP24's KSPACING with no KPOINTS file, is
    spin-polarised, has no dispersion and records the recipe policy.
 5. **Track** with the existing attempt lookup ("Refresh status").
-6. **Hull** once every member has finished or failed: the finished statics
-   are read on POWER (read-only), checked for compatibility and combined with
-   pymatgen's `PhaseDiagram`. Raw energies, no correction scheme. Per run:
+6. **Hull** once every member's job has ended: the static of every ended job,
+   in any SLURM state, is read on POWER (read-only), one section per static
+   with a 300 s silence limit (a static not read in time is read at the next
+   refresh), and each row shows the state its job ended in. A static VASP did
+   not converge is listed with "VASP did not converge this stage (electronic:
+   NELM reached); no result is provided" and no values (28 Dec 2026; up to
+   v1.11.0 only SUCCESS jobs were read, within 300 s and 16 MiB in all). The
+   statics are checked for compatibility and combined with pymatgen's
+   `PhaseDiagram`. Raw energies, no correction scheme. Per run:
    recipe policy 2 (a policy-1 static is excluded as "functional is not r2SCAN
    (earlier BMD standard)"), METAGGA R2SCAN with GGA unset and no LHFCALC, no
    `LDAU` ("r2SCAN standard runs carry no +U"), no `IVDW`, spin-polarised,

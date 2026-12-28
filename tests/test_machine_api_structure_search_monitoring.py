@@ -1089,7 +1089,7 @@ def test_the_runtime_package_is_the_reviewed_one():
     the never-called ``phonons/task_set.py`` and ``phonons/working_structure.py`` removed: 85 files,
     ``5b3b2c4b…`` (computed on Linux; before it 87 files, ``214900dd…``). Then finalist selection policy 2
     (28 Dec 2026, Lee Burton: BMD groups no finalists; ``finalists`` without StructureMatcher): 85 files,
-    ``ae89a222…`` (computed on Linux). Then no caps on USPEX tables or Custodian corrections (audit items 16 and 21, 28 Dec 2026; ``structure_search.results``, ``remote_result_parser``): 85 files, ``79b8ea7f…`` (computed on Linux). Then non-finite phonon values dropped point by point (audit item 14, 28 Dec 2026; ``remote_result_parser``): 85 files, ``92ea28c9…`` (computed on Linux). Then results of ended jobs read stage by stage by VASP's own verdict, in sections (item 1, 28 Dec 2026; ``remote_result_parser``): 85 files, ``07b632be…`` (computed on Linux).
+    ``ae89a222…`` (computed on Linux). Then no caps on USPEX tables or Custodian corrections (audit items 16 and 21, 28 Dec 2026; ``structure_search.results``, ``remote_result_parser``): 85 files, ``79b8ea7f…`` (computed on Linux). Then non-finite phonon values dropped point by point (audit item 14, 28 Dec 2026; ``remote_result_parser``): 85 files, ``92ea28c9…`` (computed on Linux). Then results of ended jobs read stage by stage by VASP's own verdict, in sections (item 1, 28 Dec 2026; ``remote_result_parser``): 85 files, ``07b632be…`` (computed on Linux). Then the success-only results gate removed (R1, 28 Dec 2026; ``results``): 85 files, ``11c269ef…`` (computed on Linux).
     Attempts staged with an earlier
     package are refused with ``runtime_package_changed`` and need a new attempt ID.
     """
@@ -1099,7 +1099,7 @@ def test_the_runtime_package_is_the_reviewed_one():
     manifest = build_runtime_package_manifest()
     assert len(manifest) == 85
     assert runtime_package_manifest_digest(manifest) == (
-        "07b632be6a197d40228e58dcca35c802a5d679db449ca9f29f8187dcd4f787c5")
+        "11c269ef3e87c8b6670407f78041cdc35f2b7fee6eab61d27315e0c3d4417ac0")
 
 
 def test_scancel_command_takes_only_a_numeric_job_id():
