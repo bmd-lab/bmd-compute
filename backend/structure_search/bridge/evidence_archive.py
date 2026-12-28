@@ -160,7 +160,7 @@ def build_record(*, request_id: str, step: int, calcfold: Path, created: int | N
     per-candidate lines the launcher appended, if any: MAGMOM, and IVDW under INCAR policy v5) were added the
     same way, and so was ``launch.dispersion_decision`` (INCAR policy v5 only, no longer written: the
     per-candidate DFT-D3 decision of the last relaxation: observation, trigger, applied, INCAR effect;
-    finalists.py still reads it from such records). INCAR policy 6 adds ``launch.kspacing_decision``
+    the search's Methods text still reads it from such records). INCAR policy 6 adds ``launch.kspacing_decision``
     (where this step's KSPACING came from), ``launch.corrections`` (each Custodian check of the step's runs:
     corrections, backups, logs; the record's ``step_log`` is then the final run's) and ``launch.next_kspacing``
     (the next step's KSPACING computed from this step). These keys are additive

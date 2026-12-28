@@ -321,7 +321,7 @@ def _specific(tmp_path, plan) -> Path:
     return specific
 
 
-def _search(tmp_path, plan, control, *, structures=1):
+def _search(tmp_path, plan, control, *, structures=1, **settings):
     from test_structure_search_bridge_end_to_end_fake import BRIDGE
 
     rig = _rig(tmp_path / "rig", control)
@@ -330,7 +330,7 @@ def _search(tmp_path, plan, control, *, structures=1):
         [sys.executable, str(BRIDGE_FIXTURES / "fake_uspex.py"), "--search-dir", str(rig.search),
          "--bridge", BRIDGE, "--structures", str(structures), "--steps", "5", "--parallel", "1",
          "--specific", str(_specific(tmp_path, plan))],
-        rig.bridge_environment(), rig.search, rig.settings(max_parallel=1, **launch),
+        rig.bridge_environment(), rig.search, rig.settings(max_parallel=1, **launch, **settings),
         master_log=rig.root / "master.log",
     )
     assert status == 0, (rig.root / "master.log").read_text()
@@ -409,6 +409,107 @@ def test_a_step_that_reaches_custodians_maximum_is_failed_and_withheld(tmp_path,
     (step5,) = [record for record in records if record["step"] == 5]
     assert step5["launch"]["status"] == EXIT_CORRECTIONS_FAILED and step5["final_relaxed_structure"] is False
     assert "maximum of 5 corrections" in step5["launch"]["reason"]
+
+
+def test_a_step_that_reaches_custodians_maximum_is_withheld_with_step_validity_off(tmp_path, plan):
+    # The pilot path (--no-step-validity) judges no step, but a step Custodian could not complete
+    # (status 125) never counts: USPEX must not read its OUTCAR or CONTCAR.
+    rig, results = _search(tmp_path, plan, {"gap": {"*": 1.0}, "messages": {"CalcFold1:5": [[TET]] * 9}},
+                           step_validity=False)
+    (result,) = results.values()
+    assert result["exit_codes"] == [0, 0, 0, 0, EXIT_CORRECTIONS_FAILED]
+    calcfold = rig.search / "CalcFold1"
+    assert not (calcfold / "OUTCAR").exists() and not (calcfold / "CONTCAR").exists()
+    (verdict,) = [json.loads(line) for line in (calcfold / "bmd_step_validity.jsonl").read_text().splitlines()]
+    assert "maximum of 5 corrections" in verdict["corrections_failed"]
+    assert {entry["name"] for entry in verdict["files"] if entry.get("withheld_as")} >= {"OUTCAR", "CONTCAR"}
+
+
+# A check child (Custodian's or the KSPACING check) that takes its time: it records when it started
+# and ended, and then reports what CHECK_REPORT says.
+SLOW_CHECK = """import json, pathlib, sys, time
+marks = pathlib.Path(sys.argv[1])
+(marks / "check_started").write_text(str(time.time()))
+time.sleep(float(sys.argv[2]))
+(marks / "check_ended").write_text(str(time.time()))
+print(json.dumps({REPORT}))
+"""
+NOTHING_FIRED = {"status": "checked", "corrections": [], "state": {}, "backups": []}
+ONE_CORRECTION = {"status": "checked", "corrections": [{"handler": "custodian.vasp.handlers.VaspErrorHandler",
+                                                        "errors": ["tet"], "actions": [{"dict": "INCAR"}]}],
+                  "state": {}, "backups": []}
+
+
+def _launcher_with_a_slow_check(tmp_path, control, report, seconds, **settings):
+    from test_structure_search_bridge_end_to_end_fake import Rig
+
+    rig = Rig(tmp_path / "rig", control=control)
+    script = tmp_path / "slow_check.py"
+    script.write_text(SLOW_CHECK.replace("{REPORT}", repr(report)))
+    rule = _correction_rule({"steps": [1], "max_corrections": 5})
+    event = rig.start_launcher_thread(rig.settings(
+        corrections=rule, check_python=[sys.executable, str(script), str(tmp_path), str(seconds)], **settings))
+    return rig, event
+
+
+def _request_id(rig, calcfold: str) -> str:
+    rig.wait_for(lambda: any(entry["event"] == "started_step" and entry["calcfold"].endswith(calcfold)
+                             for entry in rig.journal()))
+    return next(entry["id"] for entry in rig.journal()
+                if entry["event"] == "started_step" and entry["calcfold"].endswith(calcfold))
+
+
+def _cancel(rig, request_id: str, status: int) -> None:
+    from backend.structure_search.bridge import protocol
+
+    (rig.spool / protocol.CANCEL_DIR / request_id).write_text(f"status={status}\n")
+
+
+def _ended(pid: int) -> bool:
+    """True once ``pid`` has exited (gone, or a zombie its parent has not collected yet)."""
+
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except FileNotFoundError:
+        return True
+    return stat.rsplit(")", 1)[1].split()[0] in ("Z", "X")
+
+
+def test_a_cancel_for_another_step_is_acted_on_during_a_slow_check(tmp_path):
+    # CalcFold1's step 1 finishes and is checked for 8 s; CalcFold2's step 1 runs on. A cancel for
+    # CalcFold2 during that check is acted on at once: its step is stopped and killed, not 8 s later.
+    rig, event = _launcher_with_a_slow_check(tmp_path, {"sleep": 0.05, "ignore_term": ["CalcFold2:1"]},
+                                             NOTHING_FIRED, 8, kill_grace_seconds=0.5)
+    first = rig.start_bridge(rig.calcfold("CalcFold1"))
+    second = rig.start_bridge(rig.calcfold("CalcFold2"))
+    other = _request_id(rig, "CalcFold2")
+    rig.wait_for(lambda: (tmp_path / "check_started").exists())
+    _cancel(rig, other, 124)
+    # CalcFold2's fake VASP ignores SIGTERM, so it ends only by the SIGKILL escalation.
+    # Killed, it stays a zombie until the loop collects it after the check, so its state is read.
+    (pid,) = [record["pid"] for record in rig.srun_records() if record["key"] == "CalcFold2:1"]
+    rig.wait_for(lambda: _ended(pid), timeout=5)
+    assert not (tmp_path / "check_ended").exists()  # still checking CalcFold1 when CalcFold2 was killed
+    assert any(entry["event"] == "cancel" and entry["id"] == other for entry in rig.journal())
+    first.communicate(timeout=30)
+    second.communicate(timeout=30)
+    assert first.returncode == 0 and second.returncode == 124
+    rig.join(event)
+    assert rig.done(other)["status"] == "124"
+
+
+def test_a_step_cancelled_while_it_is_checked_is_not_run_again(tmp_path):
+    rig, event = _launcher_with_a_slow_check(tmp_path, {"sleep": 0.05}, ONE_CORRECTION, 4)
+    bridge = rig.start_bridge(rig.calcfold("CalcFold1"))
+    request_id = _request_id(rig, "CalcFold1")
+    rig.wait_for(lambda: (tmp_path / "check_started").exists())
+    _cancel(rig, request_id, 124)
+    bridge.communicate(timeout=30)
+    assert bridge.returncode == 124
+    rig.join(event)
+    assert len([record for record in rig.srun_records() if record["key"] == "CalcFold1:1"]) == 1
+    assert rig.done(request_id)["status"] == "124"
+    assert [entry["event"] for entry in rig.journal() if entry["event"] in ("cancel", "rerun_step")] == ["cancel"]
 
 
 def test_a_step_3_without_a_readable_gap_refuses_step_4(tmp_path, plan):

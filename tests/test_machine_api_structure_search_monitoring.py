@@ -1052,7 +1052,11 @@ def test_the_runtime_package_is_the_reviewed_one():
     launcher's per-candidate KSPACING and Custodian corrections (non-collinear and DFT-D3 paths removed), MP24
     POTCARs (``potcar``, ``geometry_relaxation``), and the composition-only treatment resolver removed
     (``default_treatments``, ``method_considerations``), and the preview ladder showing KSPACING on steps 3-5 (``prediction_plan``): 88 files, ``fa04caa3…`` (computed on Linux; v1.11.0
-    (feb3628) reproduces ``594603c9…``).
+    (feb3628) reproduces ``594603c9…``); then, in review, the launcher keeps acting on cancel files and the
+    SIGKILL escalation while a check child runs, beats between steps that finish together, withholds a
+    status-125 step's outputs with step validity off, and the finalists' unused ``step4_dispersion`` parameter is removed (``launcher``, ``finalists``,
+    ``evidence_archive``'s docstring): still 88 files, ``e00422b4…`` (computed on Linux; v1.11.0 (feb3628)
+    reproduces ``594603c9…``).
     Attempts staged with an earlier
     package are refused with ``runtime_package_changed`` and need a new attempt ID.
     """
@@ -1062,7 +1066,7 @@ def test_the_runtime_package_is_the_reviewed_one():
     manifest = build_runtime_package_manifest()
     assert len(manifest) == 88
     assert runtime_package_manifest_digest(manifest) == (
-        "fa04caa35204225dd630593ac7d80b36badc3399fcae08358a07d30cdfc51d65")
+        "e00422b4a61fc284fcbe9d06b52fb74cfe3cda7a9ea44c8edd68a489c24061ff")
 
 
 def test_scancel_command_takes_only_a_numeric_job_id():

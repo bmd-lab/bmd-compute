@@ -1079,6 +1079,19 @@ class Launcher:
             )
             self._last_heartbeat = now
 
+    def _check_beat(self) -> None:
+        """Keep the loop's time-critical parts going while a check child runs (called about once a second).
+
+        A Custodian or KSPACING check can take up to ``check_timeout_seconds``. Meanwhile the
+        heartbeat is written, cancel files are acted on and the SIGKILL escalation proceeds, as in a
+        pass of the loop. Steps that finish meanwhile are collected after the check, by the loop:
+        reaping here would nest one step's corrections inside another's.
+        """
+
+        self._beat()
+        self._handle_cancellations()
+        self._escalate_kills()
+
     def _handle_cancellations(self) -> None:
         for path in sorted((self.spool / protocol.CANCEL_DIR).iterdir()):
             request_id = path.name
@@ -1097,14 +1110,23 @@ class Launcher:
                 self.journal("cancel", id=request_id, status=status)
             path.unlink(missing_ok=True)
 
-    def _reap(self) -> None:
+    def _escalate_kills(self) -> None:
+        """SIGKILL every step still running past its ``kill_at`` (SIGTERM plus ``kill_grace_seconds``)."""
+
         now = time.monotonic()
+        for running in list(self._running.values()):
+            if running.kill_at is not None and now >= running.kill_at and not running.killed:
+                _signal_group(running.process, signal.SIGKILL)
+                running.killed = True
+
+    def _reap(self) -> None:
+        self._escalate_kills()
         for request_id, running in list(self._running.items()):
+            # Finishing a step commits its evidence (several fsyncs). When several steps end together,
+            # the heartbeat is kept fresh between them, so waiting bridges do not take the launcher as lost.
+            self._beat()
             returncode = running.process.poll()
             if returncode is None:
-                if running.kill_at is not None and now >= running.kill_at and not running.killed:
-                    _signal_group(running.process, signal.SIGKILL)
-                    running.killed = True
                 continue
             self._record_return(request_id, running, returncode)
             if self._correct_and_rerun(request_id, running):
@@ -1154,7 +1176,7 @@ class Launcher:
         calcfold = running.calcfold
         result, error = _run_check(self.settings.check_python, rule["module"],
                                    [str(calcfold), str(running.log_path), json.dumps(running.custodian_state)],
-                                   cwd=calcfold, timeout=self.settings.check_timeout_seconds, beat=self._beat)
+                                   cwd=calcfold, timeout=self.settings.check_timeout_seconds, beat=self._check_beat)
         entry = {"id": request_id, "step": running.request.step, "run": running.run,
                  "log": None if running.log_path is None else running.log_path.name}
         if result is None or result.get("status") != "checked":
@@ -1194,6 +1216,8 @@ class Launcher:
         self.journal("corrections", **entry)
         if running.corrections_failed is not None or not entry.get("corrections"):
             return False
+        if running.stop_status is not None:
+            return False  # cancelled while it was being checked: not run again
         return self._rerun(request_id, running)
 
     def _rerun(self, request_id: str, running: _RunningStep) -> bool:
@@ -1252,7 +1276,9 @@ class Launcher:
         reason = running.stop_reason
         validity = None
         validity_line = None
-        if self.settings.step_validity:
+        if self.settings.step_validity or running.corrections_failed is not None:
+            # A step Custodian's corrections could not complete never counts: its outputs are withheld
+            # even with step validity off (the pilot path), so USPEX cannot read them.
             validity, validity_line = self._check_validity(request_id, running, returncode,
                                                            withhold_reason=running.corrections_failed)
             if validity["classification"] != step_validity.VALID:
@@ -1271,7 +1297,7 @@ class Launcher:
                 running.next_kspacing = next_step_kspacing_record(
                     running.calcfold, next_step, module=kspacing["module"], request_id=request_id,
                     command=self.settings.check_python, timeout=self.settings.check_timeout_seconds,
-                    beat=self._beat)
+                    beat=self._check_beat)
             except OSError as exc:
                 # The next step finds no record and is refused (status 126); this step still counts.
                 running.next_kspacing = {"status": "record_not_written", "error": f"{type(exc).__name__}: {exc}"}
@@ -1624,7 +1650,8 @@ class Launcher:
         if running.stop_status is None:
             running.stop_status = status
             running.stop_reason = reason
-        if running.kill_at is None:
+        if running.kill_at is None and running.returned is None:
+            # A process seen to exit is not signalled: its process group may be gone and its id reused.
             _signal_group(running.process, signal.SIGTERM)
             running.kill_at = time.monotonic() + self.settings.kill_grace_seconds
 

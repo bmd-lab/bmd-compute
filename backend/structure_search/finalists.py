@@ -60,8 +60,8 @@ def final_evaluation_record() -> dict[str, Any]:
         "search_energies": "search-grade fitness only; never reported as final energies",
         "geometry_dispersion": (
             "INCAR policy 6: no step carries DFT-D3 (r2SCAN standard spec section 4.2). Searches of INCAR "
-            "policy 5 ran the last relaxation (step 4) of 0D/2D candidates with DFT-D3(BJ); a finalist's "
-            "origin records that decision (step4_dispersion) when it is passed"
+            "policy 5 ran the last relaxation (step 4) of 0D/2D candidates with DFT-D3(BJ), recorded in each "
+            "step's evidence (launch.dispersion_decision)"
         ),
         "soc_start_moments": {
             "rule": "SOC statics start from pymatgen's default moments (method considerations v8) and VASP "
@@ -105,7 +105,6 @@ def final_evaluation_request(
     plan_digest: str,
     individual_id: int,
     search_energy_ev: float | None = None,
-    step4_dispersion: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The ordinary BMD Compute request for one finalist, and its origin.
 
@@ -114,11 +113,6 @@ def final_evaluation_request(
     ``main.plan_calculation_request(**request)`` plans it as it plans any
     structure. ``origin`` links it to the search (plan digest, individual,
     structure SHA-256) and labels the search energy as search-grade.
-    ``step4_dispersion`` is the launcher's ``dispersion_decision`` for the
-    candidate's last relaxation of a search of INCAR policy v5, when known:
-    the origin then says whether the geometry is PBE-D3-relaxed (0D/2D) or
-    PBE-relaxed. INCAR policy 6 writes no such decision (no step carries
-    DFT-D3).
     """
 
     text = structure_text(structure)
@@ -133,9 +127,6 @@ def final_evaluation_request(
             "structure_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
             "search_energy_ev": search_energy_ev,
             "search_energy_grade": "search-grade fitness, not a final energy",
-            **({"step4_dispersion": dict(step4_dispersion),
-                "geometry": "PBE-D3-relaxed (0D/2D)" if step4_dispersion.get("applied") else "PBE-relaxed"}
-               if step4_dispersion is not None else {}),
         },
     }
 

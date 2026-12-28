@@ -145,9 +145,10 @@ def test_a_search_energy_is_never_the_final_energy():
 
 
 # Moved from tests/test_structure_search_per_candidate_dispersion.py (removed with
-# INCAR policy 6, USPEX PR D): the finalist record and the origin's reader of a
-# policy-5 search's step-4 DFT-D3 decision stay. The record's text changed for
-# policy 6 (v1.11.0, feb3628, described the policy-5 D3 rule as current).
+# INCAR policy 6, USPEX PR D): the finalist record stays; its text changed for
+# policy 6 (v1.11.0, feb3628, described the policy-5 D3 rule as current). The
+# origin's step4_dispersion parameter, which no caller passed, was removed in
+# review with its test (test_the_origin_says_how_the_geometry_was_relaxed).
 
 def test_the_finalist_record_states_the_d3_rule_and_that_stripping_is_pending():
     record = finalists.final_evaluation_record()
@@ -156,19 +157,3 @@ def test_the_finalist_record_states_the_d3_rule_and_that_stripping_is_pending():
     assert "MP24's r2SCAN relaxation" in record["geometry"]
     assert record["final_static_dispersion"]["status"] == "applied"
     assert "phase_diagram_static" in record["final_static_dispersion"]["recipe"]
-
-
-def test_the_origin_says_how_the_geometry_was_relaxed():
-    from pymatgen.core import Lattice, Structure
-
-    two_d = "dispersion.two_dimensional_connectivity"
-    structure = Structure(Lattice.cubic(4.08), ["Au"] * 4, [[0, 0, 0], [0.5, 0.5, 0], [0.5, 0, 0.5], [0, 0.5, 0.5]])
-    with_d3 = finalists.final_evaluation_request(structure, plan_digest="sha256:" + "0" * 64, individual_id=3,
-                                                 step4_dispersion={"applied": True, "trigger": two_d})
-    without = finalists.final_evaluation_request(structure, plan_digest="sha256:" + "0" * 64, individual_id=3,
-                                                 step4_dispersion={"applied": False, "trigger": "none"})
-    unknown = finalists.final_evaluation_request(structure, plan_digest="sha256:" + "0" * 64, individual_id=3)
-    assert with_d3["origin"]["geometry"] == "PBE-D3-relaxed (0D/2D)"
-    assert without["origin"]["geometry"] == "PBE-relaxed"
-    assert "step4_dispersion" not in unknown["origin"]
-    assert with_d3["request"] == without["request"] == unknown["request"]
