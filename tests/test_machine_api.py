@@ -906,7 +906,7 @@ def test_planning_performs_no_remote_ssh_slurm_or_file_writing_operation(client,
     import backend.paramiko_remote as paramiko_remote
     import backend.remote_runtime as remote_runtime
 
-    for name in ("prepare_remote_submission", "submit_remote_workflow", "monitor_job", "monitor_submitted_job", "load_results_for_completed_job"):
+    for name in ("prepare_remote_submission", "submit_remote_workflow", "monitor_job", "monitor_submitted_job", "load_results_for_ended_job"):
         monkeypatch.setattr(main, name, _unreachable)
     monkeypatch.setattr(remote_runtime, "connected_remote_runner", _unreachable)
     monkeypatch.setattr(paramiko_remote.ParamikoRemoteRunner, "connect", _unreachable)

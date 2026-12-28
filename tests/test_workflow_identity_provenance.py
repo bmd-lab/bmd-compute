@@ -265,7 +265,7 @@ def intercepted(monkeypatch):
 
     monkeypatch.setattr(main, "prepare_remote_submission", fake_prepare)
     monkeypatch.setattr(main, "submit_remote_workflow", fake_submit)
-    monkeypatch.setattr(main, "load_results_for_completed_job", lambda *a, **k: None)
+    monkeypatch.setattr(main, "load_results_for_ended_job", lambda *a, **k: None)
     return captured
 
 
@@ -775,10 +775,10 @@ def test_resume_without_a_recoverable_workflow_suppresses_it(remote, case):
 def test_resume_results_loading_is_unchanged(remote, monkeypatch):
     remote(BoundaryRunner(_record(_plan_spec(SI_POSCAR, desired_output="energy_only"))))
     calls = []
-    monkeypatch.setattr(main, "monitoring_indicates_success", lambda result: True)
+    monkeypatch.setattr(main, "job_has_ended", lambda result: True)
     monkeypatch.setattr(
         main,
-        "load_results_for_completed_job",
+        "load_results_for_ended_job",
         lambda monitoring_result: calls.append(monitoring_result) or None,
     )
     _resume(load_results="true")

@@ -658,9 +658,17 @@ separately by Custodian.
   configurable default.
 - A workflow runs in one SLURM allocation. Reaching the walltime (`TIMEOUT`)
   or any failure ends the run as failed.
-- Results are loaded only for a completed run, from its final stage. Partial
-  results of a failed run are not loaded, although completed stage directories
-  remain on disk.
+- Results are read for a job in any state SLURM ended it in (for example
+  `COMPLETED`, `FAILED`, `CANCELLED` or `TIMEOUT`), stage by stage. A stage is
+  finished when its `vasprun.xml` parses completely. A finished stage VASP
+  converged (pymatgen's `converged_electronic`, and `converged_ionic` for
+  relaxations) returns its values; one VASP did not converge returns no values,
+  only "VASP did not converge this stage (electronic: NELM reached / ionic: NSW
+  reached); no result is provided", naming the part that failed. Without a
+  readable verdict the values are returned marked "Convergence not assessed
+  (BMD defect): <reason>". The page states the state the job ended in (Lee
+  Burton, 28 Dec 2026; up to v1.11.0 results were loaded only for a completed
+  run, from its final stage).
 - Running again is a new submission attempt in a new run directory; completed
   stages are not reused. Continuing a workflow across allocations is not part
   of v1.

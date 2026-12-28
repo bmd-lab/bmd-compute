@@ -48,15 +48,44 @@ RELAXATION_IBRION = (1, 2, 3)
 # the tetrahedron method by Gaussian smearing when a mesh has fewer than four
 # k-points), so the result shows it instead of leaving it in a file on POWER.
 STAGE_EXECUTION_SCHEMA = "bmd_compute.stage_execution"
-STAGE_EXECUTION_SCHEMA_VERSION = 1
+# Version 2 (28 Dec 2026) adds each stage's ``outcome`` (see stage_outcome).
+# Up to v1.11.0 (feb3628) records were version 1, without outcomes; the page
+# still reads them.
+STAGE_EXECUTION_SCHEMA_VERSION = 2
 # Context key carrying the ordered stage directories (list of
 # {"stage": 1-based index, "name": directory name, "directory": path,
 # "stage_type": value}).
 STAGE_DIRECTORIES_CONTEXT_KEY = "stage_directories"
 EXECUTED_INCAR_KEYS = ("ENCUT", "KSPACING", "ISMEAR", "SIGMA")
 CUSTODIAN_LOG_FILENAME = "custodian.json"
+# The files of the reported stage whose absence is listed in the result.
+_REQUIRED_RESULT_KEYS = ("contcar", "outcar", "vasprun")
 # Stages whose directory holds no single VASP run (Phonopy task sets).
 _STAGE_TYPES_WITHOUT_SINGLE_RUN = ("phonon_forces",)
+# What a stage returns (Lee Burton, 28 Dec 2026). A stage is finished when its
+# vasprun.xml parses completely. A finished stage VASP converged returns its
+# values. A finished stage VASP did not converge (pymatgen's
+# ``converged_electronic``, and ``converged_ionic`` for relaxation stages only)
+# returns no values, only not_converged_statement() naming the part that failed.
+# When VASP's output gives no readable verdict, the values are returned with
+# "Convergence not assessed (BMD defect): <reason>".
+STAGE_CONVERGED = "converged"
+STAGE_NOT_CONVERGED = "not_converged"
+STAGE_NOT_FINISHED = "not_finished"
+STAGE_NOT_ASSESSED = "not_assessed"
+STAGE_RELAXATION_TYPES = ("relax",)
+NOT_CONVERGED_ELECTRONIC = "electronic: NELM reached"
+NOT_CONVERGED_IONIC = "ionic: NSW reached"
+# The parser's output is a sequence of sections, each printed and flushed as it
+# is ready: a "manifest" naming the sections to come, one "stage:<n>" section
+# per stage, and the "reported" section. Sections received before the reader's
+# silence limit are kept; the rest are listed as not parsed.
+RESULT_SECTION_START = "__BMD_RESULTS_SECTION__"
+RESULT_SECTION_END = "__BMD_RESULTS_SECTION_END__"
+RESULT_SECTION_MANIFEST = "manifest"
+RESULT_SECTION_REPORTED = "reported"
+# Context key carrying each stage's outcome status to the reported section.
+STAGE_OUTCOMES_CONTEXT_KEY = "stage_outcomes"
 # VASP prints the irreducible k-point count once, in OUTCAR's "Dimension of
 # arrays" block, after the POTCAR headers; reading this much covers any
 # number of species.
@@ -86,13 +115,23 @@ def parse_result_paths(
     from pymatgen.io.vasp.outputs import Vasprun
 
     shown_paths = display_paths or paths
+    present = {
+        key: value
+        for key, value in paths.items()
+        if value and os.path.exists(str(value))
+    }
     files = {
         key: {
             "path": value,
         }
         for key, value in shown_paths.items()
-        if value
+        if value and key in present
     }
+    missing_files = sorted(
+        os.path.basename(str(value))
+        for key, value in shown_paths.items()
+        if value and key not in present and key in _REQUIRED_RESULT_KEYS
+    )
     available_file_keys = set(files)
     result_spec = _result_spec_from_context(context)
     parse_dos = _workflow_result_parse_dos(
@@ -103,28 +142,59 @@ def parse_result_paths(
         result_spec,
         available_file_keys=available_file_keys,
     )
+    relaxation = _result_has_final_relaxation_stage(result_spec)
 
-    contcar_structure = Structure.from_file(str(paths["contcar"]))
+    def no_result(outcome: dict) -> dict:
+        payload = {
+            "status": "no_result",
+            "title": "Results Summary",
+            "completion_status": _completion_status(context),
+            "outcome": outcome,
+            "files": {key: value["path"] for key, value in files.items()},
+            "missing_files": missing_files,
+            "diagnostics": {"parser": parser_name},
+        }
+        if include_remote_metadata:
+            payload["diagnostics"]["remote_parsing"] = {
+                "source_file_bytes": _source_file_bytes(present),
+                "source_bytes": _source_bytes(present),
+                "remote_parse_elapsed_s": _round_float(time.time() - started),
+            }
+        return payload
 
+    if "vasprun" not in present:
+        return no_result({"status": STAGE_NOT_FINISHED, "reason": "vasprun.xml not written"})
     try:
-        vasprun = Vasprun(
-            str(paths["vasprun"]),
-            **_vasprun_parse_kwargs(
-                parse_dos=parse_dos,
-                parse_eigenvalues=parse_eigenvalues,
-            ),
-        )
-    except TypeError:
-        vasprun = Vasprun(
-            str(paths["vasprun"]),
-            **_vasprun_parse_kwargs(
-                parse_dos=parse_dos,
-                parse_eigenvalues=parse_eigenvalues,
-                legacy_eigen_arg=True,
-            ),
-        )
+        try:
+            vasprun = Vasprun(
+                str(paths["vasprun"]),
+                **_vasprun_parse_kwargs(
+                    parse_dos=parse_dos,
+                    parse_eigenvalues=parse_eigenvalues,
+                ),
+            )
+        except TypeError:
+            vasprun = Vasprun(
+                str(paths["vasprun"]),
+                **_vasprun_parse_kwargs(
+                    parse_dos=parse_dos,
+                    parse_eigenvalues=parse_eigenvalues,
+                    legacy_eigen_arg=True,
+                ),
+            )
+    except Exception as exc:  # noqa: BLE001 - an incomplete vasprun.xml means the stage did not finish
+        return no_result({
+            "status": STAGE_NOT_FINISHED,
+            "reason": f"vasprun.xml did not parse completely: {_short_message(exc)}",
+        })
 
-    final_structure = getattr(vasprun, "final_structure", None) or contcar_structure
+    outcome = vasprun_outcome(vasprun, relaxation=relaxation)
+    if outcome["status"] == STAGE_NOT_CONVERGED:
+        return no_result(outcome)
+
+    final_structure = getattr(vasprun, "final_structure", None)
+    if final_structure is None and "contcar" in present:
+        final_structure = Structure.from_file(str(paths["contcar"]))
     final_energy = _float_or_none(getattr(vasprun, "final_energy", None))
     natoms = len(final_structure)
     energy_per_atom = (
@@ -132,24 +202,21 @@ def parse_result_paths(
         if final_energy is not None and natoms
         else None
     )
-    electronic_convergence = getattr(vasprun, "converged_electronic", None)
-    if electronic_convergence is None:
-        electronic_convergence = getattr(vasprun, "converged", None)
-    ionic_convergence = None
-    if _result_has_final_relaxation_stage(result_spec):
-        ionic_convergence = getattr(vasprun, "converged_ionic", None)
+    electronic_convergence = outcome["converged_electronic"]
+    ionic_convergence = outcome["converged_ionic"]
 
     workflow_payload = _render_workflow_results(
         result_spec,
         vasprun=vasprun,
         files=files,
         local_paths=paths,
+        stage_outcomes=(context or {}).get(STAGE_OUTCOMES_CONTEXT_KEY),
     )
     final_formula = final_structure.composition.reduced_formula
     cif_text = final_structure.to(fmt="cif")
 
     outcar_evidence = outcar_termination_evidence(
-        paths["outcar"],
+        paths["outcar"] if "outcar" in present else None,
         parameters=getattr(vasprun, "parameters", None),
     )
     diagnostics = {
@@ -160,8 +227,8 @@ def parse_result_paths(
     }
     if include_remote_metadata:
         diagnostics["remote_parsing"] = {
-            "source_file_bytes": _source_file_bytes(paths),
-            "source_bytes": _source_bytes(paths),
+            "source_file_bytes": _source_file_bytes(present),
+            "source_bytes": _source_bytes(present),
             "remote_parse_elapsed_s": _round_float(time.time() - started),
         }
 
@@ -187,22 +254,23 @@ def parse_result_paths(
             "cif": cif_text,
         },
     }
+    if missing_files:
+        result["missing_files"] = missing_files
+    if outcome["status"] == STAGE_NOT_ASSESSED:
+        result["convergence_assessment"] = outcome["convergence_assessment"]
     result.update(workflow_payload["summaries"])
-    relaxation = _geometry_relaxation_payload(
+    relaxation_payload = _geometry_relaxation_payload(
         result_spec,
         vasprun=vasprun,
-        local_paths=paths,
+        local_paths=present,
         vasprun_class=Vasprun,
     )
-    if relaxation is not None:
-        result["geometry_relaxation"] = relaxation
-    convergence = geometry_convergence_payload(paths.get(GEOMETRY_CONVERGENCE_RECORD_KEY))
+    if relaxation_payload is not None:
+        result["geometry_relaxation"] = relaxation_payload
+    convergence = geometry_convergence_payload(present.get(GEOMETRY_CONVERGENCE_RECORD_KEY))
     if convergence is not None:
         result["geometry_convergence"] = convergence
-        apply_accepted_relaxation(relaxation, convergence)
-    execution = stage_execution_payload(context.get(STAGE_DIRECTORIES_CONTEXT_KEY))
-    if execution is not None:
-        result["stage_execution"] = execution
+        apply_accepted_relaxation(relaxation_payload, convergence)
     return result
 
 
@@ -351,12 +419,12 @@ def stage_execution_record(entry: dict) -> dict:
     return record
 
 
-def stage_execution_payload(entries: Any) -> dict | None:
-    """The stage-execution record of a run, or None when no stage directories are known."""
+def stage_execution_summary(records: Any) -> dict | None:
+    """The stage-execution record of a run from its stage records, or None when there are none."""
 
-    if not isinstance(entries, list) or not entries:
+    if not isinstance(records, list) or not records:
         return None
-    stages = [stage_execution_record(dict(entry)) for entry in entries if isinstance(entry, dict)]
+    stages = [dict(record) for record in records if isinstance(record, dict)]
     corrected = [
         stage["stage"]
         for stage in stages
@@ -371,6 +439,223 @@ def stage_execution_payload(entries: Any) -> dict | None:
             int((stage.get("custodian") or {}).get("correction_count") or 0) for stage in stages
         ),
     }
+
+
+def not_converged_statement(failed: list[str]) -> str:
+    """Lee's statement for a stage VASP did not converge, naming only what failed."""
+
+    return f"VASP did not converge this stage ({' / '.join(failed)}); no result is provided"
+
+
+def _vasprun_file(directory: str) -> str | None:
+    for name in ("vasprun.xml", "vasprun.xml.gz"):
+        path = os.path.join(directory, name)
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def _convergence_flag(vasprun, name: str, reasons: list[str]) -> bool | None:
+    try:
+        value = getattr(vasprun, name)
+    except Exception as exc:  # noqa: BLE001 - recorded as the reason
+        reasons.append(f"{name} could not be read: {_short_message(exc)}")
+        return None
+    if value is None:
+        reasons.append(f"{name} not reported")
+        return None
+    return bool(value)
+
+
+def _stage_values(vasprun) -> dict:
+    structure = getattr(vasprun, "final_structure", None)
+    energy = _float_or_none(getattr(vasprun, "final_energy", None))
+    natoms = len(structure) if structure is not None else None
+    return {
+        "final_energy_ev": _round_float(energy),
+        "energy_per_atom_ev": _round_float(energy / natoms) if energy is not None and natoms else None,
+        "natoms": natoms,
+        "final_formula": structure.composition.reduced_formula if structure is not None else None,
+        "ionic_steps": len(getattr(vasprun, "ionic_steps", []) or []),
+    }
+
+
+def vasprun_outcome(vasprun, *, relaxation: bool) -> dict:
+    """What one finished VASP run returns, by VASP's own convergence verdict."""
+
+    reasons: list[str] = []
+    electronic = _convergence_flag(vasprun, "converged_electronic", reasons)
+    ionic = _convergence_flag(vasprun, "converged_ionic", reasons) if relaxation else None
+    failed = []
+    if electronic is False:
+        failed.append(NOT_CONVERGED_ELECTRONIC)
+    if relaxation and ionic is False:
+        failed.append(NOT_CONVERGED_IONIC)
+    flags = {"converged_electronic": electronic, "converged_ionic": ionic}
+    if failed:
+        return {"status": STAGE_NOT_CONVERGED, **flags, "statement": not_converged_statement(failed)}
+    outcome = {"status": STAGE_CONVERGED, **flags, **_stage_values(vasprun)}
+    if reasons:
+        outcome["status"] = STAGE_NOT_ASSESSED
+        outcome["convergence_assessment"] = {
+            "status": STAGE_NOT_ASSESSED,
+            "defect": True,
+            "reason": "; ".join(reasons),
+        }
+    return outcome
+
+
+def vasp_run_outcome(path: str, *, relaxation: bool) -> dict:
+    """The outcome of the VASP run whose vasprun.xml is ``path``."""
+
+    from pymatgen.io.vasp.outputs import Vasprun
+
+    try:
+        vasprun = Vasprun(
+            str(path),
+            parse_dos=False,
+            parse_eigen=False,
+            parse_projected_eigen=False,
+            parse_potcar_file=False,
+        )
+    except Exception as exc:  # noqa: BLE001 - an incomplete vasprun.xml means the run did not finish
+        return {
+            "status": STAGE_NOT_FINISHED,
+            "reason": f"vasprun.xml did not parse completely: {_short_message(exc)}",
+        }
+    return vasprun_outcome(vasprun, relaxation=relaxation)
+
+
+def _displacement_stage_outcome(directory: str) -> dict:
+    """A phonon force stage: one VASP run per displacement, each with its own verdict."""
+
+    runs = []
+    for root, dirs, files in os.walk(directory):
+        dirs.sort()
+        path = _vasprun_file(root)
+        if path is not None:
+            outcome = vasp_run_outcome(path, relaxation=False)
+            runs.append({"run": os.path.relpath(root, directory).replace(os.sep, "/"), **outcome})
+    if not runs:
+        return {"status": STAGE_NOT_FINISHED, "reason": "no displacement run wrote vasprun.xml", "runs": []}
+    by_status = {
+        status: [run["run"] for run in runs if run["status"] == status]
+        for status in (STAGE_NOT_FINISHED, STAGE_NOT_CONVERGED, STAGE_NOT_ASSESSED)
+    }
+    summary = {"runs": runs, "run_count": len(runs)}
+    if by_status[STAGE_NOT_CONVERGED]:
+        return {
+            "status": STAGE_NOT_CONVERGED,
+            "statement": not_converged_statement([NOT_CONVERGED_ELECTRONIC]),
+            "runs_not_converged": by_status[STAGE_NOT_CONVERGED],
+            **summary,
+        }
+    if by_status[STAGE_NOT_FINISHED]:
+        names = ", ".join(by_status[STAGE_NOT_FINISHED])
+        return {
+            "status": STAGE_NOT_FINISHED,
+            "reason": f"{len(by_status[STAGE_NOT_FINISHED])} of {len(runs)} displacement runs did not finish ({names})",
+            **summary,
+        }
+    if by_status[STAGE_NOT_ASSESSED]:
+        reasons = sorted({
+            run["convergence_assessment"]["reason"]
+            for run in runs
+            if run["status"] == STAGE_NOT_ASSESSED
+        })
+        return {
+            "status": STAGE_NOT_ASSESSED,
+            "convergence_assessment": {"status": STAGE_NOT_ASSESSED, "defect": True, "reason": "; ".join(reasons)},
+            **summary,
+        }
+    return {"status": STAGE_CONVERGED, **summary}
+
+
+def stage_outcome(entry: dict) -> dict:
+    """What one workflow stage returns: converged, not converged, not finished or not assessed."""
+
+    directory = entry.get("directory")
+    if not directory or not os.path.isdir(directory):
+        return {"status": STAGE_NOT_FINISHED, "reason": "stage directory not found"}
+    if entry.get("stage_type") in _STAGE_TYPES_WITHOUT_SINGLE_RUN:
+        return _displacement_stage_outcome(directory)
+    path = _vasprun_file(directory)
+    if path is None:
+        return {"status": STAGE_NOT_FINISHED, "reason": "vasprun.xml not written"}
+    return vasp_run_outcome(path, relaxation=entry.get("stage_type") in STAGE_RELAXATION_TYPES)
+
+
+def stage_result_record(entry: dict) -> dict:
+    """One stage's section: what it ran with and what it returns."""
+
+    try:
+        record = stage_execution_record(entry)
+    except Exception as exc:  # noqa: BLE001 - reported in the record
+        record = {
+            "stage": entry.get("stage"),
+            "name": entry.get("name"),
+            "stage_type": entry.get("stage_type"),
+            "status": "unreadable",
+            "reason": _short_message(exc),
+        }
+    try:
+        record["outcome"] = stage_outcome(entry)
+    except Exception as exc:  # noqa: BLE001 - a BMD defect, not a VASP verdict
+        record["outcome"] = {
+            "status": STAGE_NOT_ASSESSED,
+            "convergence_assessment": {
+                "status": STAGE_NOT_ASSESSED,
+                "defect": True,
+                "reason": _short_message(exc),
+            },
+        }
+    return record
+
+
+def emit_result_section(name: str, payload: dict) -> None:
+    """Print one section of the parser's output and flush it at once."""
+
+    import json
+    import sys
+
+    text = json.dumps(payload, separators=(",", ":"), allow_nan=False)
+    sys.stdout.write(f"{RESULT_SECTION_START} {name}\n{text}\n{RESULT_SECTION_END}\n")
+    sys.stdout.flush()
+
+
+def run_result_sections(paths: dict[str, str], context: dict) -> None:
+    """The remote parser's main: each stage's section, then the reported section."""
+
+    context = dict(context or {})
+    entries = [dict(entry) for entry in context.pop(STAGE_DIRECTORIES_CONTEXT_KEY, None) or () if isinstance(entry, dict)]
+    stage_names = [f"stage:{entry.get('stage')}" for entry in entries]
+    emit_result_section(RESULT_SECTION_MANIFEST, {"sections": [*stage_names, RESULT_SECTION_REPORTED]})
+    outcomes = []
+    for name, entry in zip(stage_names, entries):
+        record = stage_result_record(entry)
+        outcomes.append({
+            "stage": entry.get("stage"),
+            "stage_type": entry.get("stage_type"),
+            **{key: record["outcome"].get(key) for key in ("status", "statement", "reason")},
+        })
+        emit_result_section(name, record)
+    context[STAGE_OUTCOMES_CONTEXT_KEY] = outcomes
+    cwd = os.getcwd()
+    stage_dir = os.path.dirname(paths.get("vasprun") or "")
+    try:
+        if stage_dir and os.path.isdir(stage_dir):
+            os.chdir(stage_dir)
+        result = parse_result_paths(
+            paths,
+            context,
+            parser_name="pymatgen-remote",
+            include_remote_metadata=True,
+        )
+    except Exception as exc:  # noqa: BLE001 - reported as the section's failure
+        result = remote_failure_result(paths, exc)
+    finally:
+        os.chdir(cwd)
+    emit_result_section(RESULT_SECTION_REPORTED, result)
 
 
 def _json_scalar(value: Any) -> Any:
@@ -749,11 +1034,20 @@ def _render_workflow_results(
     vasprun,
     files: dict,
     local_paths: dict,
+    stage_outcomes: Any = None,
 ) -> dict:
     summaries = {}
     visualizations = []
     stage_types = _workflow_stage_types(spec)
     available_file_keys = set(files)
+    phonon_stage = next(
+        (
+            outcome
+            for outcome in stage_outcomes or ()
+            if isinstance(outcome, dict) and outcome.get("stage_type") in _STAGE_TYPES_WITHOUT_SINGLE_RUN
+        ),
+        None,
+    )
 
     if "dos" in stage_types or "doscar" in available_file_keys:
         summary, visualization = _dos_result_payload(vasprun, files)
@@ -762,9 +1056,21 @@ def _render_workflow_results(
             visualizations.append(visualization)
 
     if "phonon_forces" in stage_types or PHONON_BAND_STRUCTURE_KEY in available_file_keys:
-        summary, phonon_visualizations = _phonon_result_payload(local_paths)
-        summaries["phonons"] = summary
-        visualizations.extend(phonon_visualizations)
+        if phonon_stage is not None and phonon_stage.get("status") in (STAGE_NOT_CONVERGED, STAGE_NOT_FINISHED):
+            # The phonons come from the displacement forces: a displacement
+            # VASP did not converge, or that did not finish, gives no phonons.
+            withheld = phonon_stage.get("statement") or f"the displacement stage did not finish: {phonon_stage.get('reason')}"
+            summaries["phonons"] = {
+                "available": False,
+                "withheld": {"status": phonon_stage.get("status"), "statement": withheld},
+                "band_structure": {"available": False},
+                "dos": {"available": False},
+                "problems": [withheld],
+            }
+        else:
+            summary, phonon_visualizations = _phonon_result_payload(local_paths)
+            summaries["phonons"] = summary
+            visualizations.extend(phonon_visualizations)
 
     if "band_structure" in stage_types or "kpoints" in available_file_keys:
         summary, visualization = _band_structure_result_payload(
@@ -1437,10 +1743,15 @@ def _geometry_relaxation_payload(result_spec, *, vasprun, local_paths: dict, vas
                 parse_eigen=False,
                 parse_projected_eigen=False,
                 parse_potcar_file=False,
-                exception_on_bad_xml=False,
             )
-        except Exception as exc:  # noqa: BLE001 - the diagnostic is optional
-            return {"status": "unavailable", "reason": f"{type(exc).__name__}: {exc}"}
+        except Exception as exc:  # noqa: BLE001 - an incomplete vasprun.xml: the stage did not finish
+            return {
+                "status": STAGE_NOT_FINISHED,
+                "reason": f"vasprun.xml did not parse completely: {type(exc).__name__}: {exc}",
+            }
+        outcome = vasprun_outcome(source, relaxation=True)
+        if outcome["status"] == STAGE_NOT_CONVERGED:
+            return {"status": STAGE_NOT_CONVERGED, "statement": outcome["statement"]}
     elif _result_has_final_relaxation_stage(result_spec):
         source = vasprun
     if source is None:
@@ -1536,7 +1847,10 @@ def _vasprun_parse_kwargs(
     legacy_eigen_arg: bool = False,
 ) -> dict:
     common = {
-        "exception_on_bad_xml": False,
+        # A stage is finished only when its vasprun.xml parses completely
+        # (Lee Burton, 28 Dec 2026). Up to v1.11.0 (feb3628) a truncated file
+        # was read as far as it went (exception_on_bad_xml False).
+        "exception_on_bad_xml": True,
         "parse_potcar_file": False,
     }
     if parse_eigenvalues:

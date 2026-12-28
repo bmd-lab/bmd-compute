@@ -84,7 +84,7 @@ from backend.monitoring import RESUMED_SUBMISSION_SPEC_KEY, monitor_job, monitor
 from backend.parser import StructureValidationError, parse_structure
 from backend.remote_preparation import prepare_remote_submission, remembered_successful_preparation
 from backend.remote_submission import remembered_successful_submission, submit_remote_workflow
-from backend.results import load_results_for_completed_job, monitoring_indicates_success
+from backend.results import job_has_ended, load_results_for_ended_job
 from backend.submission import (
     build_standalone_slurm_example,
     build_submission_script_artifact,
@@ -2186,11 +2186,11 @@ def resume_existing_calculation(
     should_load_results = load_results.lower() == "true"
     results_summary = (
         with_methods(
-            load_results_for_completed_job(monitoring_result),
+            load_results_for_ended_job(monitoring_result),
             monitoring_result,
             recorded_spec=recorded_spec if isinstance(recorded_spec, dict) else None,
         )
-        if should_load_results and monitoring_indicates_success(monitoring_result)
+        if should_load_results and job_has_ended(monitoring_result)
         else None
     )
 
@@ -2597,7 +2597,7 @@ def submit_workflow(
             submission_spec=submission_spec,
         )
     results_summary = with_methods(
-        load_results_for_completed_job(monitoring_result, submission_spec=submission_spec),
+        load_results_for_ended_job(monitoring_result, submission_spec=submission_spec),
         monitoring_result,
         submission_spec,
     )

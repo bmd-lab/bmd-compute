@@ -325,6 +325,32 @@ class RemoteRunner(ABC):
         """Run Python source code with a selected remote Python interpreter."""
         raise NotImplementedError
 
+    def run_python_sections(
+        self,
+        source: str,
+        *,
+        python: str,
+        silence_timeout_s: float,
+    ) -> RemoteCommandResult:
+        """Run Python that prints its output in sections, with a silence limit.
+
+        The limit is the longest wait for more output, not a limit on the whole
+        run. ``metadata["silence_timeout"]`` is True when the output stopped for
+        that long; ``stdout`` then holds what arrived before. A runner that
+        cannot read output as it arrives runs ``run_python`` with the limit as
+        its time limit, and keeps nothing when it is reached.
+        """
+
+        try:
+            return self.run_python(source, python=python, check=False, timeout_s=silence_timeout_s)
+        except TimeoutError as exc:
+            return RemoteCommandResult(
+                command="python",
+                returncode=-1,
+                stderr=str(exc),
+                metadata={"silence_timeout": True},
+            )
+
     @abstractmethod
     def stat(self, remote_path: str) -> RemotePathInfo:
         """Inspect a remote path."""

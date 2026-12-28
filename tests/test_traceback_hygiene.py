@@ -185,7 +185,7 @@ def test_results_traceback_hidden_when_debug_disabled(monkeypatch):
     )
     monkeypatch.setattr(
         main,
-        "load_results_for_completed_job",
+        "load_results_for_ended_job",
         lambda monitoring_result: _failed_results_summary(),
     )
 
@@ -220,7 +220,7 @@ def test_results_traceback_visible_when_debug_enabled(monkeypatch):
     )
     monkeypatch.setattr(
         main,
-        "load_results_for_completed_job",
+        "load_results_for_ended_job",
         lambda monitoring_result: _failed_results_summary(),
     )
 

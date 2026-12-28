@@ -52,6 +52,12 @@ def _stage(tmp_path, name, *, incar, custodian=None, kpoints=None, gzipped=False
     return directory
 
 
+def _payload(entries):
+    """The stage-execution record the results assemble from each stage's section."""
+
+    return parser.stage_execution_summary([parser.stage_execution_record(entry) for entry in entries])
+
+
 def test_a_tetrahedron_correction_is_recorded_with_the_values_the_stage_ended_with(tmp_path):
     # The INCAR as Custodian left it: the tetrahedron method replaced.
     static = _stage(
@@ -61,11 +67,12 @@ def test_a_tetrahedron_correction_is_recorded_with_the_values_the_stage_ended_wi
         custodian=_custodian_log([TET_CORRECTION]),
         gzipped=True,
     )
-    payload = parser.stage_execution_payload(
+    payload = _payload(
         [{"stage": 3, "name": "stage_03", "stage_type": "static", "directory": str(static)}]
     )
 
-    assert payload["schema"] == parser.STAGE_EXECUTION_SCHEMA and payload["schema_version"] == 1
+    # Version 2 adds each stage's outcome (28 Dec 2026; v1.11.0, feb3628, wrote 1).
+    assert payload["schema"] == parser.STAGE_EXECUTION_SCHEMA and payload["schema_version"] == 2
     assert payload["correction_count"] == 1 and payload["stages_with_corrections"] == [3]
     stage = payload["stages"][0]
     assert stage["status"] == "available"
@@ -85,7 +92,7 @@ def test_every_stage_is_listed_and_corrections_are_counted_per_run(tmp_path):
                    custodian=_custodian_log([]))
     relax_2 = _stage(tmp_path, "stage_02", incar="ENCUT = 680\nKSPACING = 0.22\nISMEAR = 0\nSIGMA = 0.05\n",
                      custodian=_custodian_log([KSPACING_CORRECTION], [TET_CORRECTION]))
-    payload = parser.stage_execution_payload(
+    payload = _payload(
         [
             {"stage": 1, "name": "stage_01", "stage_type": "relax", "directory": str(relax)},
             {"stage": 2, "name": "stage_02", "stage_type": "relax", "directory": str(relax_2)},
@@ -108,7 +115,7 @@ def test_a_kpoints_file_is_reported_and_preferred_over_kspacing(tmp_path):
                  kpoints=kpoints)
     both = _stage(tmp_path, "relax_02", incar="ENCUT = 520\nKSPACING = 0.3\nISMEAR = 0\nSIGMA = 0.2\n",
                   custodian=_custodian_log([]), kpoints=kpoints)
-    payload = parser.stage_execution_payload(
+    payload = _payload(
         [
             {"stage": 1, "name": "relax_01", "stage_type": "relax", "directory": str(pbe)},
             {"stage": 2, "name": "relax_02", "stage_type": "relax", "directory": str(both)},
@@ -123,7 +130,7 @@ def test_a_kpoints_file_is_reported_and_preferred_over_kspacing(tmp_path):
 
 def test_missing_files_and_directories_are_stated_not_guessed(tmp_path):
     no_log = _stage(tmp_path, "stage_01", incar="ENCUT = 680\n")
-    payload = parser.stage_execution_payload(
+    payload = _payload(
         [
             {"stage": 1, "name": "stage_01", "stage_type": "relax", "directory": str(no_log)},
             {"stage": 2, "name": "stage_02", "stage_type": "static", "directory": str(tmp_path / "absent")},
@@ -146,8 +153,8 @@ def test_an_unreadable_custodian_log_is_reported(tmp_path):
 
 
 def test_no_stage_directories_means_no_record():
-    assert parser.stage_execution_payload(None) is None
-    assert parser.stage_execution_payload([]) is None
+    assert parser.stage_execution_summary(None) is None
+    assert parser.stage_execution_summary([]) is None
 
 
 def _relaxed_energy():
@@ -241,7 +248,7 @@ def test_remote_parsing_hands_the_parser_every_stage_directory():
     workflow = _relaxed_energy()
     spec = {**submission_spec, "flow_spec": {"workflow_spec": workflow.to_dict()}}
     runner = RemoteParserRunner()
-    results.load_results_for_completed_job(monitoring_success, submission_spec=spec, runner_factory=lambda: runner)
+    results.load_results_for_ended_job(monitoring_success, submission_spec=spec, runner_factory=lambda: runner)
     context = json_context_from_remote_source(runner.source)
     assert [entry["directory"] for entry in context[parser.STAGE_DIRECTORIES_CONTEXT_KEY]] == [
         f"{RUN_DIR}/stage_01",
@@ -314,7 +321,7 @@ def test_every_correction_is_returned_and_an_old_truncated_record_still_says_so(
     # Audit item 16 (28 Dec 2026): no truncation (v1.11.0, feb3628: the first 50, with ``truncated``).
     many = [TET_CORRECTION] * 51
     stage = _stage(tmp_path, "stage_01", incar="ENCUT = 680\n", custodian=_custodian_log(many))
-    payload = parser.stage_execution_payload([{"stage": 1, "name": "stage_01", "stage_type": "static",
+    payload = _payload([{"stage": 1, "name": "stage_01", "stage_type": "static",
                                                "directory": str(stage)}])
     custodian = payload["stages"][0]["custodian"]
     assert "truncated" not in custodian and custodian["correction_count"] == 51

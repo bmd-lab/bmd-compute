@@ -824,7 +824,7 @@ def client(store, monkeypatch):
     def no_remote(*args, **kwargs):
         raise AssertionError("no remote work in page tests")
 
-    for name in ("monitor_job", "prepare_remote_submission", "submit_remote_workflow", "load_results_for_completed_job"):
+    for name in ("monitor_job", "prepare_remote_submission", "submit_remote_workflow", "load_results_for_ended_job"):
         monkeypatch.setattr(main, name, no_remote)
     monkeypatch.setattr(service, "start_submission", lambda group_id, **kwargs: True)
     return TestClient(main.app)

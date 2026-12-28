@@ -667,7 +667,7 @@ def test_preview_page_shows_the_plan_digest(monkeypatch):
         raise AssertionError("the New structure preview never touches POWER")
 
     for name in ("monitor_job", "prepare_remote_submission", "submit_remote_workflow",
-                 "load_results_for_completed_job"):
+                 "load_results_for_ended_job"):
         monkeypatch.setattr(main, name, no_remote)
     response = TestClient(main.app).post("/predict", data={"formula": "Si"})
     assert response.status_code == 200
@@ -760,7 +760,7 @@ def _preview_page(monkeypatch, formula):
         raise AssertionError("the New structure preview never touches POWER")
 
     for name in ("monitor_job", "prepare_remote_submission", "submit_remote_workflow",
-                 "load_results_for_completed_job"):
+                 "load_results_for_ended_job"):
         monkeypatch.setattr(main, name, no_remote)
     response = TestClient(main.app).post("/predict", data={"formula": formula})
     assert response.status_code == 200

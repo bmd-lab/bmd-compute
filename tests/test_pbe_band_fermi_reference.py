@@ -281,7 +281,7 @@ def test_results_page_distinguishes_withheld_gap_from_zero_and_unknown(monkeypat
     )
     monkeypatch.setattr(
         main,
-        "load_results_for_completed_job",
+        "load_results_for_ended_job",
         lambda monitoring_result: {
             "status": "success",
             "final_formula": "Si",

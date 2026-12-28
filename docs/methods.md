@@ -45,7 +45,7 @@ not part of the runtime package staged to POWER: the runtime manifest and
 every prepared attempt are unchanged (pinned by
 `tests/test_methods.py::test_the_methods_package_stays_outside_the_runtime_package`;
 86 files, `594603c9…` at v1.10.0), and nothing in `backend/` imports it. Results load exactly as before
-(`backend.results.load_results_for_completed_job`). The page handlers then
+(`backend.results.load_results_for_ended_job`). The page handlers then
 call `publication_methods.context.with_methods`, which:
 
 1. resolves the run with the results service's own

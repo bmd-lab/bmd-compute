@@ -16,7 +16,7 @@ from backend.remote import JobRecord, RemoteCommandResult, RemoteConnectionProfi
 from backend.remote_preparation import prepare_remote_submission
 from backend.remote_runtime import RemoteOperationLimiter, connected_remote_runner
 from backend.remote_submission import submit_remote_workflow
-from backend.results import load_results_for_completed_job
+from backend.results import load_results_for_ended_job
 from backend.submission import create_submission_spec
 
 
@@ -391,7 +391,7 @@ def test_load_results_uses_one_slot_and_releases_after_parser_failure(monkeypatc
     spec = submission_spec()
     runner = ResultsFailureRunner()
 
-    result = load_results_for_completed_job(
+    result = load_results_for_ended_job(
         completed_monitoring(),
         submission_spec=spec,
         runner_factory=lambda: runner,
@@ -428,7 +428,7 @@ def test_busy_responses_for_submit_monitor_and_results(monkeypatch):
             submission_spec=spec,
             runner_factory=MonitorRunner,
         )
-        results_result = load_results_for_completed_job(
+        results_result = load_results_for_ended_job(
             completed_monitoring(),
             submission_spec=spec,
             runner_factory=ResultsFailureRunner,

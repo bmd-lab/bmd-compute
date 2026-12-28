@@ -6,6 +6,8 @@ atomate2 analysis path (see its README). Nothing here contacts POWER.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 import json
 import shutil
 from pathlib import Path
@@ -16,7 +18,7 @@ from backend.remote_result_parser import (
     _phonon_result_payload,
     _result_has_final_relaxation_stage,
 )
-from backend.results import load_results_for_completed_job, phonon_result_directories
+from backend.results import load_results_for_ended_job, phonon_result_directories
 from backend.workflow_results import PHONON_RESULT_FILES
 
 import test_results as result_cases
@@ -43,6 +45,28 @@ PHONON_SUBMISSION_SPEC = {
     },
 }
 ANALYSIS_DIR = f"{RUN_DIR}/stage_02/generate_frequencies_eigenvectors"
+
+
+@contextmanager
+def converged_relaxation():
+    """The relaxation VASP converged.
+
+    The shared FakeVasprun is not converged ionically, and an unconverged stage
+    returns no values (Lee Burton, 28 Dec 2026); up to v1.11.0 (feb3628) the
+    phonons were presented beside its values.
+    """
+
+    original = result_cases.FakeVasprun.__init__
+
+    def init(self, path, **kwargs):
+        original(self, path, **kwargs)
+        self.converged_ionic = True
+
+    result_cases.FakeVasprun.__init__ = init
+    try:
+        yield
+    finally:
+        result_cases.FakeVasprun.__init__ = original
 
 
 def fixture_paths(directory: Path = FIXTURES) -> dict:
@@ -83,7 +107,7 @@ def test_phonon_results_read_the_relax_vasp_outputs_and_the_nested_analysis_file
     assert phonon_result_directories(RUN_DIR, PHONON_SUBMISSION_SPEC, None) is None
     captured = {}
     runner = PhononResultsRunner()
-    result = load_results_for_completed_job(
+    result = load_results_for_ended_job(
         result_cases.monitoring_success,
         submission_spec=PHONON_SUBMISSION_SPEC,
         runner_factory=lambda: runner,
@@ -106,7 +130,7 @@ def test_phonon_results_read_the_relax_vasp_outputs_and_the_nested_analysis_file
 
 def test_missing_phonon_outputs_do_not_fail_the_relaxation_results():
     captured = {}
-    result = load_results_for_completed_job(
+    result = load_results_for_ended_job(
         result_cases.monitoring_success,
         submission_spec=PHONON_SUBMISSION_SPEC,
         runner_factory=lambda: PhononResultsRunner(phonon_files_present=False),
@@ -277,7 +301,7 @@ def test_remote_parser_presents_phonons_alongside_relaxation_results(tmp_path):
     paths, _ = result_cases.fixture_result_files(tmp_path)
     paths.update(fixture_paths())
     context = {**result_cases.monitoring_success, "workflow_spec": PHONON_WORKFLOW_SPEC}
-    with result_cases.fake_pymatgen_results_modules():
+    with result_cases.fake_pymatgen_results_modules(), converged_relaxation():
         result = result_cases.execute_remote_parser_source(paths, context)
     assert result["status"] == "success"
     assert result["phonons"]["available"] is True
@@ -383,7 +407,7 @@ def test_remote_parser_keeps_relaxation_results_when_phonon_files_are_corrupt(tm
     paths, _ = result_cases.fixture_result_files(vasp_dir)
     paths.update(fixture_paths(directory))
     context = {**result_cases.monitoring_success, "workflow_spec": PHONON_WORKFLOW_SPEC}
-    with result_cases.fake_pymatgen_results_modules():
+    with result_cases.fake_pymatgen_results_modules(), converged_relaxation():
         result = result_cases.execute_remote_parser_source(paths, context)
     assert result["status"] == "success"
     assert result["phonons"]["band_structure"]["available"] is False

@@ -2,7 +2,7 @@
 
 This package is deliberately outside ``backend/``: nothing here is part of the runtime package staged
 to POWER, so its digest and every prepared attempt are unaffected. The results themselves are loaded
-exactly as before (``backend.results.load_results_for_completed_job``). Afterwards, one read-only
+exactly as before (``backend.results.load_results_for_ended_job``). Afterwards, one read-only
 remote command runs the standard-library evidence collector (``evidence.py``) against the run
 directory that the results service resolved (``backend.results.resolve_results_location``), and the
 Methods section is built locally from that evidence. Any failure leaves the result as it was.
