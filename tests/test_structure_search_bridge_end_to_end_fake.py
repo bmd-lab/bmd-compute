@@ -34,7 +34,7 @@ import pytest
 
 from backend.structure_search.bridge import protocol
 from backend.structure_search.bridge.launcher import Launcher, LauncherSettings, run_search
-from backend.structure_search.bridge.master import bridge_script_path
+from backend.structure_search.bridge.master import DEFAULT_BRIDGE_HEARTBEAT_SECONDS, bridge_script_path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -88,8 +88,12 @@ class Rig:
         values.update(overrides)
         return LauncherSettings(**values)
 
-    def bridge_environment(self, *, heartbeat: int = 5) -> dict[str, str]:
+    def bridge_environment(self, *, heartbeat: int = DEFAULT_BRIDGE_HEARTBEAT_SECONDS) -> dict[str, str]:
         # Up to v1.11.0 (feb3628) the rig also set BMD_BRIDGE_TIMEOUT_SECONDS (timeout=).
+        # The heartbeat limit is the production default (300 s). Up to f35c39f it was 5 s, and a
+        # launcher stalled that long on a loaded machine (an fsync, swapping) made every waiting
+        # bridge give up with exit 121, ending each fake-USPEX chain early (#126 gate, 28 Dec 2026).
+        # Tests of a lost launcher pass their own short limit.
         return {
             "PATH": "/usr/bin:/bin",
             "BMD_BRIDGE_SPOOL": str(self.spool),

@@ -79,7 +79,9 @@ def test_successful_steps_record_srun_returned_before_their_validity_check(rig):
     assert status == 0
     journal = rig.journal()
     ids = [e["id"] for e in journal if e.get("event") == "started_step"]
-    assert len(ids) == 6
+    # On failure, say why each chain ended: fake USPEX's exit codes and the bridges' own messages.
+    assert len(ids) == 6, ((rig.search / "fake_uspex_results.json").read_text(),
+                           (rig.root / "master.log").read_text()[-2000:])
     by_pid = {r["pid"]: r for r in rig.srun_records()}
     for request_id in ids:
         pid = _only(journal, "started_step", request_id)["pid"]
