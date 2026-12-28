@@ -97,8 +97,9 @@ execution order. Tasks may later run in any order, or concurrently.
   attempt, the workflow hash, and the parent stage's type and methodology hash
   match. A task set therefore cannot be reused for another attempt, workflow or
   stage.
-- **Source re-verification** is the materializer's job. For phonons,
-  `backend/phonons/task_set.py::verify_phonon_force_task_set` requires that the
+- **Source re-verification** is the materializer's job. For phonons, the
+  provisional `backend/phonons/task_set.py::verify_phonon_force_task_set`
+  (never called; removed after v1.11.0, feb3628) required that the
   bound `plan_sha256` match, and that the task IDs and displaced-structure
   hashes equal the M1 `DisplacementPlan`'s, in dataset order. The plan itself
   is verified against its structure by M1's `verify_displacement_plan`.

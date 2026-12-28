@@ -1,7 +1,8 @@
 """Generic ``bmd_compute.stage_task_set`` v1 contract (Phonopy M2a).
 
 These tests use synthetic hashes so they run without Phonopy; binding to real
-M1 displacement plans is tested in ``test_phonon_task_set.py``.
+M1 displacement plans was tested in ``test_phonon_task_set.py``, removed after v1.11.0
+(feb3628) with the never-called ``backend/phonons/task_set.py``.
 """
 
 from __future__ import annotations

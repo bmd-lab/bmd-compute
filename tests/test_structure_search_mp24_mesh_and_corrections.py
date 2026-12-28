@@ -97,6 +97,11 @@ def test_the_plan_states_the_per_candidate_rules_and_the_launcher_accepts_them(p
     settings = LauncherSettings(spool_dir=tmp_path / "spool", search_dir=tmp_path, max_parallel=1, ranks=4,
                                 environment={}, mem="4G", **launch)
     assert settings.kspacing["steps"] == {3: {"value": 0.22}, 4: {"from_step": 3}, 5: {"from_step": 4}}
+    # Q5: a later step whose gap check did not complete runs at the first step's value.
+    assert settings.kspacing["not_completed_kspacing"] == 0.22
+    assert "runs at 0.22" in rules["kspacing"]["on_missing_gap"]
+    # The checks run to completion: v1.11.0 (feb3628) had check_timeout_seconds = 600.
+    assert not hasattr(settings, "check_timeout_seconds")
     assert settings.corrections["steps"] == frozenset({3, 4, 5})
 
 
@@ -181,7 +186,7 @@ def _step_folder(tmp_path, incar="STEP = 4\nISPIN = 2\n") -> Path:
 def test_the_first_mp24_step_gets_022_and_uspexs_kpoints_is_set_aside(tmp_path):
     folder = _step_folder(tmp_path)
     (folder / "bmd_kspacing_step4.json").write_text('{"stale": true}')
-    decision = complete_candidate_kspacing(folder, 3, {"value": 0.22})
+    decision = complete_candidate_kspacing(folder, 3, {"value": 0.22}, not_completed_kspacing=0.22)
     assert (folder / "INCAR").read_text().endswith("KSPACING = 0.22\n")
     assert not (folder / "KPOINTS").exists()
     assert (folder / KPOINTS_SET_ASIDE).read_text().startswith("USPEX mesh")
@@ -196,8 +201,8 @@ def test_a_later_step_takes_the_record_the_previous_step_left(tmp_path):
     record = next_step_kspacing_record(folder, 4, module="backend.structure_search.bridge.kspacing_check",
                                        request_id="req-3", command=command)
     assert record["status"] == "computed" and record["from_request"] == "req-3"
-    decision = complete_candidate_kspacing(folder, 4, {"from_step": 3})
-    assert decision["kspacing"] == record["kspacing"]
+    decision = complete_candidate_kspacing(folder, 4, {"from_step": 3}, not_completed_kspacing=0.22)
+    assert decision["kspacing"] == record["kspacing"] and "check" not in decision
     assert decision["line"] in (folder / "INCAR").read_text()
     assert not list(folder.glob("bmd_kspacing_step*.json"))
 
@@ -208,21 +213,27 @@ def test_a_later_step_takes_the_record_the_previous_step_left(tmp_path):
     {"status": "computed", "for_step": 5, "kspacing": 0.3},
     {"status": "computed", "for_step": 4, "kspacing": 0},
 ])
-def test_a_step_without_a_usable_record_is_refused_and_stale_records_go(tmp_path, record):
+def test_a_step_without_a_usable_record_runs_at_022_with_the_fallback_recorded(tmp_path, record):
+    # Q5 (Lee Burton, 28 Dec 2026). History: up to v1.11.0 (feb3628) this was
+    # test_a_step_without_a_usable_record_is_refused_and_stale_records_go: the step was
+    # refused (CandidateIncarError, status 126) and its INCAR and KPOINTS left as they were.
     folder = _step_folder(tmp_path)
     if record is not None:
         (folder / "bmd_kspacing_step4.json").write_text(json.dumps(record))
-    incar = (folder / "INCAR").read_text()
-    with pytest.raises(CandidateIncarError):
-        complete_candidate_kspacing(folder, 4, {"from_step": 3})
-    assert (folder / "INCAR").read_text() == incar and (folder / "KPOINTS").exists()
+    decision = complete_candidate_kspacing(folder, 4, {"from_step": 3}, not_completed_kspacing=0.22)
+    assert decision["kspacing"] == 0.22
+    assert decision["source"] == "gap check not_completed: MP24's mesh without a previous gap"
+    assert decision["check"]["status"] == "not_completed" and decision["check"]["reason"]
+    assert decision.get("record") == record
+    assert (folder / "INCAR").read_text().endswith("KSPACING = 0.22\n")
+    assert not (folder / "KPOINTS").exists() and (folder / KPOINTS_SET_ASIDE).exists()
     assert not list(folder.glob("bmd_kspacing_step*.json"))
 
 
 def test_an_incar_that_already_sets_kspacing_is_refused(tmp_path):
     folder = _step_folder(tmp_path, incar="STEP = 3\nKSPACING = 0.5\n")
     with pytest.raises(CandidateIncarError, match="already sets KSPACING"):
-        complete_candidate_kspacing(folder, 3, {"value": 0.22})
+        complete_candidate_kspacing(folder, 3, {"value": 0.22}, not_completed_kspacing=0.22)
 
 
 # -- Custodian's corrections: custodian_check ------------------------------------------------
@@ -460,6 +471,11 @@ def _request_id(rig, calcfold: str) -> str:
 
 
 def _cancel(rig, request_id: str, status: int) -> None:
+    """Write the cancel file a bridge writes when it gives up (bmd_bridge.sh give_up).
+
+    The tests use 143, a bridge stopped by a signal. Up to v1.11.0 (feb3628) they used 124,
+    the bridge's per-step timeout, removed with that limit (item 2).
+    """
     from backend.structure_search.bridge import protocol
 
     (rig.spool / protocol.CANCEL_DIR / request_id).write_text(f"status={status}\n")
@@ -484,7 +500,7 @@ def test_a_cancel_for_another_step_is_acted_on_during_a_slow_check(tmp_path):
     second = rig.start_bridge(rig.calcfold("CalcFold2"))
     other = _request_id(rig, "CalcFold2")
     rig.wait_for(lambda: (tmp_path / "check_started").exists())
-    _cancel(rig, other, 124)
+    _cancel(rig, other, 143)
     # CalcFold2's fake VASP ignores SIGTERM, so it ends only by the SIGKILL escalation.
     # Killed, it stays a zombie until the loop collects it after the check, so its state is read.
     (pid,) = [record["pid"] for record in rig.srun_records() if record["key"] == "CalcFold2:1"]
@@ -493,9 +509,9 @@ def test_a_cancel_for_another_step_is_acted_on_during_a_slow_check(tmp_path):
     assert any(entry["event"] == "cancel" and entry["id"] == other for entry in rig.journal())
     first.communicate(timeout=30)
     second.communicate(timeout=30)
-    assert first.returncode == 0 and second.returncode == 124
+    assert first.returncode == 0 and second.returncode == 143
     rig.join(event)
-    assert rig.done(other)["status"] == "124"
+    assert rig.done(other)["status"] == "143"
 
 
 def test_a_step_cancelled_while_it_is_checked_is_not_run_again(tmp_path):
@@ -503,17 +519,53 @@ def test_a_step_cancelled_while_it_is_checked_is_not_run_again(tmp_path):
     bridge = rig.start_bridge(rig.calcfold("CalcFold1"))
     request_id = _request_id(rig, "CalcFold1")
     rig.wait_for(lambda: (tmp_path / "check_started").exists())
-    _cancel(rig, request_id, 124)
+    _cancel(rig, request_id, 143)
     bridge.communicate(timeout=30)
-    assert bridge.returncode == 124
+    assert bridge.returncode == 143
     rig.join(event)
     assert len([record for record in rig.srun_records() if record["key"] == "CalcFold1:1"]) == 1
-    assert rig.done(request_id)["status"] == "124"
+    assert rig.done(request_id)["status"] == "143"
     assert [entry["event"] for entry in rig.journal() if entry["event"] in ("cancel", "rerun_step")] == ["cancel"]
 
 
-def test_a_step_3_without_a_readable_gap_refuses_step_4(tmp_path, plan):
+def test_a_step_3_without_a_readable_gap_runs_step_4_at_022_with_the_fallback_recorded(tmp_path, plan):
+    # Q5 (Lee Burton, 28 Dec 2026). History: up to v1.11.0 (feb3628) this was
+    # test_a_step_3_without_a_readable_gap_refuses_step_4 (exit codes [0, 0, 0, 126], no run).
     rig, results = _search(tmp_path, plan, {"gap": {"*": 1.0, "CalcFold1:3": None}})
     (result,) = results.values()
-    assert result["exit_codes"] == [0, 0, 0, CANDIDATE_INCAR_REFUSED]
-    assert not _runs(rig, "CalcFold1:4")
+    assert result["exit_codes"] == [0] * 5
+    (run,) = _runs(rig, "CalcFold1:4")
+    assert _value(run["incar"], "KSPACING") == "0.22"
+    records = [json.loads(p.read_text()) for p in (rig.search / "bmd_evidence" / "steps").glob("*/record.json")]
+    (step4,) = [record for record in records if record["step"] == 4]
+    decision = step4["launch"]["kspacing_decision"]
+    assert decision["kspacing"] == 0.22 and decision["check"]["status"] == "not_completed"
+    assert CANDIDATE_INCAR_REFUSED == 126  # still the status of an INCAR that cannot be completed
+
+
+# A Custodian check child that crashes (exits without a report).
+CRASHING_CHECK = """import sys
+sys.exit(3)
+"""
+
+
+def test_a_custodian_check_that_does_not_complete_is_recorded_and_the_step_keeps_its_outputs(tmp_path):
+    # Q5 (Lee Burton, 28 Dec 2026): no correction, no withholding; the step finishes on VASP's
+    # own status. Up to v1.11.0 (feb3628) this ended the step with status 125, outputs withheld.
+    from test_structure_search_bridge_end_to_end_fake import Rig
+
+    rig = Rig(tmp_path / "rig", control={"sleep": 0.05})
+    script = tmp_path / "crashing_check.py"
+    script.write_text(CRASHING_CHECK)
+    rule = _correction_rule({"steps": [1], "max_corrections": 5})
+    event = rig.start_launcher_thread(rig.settings(corrections=rule, check_python=[sys.executable, str(script)]))
+    bridge = rig.start_bridge(rig.calcfold("CalcFold1"))
+    bridge.communicate(timeout=60)
+    assert bridge.returncode == 0
+    rig.join(event)
+    calcfold = rig.search / "CalcFold1"
+    assert (calcfold / "OUTCAR").exists() and (calcfold / "CONTCAR").exists()
+    (entry,) = [json.loads(line) for line in (calcfold / CORRECTIONS_RECORD_FILE).read_text().splitlines()]
+    assert entry["status"] == "not_completed" and "did not complete" in entry["error"]
+    assert "corrections" not in entry or entry["corrections"] == []
+    assert len(_runs(rig, "CalcFold1:1")) == 1

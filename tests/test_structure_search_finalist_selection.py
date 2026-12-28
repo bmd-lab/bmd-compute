@@ -132,8 +132,8 @@ def test_selection_from_a_search_uses_the_ranked_candidates(monkeypatch):
     ]
     requested = []
 
-    def fake_summary(calculation_dir, *, max_candidates):
-        assert max_candidates >= 10**6
+    def fake_summary(calculation_dir):
+        # Every ranked candidate is returned (v1.11.0: called with max_candidates=10**9).
         return {"candidates": candidates, "warnings": ["a summary warning"]}
 
     def fake_load(calculation_dir, wanted, *, results_folder):

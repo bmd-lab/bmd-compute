@@ -1063,7 +1063,13 @@ def test_the_runtime_package_is_the_reviewed_one():
     LORBIT 11 on every BMD stage (``bmd_standard``, ``vasp_stage_definitions``, ``phonons.workflow``) and the
     POTCAR identity record in place of the plane-wave cutoff record (``geometry_relaxation``,
     ``structure_search.incar_policy``): 87 files, ``214900dd…`` (computed on Linux; v1.11.0 (feb3628)
-    reproduces ``594603c9…``).
+    reproduces ``594603c9…``). Then "BMD returns results; only VASP decides" (28 Dec 2026): step validity
+    policy 2 (``step_validity``: VASP's exit status, a readable vasprun.xml and the 6 Nov rules only), no
+    per-step bridge timeout (``bmd_bridge.sh``, ``protocol``, ``master``), checks run to completion with a
+    recorded 0.22 KSPACING fallback and ``not_completed`` Custodian records (``launcher``), the plain SOC
+    moments (``finalists``), every keptBest member ranked (``results``), and
+    the never-called ``phonons/task_set.py`` and ``phonons/working_structure.py`` removed: 85 files,
+    ``5b3b2c4b…`` (computed on Linux; before it 87 files, ``214900dd…``).
     Attempts staged with an earlier
     package are refused with ``runtime_package_changed`` and need a new attempt ID.
     """
@@ -1071,9 +1077,9 @@ def test_the_runtime_package_is_the_reviewed_one():
     from backend.runtime_package import build_runtime_package_manifest, runtime_package_manifest_digest
 
     manifest = build_runtime_package_manifest()
-    assert len(manifest) == 87
+    assert len(manifest) == 85
     assert runtime_package_manifest_digest(manifest) == (
-        "214900dd31b9686fe8e28662917b13d875707fcbd15ab3278c02629c8fd23d8c")
+        "5b3b2c4b29a05289f881fe8e483001a227da668cc9ccb86ce50162e316fb5f71")
 
 
 def test_scancel_command_takes_only_a_numeric_job_id():

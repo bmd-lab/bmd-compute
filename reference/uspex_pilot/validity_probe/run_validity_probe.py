@@ -98,7 +98,6 @@ STEPS = 3
 PARALLEL = 2
 RANKS = 4
 STEP_MEM = "8G"
-BRIDGE_TIMEOUT_SECONDS = 3600
 EXPECTED_PYTHON = "/bmd/bmdguest/envs/atomate2_remote/bin/python"
 MODES = {
     "validity": {"step_validity": True, "injections": ("nelm_step2", "exit7_step3")},
@@ -421,7 +420,7 @@ def main() -> int:
     specific = search_dir / "Specific"
     shutil.copytree(HERE.parent / "si_bridge" / "Specific", specific)
     shutil.copyfile(potcar, specific / "POTCAR_Si")
-    wrapper = run_pilot.write_bridge_wrapper(search_dir, bridge, spool, BRIDGE_TIMEOUT_SECONDS)
+    wrapper = run_pilot.write_bridge_wrapper(search_dir, bridge, spool)
     write_input(search_dir, wrapper, PARALLEL)
 
     master = build_master_command(
@@ -430,7 +429,6 @@ def main() -> int:
         search_dir=search_dir,
         xdg_cache_home=settings.cache_dir,
         spool_dir=spool,
-        bridge_timeout_seconds=BRIDGE_TIMEOUT_SECONDS,
     )
     master_env = dict(master.env)
     for key, value in CONTAINER_LOCALE_ENVIRONMENT.items():

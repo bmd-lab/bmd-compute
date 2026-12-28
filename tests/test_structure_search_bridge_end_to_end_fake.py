@@ -88,11 +88,11 @@ class Rig:
         values.update(overrides)
         return LauncherSettings(**values)
 
-    def bridge_environment(self, *, timeout: int = 0, heartbeat: int = 5) -> dict[str, str]:
+    def bridge_environment(self, *, heartbeat: int = 5) -> dict[str, str]:
+        # Up to v1.11.0 (feb3628) the rig also set BMD_BRIDGE_TIMEOUT_SECONDS (timeout=).
         return {
             "PATH": "/usr/bin:/bin",
             "BMD_BRIDGE_SPOOL": str(self.spool),
-            "BMD_BRIDGE_TIMEOUT_SECONDS": str(timeout),
             "BMD_BRIDGE_POLL_SECONDS": "0.05",
             "BMD_BRIDGE_HEARTBEAT_SECONDS": str(heartbeat),
         }
@@ -366,21 +366,28 @@ def test_master_exit_status_is_returned(rig):
     assert (rig.spool / protocol.STOPPED_FILE).exists()
 
 
-# -- timeout ---------------------------------------------------------------------
+# -- a bridge that gives up ---------------------------------------------------------
+#
+# History: up to v1.11.0 (feb3628) these two tests made the bridge give up through its
+# per-step time limit (test_bridge_timeout_exits_124_and_stops_the_vasp_step and
+# test_bridge_timeout_while_queued_withdraws_the_request, exit 124). That limit is gone
+# (item 2, Lee Burton, 28 Dec 2026); the same give-up path is now reached by a signal.
 
 
-def test_bridge_timeout_exits_124_and_stops_the_vasp_step(rig):
+def test_a_bridge_stopped_by_a_signal_exits_143_and_stops_the_vasp_step(rig):
     rig.set_control({"sleep": 0.2, "hang": ["CalcFold1:1"]})
     event = rig.start_launcher_thread(rig.settings())
     folder = rig.calcfold("CalcFold1")
-    bridge = rig.start_bridge(folder, timeout=2)
+    bridge = rig.start_bridge(folder)
+    rig.wait_for(lambda: len(rig.srun_records()) == 1)
+    bridge.send_signal(signal.SIGTERM)
     _, stderr = bridge.communicate(timeout=30)
-    assert bridge.returncode == protocol.EXIT_TIMEOUT, stderr
-    assert "timed out" in stderr
+    assert bridge.returncode == protocol.EXIT_SIGNAL, stderr
+    assert "interrupted by a signal" in stderr
 
-    # The launcher saw the cancellation, stopped srun and recorded the timeout.
+    # The launcher saw the cancellation, stopped srun and recorded the bridge's status.
     rig.wait_for(lambda: len(rig.done_files()) == 1)
-    assert rig.done_files()[0]["status"] == str(protocol.EXIT_TIMEOUT)
+    assert rig.done_files()[0]["status"] == str(protocol.EXIT_SIGNAL)
     (record,) = rig.srun_records()
     assert record["terminated"] is True
     assert not _pid_alive(record["pid"])
@@ -388,21 +395,23 @@ def test_bridge_timeout_exits_124_and_stops_the_vasp_step(rig):
 
     # The CalcFold is free again: a later step there runs normally.
     rig.set_control({"sleep": 0.2})
-    second = rig.start_bridge(folder, step=2, timeout=20)
+    second = rig.start_bridge(folder, step=2)
     second.communicate(timeout=30)
     assert second.returncode == 0
     rig.join(event)
     rig.assert_no_partial_files()
 
 
-def test_bridge_timeout_while_queued_withdraws_the_request(rig):
+def test_a_bridge_stopped_by_a_signal_while_queued_withdraws_the_request(rig):
     rig.set_control({"sleep": 0.2, "hang": ["CalcFold1:1"]})
     event = rig.start_launcher_thread(rig.settings(max_parallel=1))
     running = rig.start_bridge(rig.calcfold("CalcFold1"))
     rig.wait_for(lambda: len(rig.srun_records()) == 1)
-    queued = rig.start_bridge(rig.calcfold("CalcFold2"), timeout=1)
+    queued = rig.start_bridge(rig.calcfold("CalcFold2"))
+    rig.wait_for(lambda: len(list((rig.spool / protocol.REQUESTS_DIR).iterdir())) == 1)
+    queued.send_signal(signal.SIGTERM)
     queued.communicate(timeout=30)
-    assert queued.returncode == protocol.EXIT_TIMEOUT
+    assert queued.returncode == protocol.EXIT_SIGNAL
     # It never reached srun and its request was withdrawn, not left behind.
     assert len(list((rig.spool / protocol.WITHDRAWN_DIR).iterdir())) == 1
     assert list((rig.spool / protocol.REQUESTS_DIR).iterdir()) == []
@@ -769,9 +778,10 @@ def test_nelm_exhaustion_is_reported_as_failure_in_any_step(rig):
     ("variant", "classification", "status"),
     [
         ("nan", "invalid_convergence", protocol.EXIT_INVALID_CONVERGENCE),
-        ("no_energy", "invalid_evidence", protocol.EXIT_INVALID_EVIDENCE),
+        # Step validity policy 2: a missing energy fails the 6 Nov energy rule (v1.11.0, feb3628:
+        # invalid_evidence, 119).
+        ("no_energy", "invalid_convergence", protocol.EXIT_INVALID_CONVERGENCE),
         ("truncated", "invalid_evidence", protocol.EXIT_INVALID_EVIDENCE),
-        ("missing_outcar", "invalid_evidence", protocol.EXIT_INVALID_EVIDENCE),
     ],
 )
 def test_step_5_needs_a_valid_ranking_energy(rig, variant, classification, status):
@@ -781,6 +791,18 @@ def test_step_5_needs_a_valid_ranking_energy(rig, variant, classification, statu
     record = _validity_records(rig.search / "CalcFold1")[-1]
     assert (record["step"], record["classification"]) == (5, classification)
     assert not (rig.search / "CalcFold1" / "OSZICAR").exists()
+
+
+def test_a_step_5_without_an_outcar_counts_and_uspex_reads_what_is_there(rig):
+    # Step validity policy 2 (Q4): OUTCAR is USPEX's to read, not BMD's to require. History: up to
+    # v1.11.0 (feb3628) this was the missing_outcar case of test_step_5_needs_a_valid_ranking_energy
+    # (invalid_evidence, 119, outputs withheld).
+    rig.set_control({"sleep": 0.05, "variant": {"CalcFold1:5": "missing_outcar"}})
+    results = _fake_search(rig, steps=5)
+    record = _validity_records(rig.search / "CalcFold1")[-1]
+    assert (record["step"], record["classification"]) == (5, "valid")
+    assert (rig.search / "CalcFold1" / "OSZICAR").exists()
+    assert results["CalcFold1"]["exit_codes"][:4] == [0, 0, 0, 0]
 
 
 def test_vasp_nonzero_exit_keeps_its_status_and_withholds_stale_outputs(rig):

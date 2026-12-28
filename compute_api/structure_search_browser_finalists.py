@@ -16,7 +16,7 @@ with ``compute_api.execution.execute_attempt`` under the website's search
 principal, with an attempt ID derived from the search and the finalist (so a
 repeated or resumed submission never doubles a job). Refreshing reads each
 finished static on POWER (read-only): the final energy, a check that no
-``IVDW`` was set, and for an SOC static the moment check
+``IVDW`` was set, and for an SOC static its final moments
 (``finalists.soc_moment_check``) on its OSZICAR and OUTCAR.
 """
 
@@ -410,7 +410,7 @@ def _default_moment_check(output_dir: str, natoms: int) -> dict:
         outcar = _read_text(runner, output_dir, "OUTCAR")
         incar = _read_text(runner, output_dir, "INCAR")
     if oszicar is None:
-        return {"status": "not_assessed", "reason": "no OSZICAR in the static's output directory"}
+        return {"status": "not_reported", "reason": "no OSZICAR in the static's output directory"}
     return soc_moment_check(oszicar, outcar, natoms=natoms, incar_text=incar)
 
 

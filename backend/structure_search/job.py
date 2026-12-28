@@ -569,7 +569,6 @@ def job_main(request: Mapping[str, Any], *, loaded_modules: str = "", environ: M
             search_dir=search_dir,
             xdg_cache_home=settings.cache_dir,
             spool_dir=spool,
-            bridge_timeout_seconds=settings.bridge_timeout_seconds,
             bind=plan.record["execution"]["bridge"]["bind"],
         )
         environment = {

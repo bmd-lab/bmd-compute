@@ -200,7 +200,7 @@ def build_record(*, request_id: str, step: int, calcfold: Path, created: int | N
         "input_structure": dict(input_structure),
         "output_structure": dict(output_structure),
         **({"input_incar": dict(input_incar)} if input_incar is not None else {}),
-        "final_relaxed_structure": bool(step == 5 and classification == "valid"
+        "final_relaxed_structure": bool(step == 5 and classification in ("valid", "not_assessed")
                                         and not (validity or {}).get("corrections_failed")
                                         and output_structure.get("archived")),
     }

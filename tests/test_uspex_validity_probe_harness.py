@@ -75,7 +75,6 @@ def _fake_probe(tmp_path: Path, injections: str, *, step_validity: bool = True, 
     bridge_env = {
         "PATH": "/usr/bin:/bin",
         "BMD_BRIDGE_SPOOL": str(spool),
-        "BMD_BRIDGE_TIMEOUT_SECONDS": "0",
         "BMD_BRIDGE_POLL_SECONDS": "0.05",
         "BMD_BRIDGE_HEARTBEAT_SECONDS": "5",
     }

@@ -1588,7 +1588,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
             {% if ss.results %}
             {% set sm = ss.results.summary %}
             <details class="disclosure details-wide" open data-structure-search-results>
-                <summary>Ranked Candidates ({{ sm.n_candidates }} distinct; {{ sm.n_individuals }} structures relaxed; fetched {{ ss.results.fetched_at }})</summary>
+                <summary>Ranked Candidates ({{ sm.n_candidates }} ranked, every keptBest member included; {{ sm.n_individuals }} structures relaxed; fetched {{ ss.results.fetched_at }})</summary>
                 <table class="compact-table">
                     <tr><td>Rank</td><td>ID</td><td>Formula</td><td>Energy (eV/atom)</td><td>Space group (USPEX)</td><td>Volume (&Aring;&sup3;/atom)</td></tr>
                     {% for c in sm.candidates[:20] %}
@@ -1618,7 +1618,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                         <td>{{ m.state | replace("_", " ") }}{% if m.job_id %}, job {{ m.job_id }}{% if out %} <form action="/resume" method="post" style="display:inline" data-finalist-resume="{{ m.job_id }}"><input type="hidden" name="job_id" value="{{ m.job_id }}"><input type="hidden" name="load_results" value="true"><button type="submit">Open Results</button></form>{% endif %}{% endif %}{% if m.scheduler and m.scheduler.summary %} ({{ m.scheduler.summary }}){% endif %}{% if m.message %}: {{ m.message }}{% endif %}</td>
                         <td>{{ out.energy_ev_per_atom if out.energy_ev_per_atom is not none else "" }}</td>
                         <td>{{ out.relative_mev_per_atom if out.relative_mev_per_atom is not none else "" }}</td>
-                        <td>{% if out %}{{ "no D3" if out.dispersion_absent else "D3 PRESENT" }}{% if out.soc %}; SOC moments {{ (out.soc_moment_check or {}).status | replace("_", " ") }}{% endif %}{% if out.electronic_converged is false %}; SCF not converged{% endif %}{% endif %}</td>
+                        <td>{% if out %}{{ "no D3" if out.dispersion_absent else "D3 PRESENT" }}{% if out.soc %}{% set mc = out.soc_moment_check or {} %}; SOC final moments: {% if mc.final_total_moment_abs_mub_per_atom is number %}|M| {{ "%.4f" | format(mc.final_total_moment_abs_mub_per_atom) }} &mu;B/atom{% if mc.max_site_moment_mub is number %}, largest site {{ "%.4f" | format(mc.max_site_moment_mub) }} &mu;B{% endif %}{% else %}not reported{% if mc.reason %} ({{ mc.reason }}){% endif %}{% endif %}{% endif %}{% if out.electronic_converged is false %}; SCF not converged{% endif %}{% endif %}</td>
                     </tr>
                     {% endfor %}
                 </table>
@@ -1768,19 +1768,14 @@ button.hardware-custom-toggle[aria-expanded="true"] {
             <div class="stage-header">
                 <div>
                     <h2>Convex hull: {{ pd.system }}</h2>
-                    <div class="summary-line">Raw energies with no correction scheme, from the statics above that pass the compatibility check (same recipe policy, r2SCAN with the BMD standard's PBE_64 POTCARs, MP24's k-point rule, spin-polarised, no dispersion correction, no +U, converged, and one POTCAR per element).</div>
+                    <div class="summary-line">Raw energies with no correction scheme, from the statics above that pass the compatibility check (same recipe policy, r2SCAN with the BMD standard's PBE_64 POTCARs, MP24's k-point rule, spin-polarised, no dispersion correction, no +U, converged, and the standard's POTCAR for each element).</div>
                 </div>
                 <div class="stage-status">
-                    {% if hull.status == "ok" %}<span class="pill ready">Built</span>{% elif hull.status == "mixed_treatments" %}<span class="pill warning">Not built</span>{% else %}<span class="pill warning">Not enough data</span>{% endif %}
+                    {% if hull.status == "ok" %}<span class="pill ready">Built</span>{% else %}<span class="pill warning">Not enough data</span>{% endif %}
                 </div>
             </div>
             {% if hull.status == "empty" %}
             <p class="summary-line" data-phase-diagram-empty>No finished static passes the compatibility check, so no hull can be built.</p>
-            {% elif hull.status == "mixed_treatments" %}
-            <div data-phase-diagram-mixed>
-                <p class="summary-line">No hull is built: these statics cannot share one diagram.</p>
-                <ul>{% for message in hull.conflicts %}<li>{{ message }}</li>{% endfor %}</ul>
-            </div>
             {% elif hull.status == "missing_endpoints" %}
             <p class="summary-line" data-phase-diagram-missing>The hull needs an energy for each pure element. Missing: {{ hull.missing_endpoints | join(", ") }}.</p>
             {% else %}

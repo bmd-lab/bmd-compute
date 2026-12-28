@@ -156,6 +156,17 @@ LAB_DECISIONS = (
         ),
     },
     {
+        "topic": "What decides a search step's validity (step validity policy 2)",
+        "date": "2026-12-28",
+        "decided_by": "Lee Burton",
+        "recorded_in": "bmd-compute returns-results PR, item 4 (reachability list approved 28 Dec 2026)",
+        "rule": (
+            "Only VASP's exit status, a readable vasprun.xml and the 6 Nov rules decide. BMD's own OUTCAR "
+            "energy-agreement, CONTCAR atom-count and file-size checks are removed; a rule that cannot be "
+            "applied, or a failure of BMD's check, is recorded not assessed and the step counts."
+        ),
+    },
+    {
         "topic": "KPAR and NCORE",
         "date": "2026-11-06",
         "decided_by": "Lee Burton",
@@ -845,7 +856,10 @@ def kspacing_policy_record() -> dict[str, Any]:
         "checked_by": KSPACING_CHECK_MODULE,
         "kpoints_file": "USPEX's KPOINTS is set aside (renamed) before VASP starts, because VASP reads a "
                         "KPOINTS file in preference to KSPACING",
-        "on_missing_gap": "the step is refused (status 126); no default mesh is used",
+        # Q5 (Lee Burton, 28 Dec 2026); up to v1.11.0 (feb3628): "the step is refused (status
+        # 126); no default mesh is used".
+        "on_missing_gap": (f"the gap check did not complete: the step runs at {KSPACING_FIRST_STEP_VALUE}, "
+                           "MP24's mesh without a previous gap, and the fallback is recorded"),
     }
 
 

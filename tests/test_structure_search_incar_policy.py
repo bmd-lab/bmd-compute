@@ -349,6 +349,8 @@ def test_policy_record(si_record):
         "Custodian's mesh safeguards in a search (Q-D2)",
         "Output-only flags and KPAR in the ranking step (Q-D3)",
         "Custodian's dentet correction in a search (Q-D4)",
+        # Step validity policy 2 (28 Dec 2026; not in v1.11.0, feb3628).
+        "What decides a search step's validity (step validity policy 2)",
     }
     for topic in decisions:
         if "(Q-D" in topic:

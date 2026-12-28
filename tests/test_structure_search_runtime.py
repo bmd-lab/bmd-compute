@@ -77,7 +77,6 @@ def power(tmp_path):
         launch_mode="srun_steps",
         parallel_relaxations=4,
         ranks_per_relaxation=48,
-        bridge_timeout_seconds=14400,
         node_sockets=2,
         cores_per_socket=96,
         excluded_nodes="compute-0-[332-333]",
@@ -123,13 +122,17 @@ def test_provenance_record_lists_version_sha_paths_and_launch_layout(power):
         "parallel_relaxations": 4,
         "ranks_per_relaxation": 48,
         "i_mpi_pmi_library": power.i_mpi_pmi_library,
-        "bridge_timeout_seconds": 14400,
         "node_sockets": 2,
         "cores_per_socket": 96,
         "excluded_nodes": "compute-0-[332-333]",
     }
     assert json.loads(json.dumps(record)) == record
     assert settings_from_record(record) == (power, [])
+    # History: up to v1.11.0 (feb3628) the launch block also held "bridge_timeout_seconds":
+    # 14400, the removed per-step limit. Such a record is still read; the key is ignored.
+    older = json.loads(json.dumps(record))
+    older["launch"]["bridge_timeout_seconds"] = 14400
+    assert settings_from_record(older) == (power, [])
 
 
 @pytest.mark.parametrize(
@@ -142,7 +145,8 @@ def test_provenance_record_lists_version_sha_paths_and_launch_layout(power):
         ({"launch_mode": "mpirun"}, "launch_mode must be one of"),
         ({"parallel_relaxations": 5}, "240 ranks do not fit on a node of 2 x 96 = 192 cores"),
         ({"ranks_per_relaxation": 0}, "ranks_per_relaxation must be a positive integer"),
-        ({"bridge_timeout_seconds": True}, "bridge_timeout_seconds must be a positive integer"),
+        # The boolean-rejection case used bridge_timeout_seconds up to v1.11.0 (feb3628).
+        ({"node_sockets": True}, "node_sockets must be a positive integer"),
         ({"excluded_nodes": "compute-0-1 --qos=x"}, "excluded_nodes must be a SLURM host list"),
     ],
 )

@@ -337,7 +337,7 @@ def test_a_crash_after_the_record_and_before_the_done_file_is_answered_as_lost(r
     launcher = Launcher(rig.settings())
     launcher.prepare()
     folder = rig.calcfold("CalcFold1")
-    bridge = rig.start_bridge(folder, timeout=60)
+    bridge = rig.start_bridge(folder)
 
     def crash(*args, **kwargs):
         raise SystemExit("launcher killed")
@@ -374,7 +374,7 @@ def test_a_journal_that_cannot_be_written_is_shouted_and_never_blocks_the_answer
         return real(event, **fields)
 
     launcher.journal = journal
-    bridge = rig.start_bridge(rig.calcfold("CalcFold1"), timeout=60)
+    bridge = rig.start_bridge(rig.calcfold("CalcFold1"))
     rig.wait_for(lambda: launcher.poll_once() or bool(list((rig.spool / "done").glob("*.done"))))
     launcher.shutdown()
     bridge.communicate(timeout=30)

@@ -22,7 +22,6 @@ POWER_DEFAULTS = {
     "STRUCTURE_SEARCH_LAUNCH_MODE": ("BMD_SEARCH_LAUNCH_MODE", "srun_steps"),
     "STRUCTURE_SEARCH_PARALLEL_RELAXATIONS": ("BMD_SEARCH_PARALLEL_RELAXATIONS", 4),
     "STRUCTURE_SEARCH_RANKS_PER_RELAXATION": ("BMD_SEARCH_RANKS_PER_RELAXATION", 48),
-    "STRUCTURE_SEARCH_BRIDGE_TIMEOUT_S": ("BMD_SEARCH_BRIDGE_TIMEOUT_S", 14400),
     "STRUCTURE_SEARCH_NODE_SOCKETS": ("BMD_SEARCH_NODE_SOCKETS", 2),
     "STRUCTURE_SEARCH_CORES_PER_SOCKET": ("BMD_SEARCH_CORES_PER_SOCKET", 96),
     "STRUCTURE_SEARCH_EXCLUDED_NODES": ("BMD_SEARCH_EXCLUDED_NODES", "compute-0-[332-333]"),
@@ -38,6 +37,14 @@ def test_power_defaults_and_override_names(name):
     # Only check the default when the test machine does not override it.
     if env_name not in os.environ:
         assert getattr(config, name) == default
+
+
+def test_a_relaxation_step_has_no_time_limit_of_its_own():
+    # Item 2 (Lee Burton, 28 Dec 2026): the job's SLURM walltime is the only limit. Up to
+    # v1.11.0 (feb3628) POWER_DEFAULTS held STRUCTURE_SEARCH_BRIDGE_TIMEOUT_S
+    # (BMD_SEARCH_BRIDGE_TIMEOUT_S, 14400 s), after which the bridge gave up on the step.
+    assert not hasattr(config, "STRUCTURE_SEARCH_BRIDGE_TIMEOUT_S")
+    assert not hasattr(config, "STRUCTURE_SEARCH_BRIDGE_TIMEOUT_S_ENV")
 
 
 def test_default_layout_fills_one_normal_node():

@@ -217,7 +217,6 @@ values, not against its own environment.
 | Launch mode (`srun_steps` or `mpirun_pinned`) | `BMD_SEARCH_LAUNCH_MODE` | `srun_steps` |
 | Relaxations in parallel (USPEX `numParallelCalcs`) | `BMD_SEARCH_PARALLEL_RELAXATIONS` | `4` |
 | MPI ranks per relaxation | `BMD_SEARCH_RANKS_PER_RELAXATION` | `48` |
-| Bridge timeout, seconds (one relaxation step, queueing included) | `BMD_SEARCH_BRIDGE_TIMEOUT_S` | `14400` (provisional) |
 | Sockets per node | `BMD_SEARCH_NODE_SOCKETS` | `2` |
 | Cores per socket | `BMD_SEARCH_CORES_PER_SOCKET` | `96` |
 | Nodes searches exclude (SLURM host list; empty for none) | `BMD_SEARCH_EXCLUDED_NODES` | `compute-0-[332-333]` |
@@ -226,7 +225,11 @@ values, not against its own environment.
 | Structure-search execution on POWER (website and machine API; anything but `enabled` is off) | `BMD_STRUCTURE_SEARCH_EXECUTION` | unset (off) |
 
 The settings are read when a search is planned and frozen into its plan (and
-its digest); changing them later never changes an existing plan. The shared-node
+its digest); changing them later never changes an existing plan. A relaxation step has no time limit of its own: it waits for its VASP run,
+queueing included, for as long as the search job's SLURM walltime allows (Lee
+Burton, 28 Dec 2026). Up to v1.11.0 (feb3628) `BMD_SEARCH_BRIDGE_TIMEOUT_S`
+(default 14400 s) made the bridge give up on a step with exit 124; the variable
+is no longer read. The shared-node
 profile accepted on POWER is `BMD_SEARCH_EXCLUSIVE_NODE=false`,
 `BMD_SEARCH_JOB_MEMORY=32G`, `BMD_SEARCH_PARALLEL_RELAXATIONS=3`,
 `BMD_SEARCH_RANKS_PER_RELAXATION=16` (48 CPUs); the defaults remain the

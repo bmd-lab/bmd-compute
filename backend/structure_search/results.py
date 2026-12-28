@@ -438,7 +438,7 @@ def read_atom_types(calculation_dir: str, folders: list[str]) -> list[str] | Non
 # --- Summary -----------------------------------------------------------------
 
 
-def summarise_search(calculation_dir: str, *, max_candidates: int = 50) -> dict:
+def summarise_search(calculation_dir: str) -> dict:
     """
     Return a JSON-serialisable summary of a USPEX calculation directory.
 
@@ -446,9 +446,6 @@ def summarise_search(calculation_dir: str, *, max_candidates: int = 50) -> dict:
     ----------
     calculation_dir
         The folder in which USPEX was run (the one that holds ``results1/``).
-    max_candidates
-        Maximum number of ranked candidates returned. ``n_candidates`` gives
-        the total.
 
     Returns
     -------
@@ -473,7 +470,8 @@ def summarise_search(calculation_dir: str, *, max_candidates: int = 50) -> dict:
     ``candidates``
         Ranked by energy per atom, lowest first. See "Candidates" below.
     ``n_candidates``
-        Total number of ranked candidates before ``max_candidates``.
+        Number of ranked candidates (all of them are returned; up to v1.11.0,
+        feb3628, at most ``max_candidates``, 50 by default).
     ``warnings``
         Human-readable notes about missing files, unfinished lines and
         skipped rows.
@@ -487,13 +485,14 @@ def summarise_search(calculation_dir: str, *, max_candidates: int = 50) -> dict:
     USPEX recalculates the survivors of each generation as new individuals
     with origin ``keptBest`` and the survivor as their single parent, so one
     structure can appear several times (in the Si8 pilot 12 -> 26 -> 35).
-    Within one results folder, each such chain is listed once, as its member
-    with the lowest energy per atom (ties: the latest ID). ``lineage_ids``
-    lists every ID of the chain. A recalculation can end in a different
-    minimum (pilot: 8 -> 17 rose by 0.32 eV per cell), so a hidden member
-    is not necessarily the same structure; it remains in ``generations`` and
-    in ``lineage_ids``. Otherwise, equivalent structures with different IDs
-    are not merged; that needs a structure comparison, left to a later step.
+    Every member of such a chain that has an energy is ranked on its own
+    energy (Lee Burton, 28 Dec 2026, audit item 22: a recalculation can end
+    in a different minimum, pilot 8 -> 17 rose by 0.32 eV per cell, so no
+    member is hidden). ``lineage_ids`` lists every ID of the member's chain,
+    within one results folder. Up to v1.11.0 (feb3628) each chain was listed
+    once, as its member with the lowest energy per atom. Equivalent
+    structures with different IDs are not merged here; the finalist
+    selection compares structures (:mod:`backend.structure_search.finalists`).
 
     Each candidate has ``energy_ev`` (USPEX ``energy``, eV per cell),
     ``energy_ev_per_atom``, volumes, ``space_group_uspex`` (as reported by
@@ -544,13 +543,10 @@ def summarise_search(calculation_dir: str, *, max_candidates: int = 50) -> dict:
     lineages = _kept_best_lineages(unique)
     ranked = []
     for members in lineages:
-        scored = [row for row in members if row.energy_ev is not None]
-        if not scored:
-            continue
-        representative = min(
-            scored, key=lambda row: (row.energy_ev_per_atom, -row.id)
-        )
-        ranked.append((representative, sorted(row.id for row in members)))
+        lineage_ids = sorted(row.id for row in members)
+        for row in members:
+            if row.energy_ev is not None:
+                ranked.append((row, lineage_ids))
     ranked.sort(
         key=lambda item: (
             item[0].energy_ev_per_atom,
@@ -560,7 +556,7 @@ def summarise_search(calculation_dir: str, *, max_candidates: int = 50) -> dict:
     )
 
     candidates = []
-    for rank, (row, lineage_ids) in enumerate(ranked[: max(0, max_candidates)], 1):
+    for rank, (row, lineage_ids) in enumerate(ranked, 1):
         entry = _row_payload(row, atom_types)
         entry["rank"] = rank
         entry["lineage_ids"] = lineage_ids

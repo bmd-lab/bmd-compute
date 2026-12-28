@@ -761,9 +761,9 @@ Removing D3 never removes SOC: a finalist whose ordinary Static Energy would app
 whose phase-diagram static would not is refused before anything is submitted.
 SOC finalist statics start from pymatgen's default moments (method considerations v8; 0.6 μB
 for Au) and VASP evolves them; for each finalist static the final total and largest site
-moments are recorded and must have collapsed to about zero for a non-magnetic finalist
-(`finalists.soc_moment_check`, provisional tolerances 0.01 μB/atom total and 0.05 μB per
-site); a remaining moment is flagged for review, never silently accepted.
+moments are reported as VASP wrote them (`finalists.soc_moment_check` v2), with no BMD
+threshold or label. Up to v1.11.0 (feb3628) they were labelled "collapsed" or "review"
+against provisional tolerances (0.01 μB/atom total, 0.05 μB per site).
 Final energies of search finalists are not search-specific: each finalist is planned as BMD Compute's
 r2SCAN Static Energy of its structure at the search geometry, without dispersion (Desired Output
 `phase_diagram_static`, above; `backend/structure_search/finalists.py`,
@@ -803,7 +803,7 @@ made, because USPEX changes the structure between steps.
 
 Validity of a step's result as a fitness evaluation (6 Nov 2026; checked
 by the launch bridge after every step, `backend/structure_search/step_validity.py`,
-policy `bmd_compute.structure_search_step_validity` v1):
+policy `bmd_compute.structure_search_step_validity` v2):
 
 | Step | Electronic convergence | Ionic convergence | Valid energy |
 | --- | --- | --- | --- |
@@ -815,15 +815,22 @@ Electronic convergence is pymatgen's `Vasprun.converged_electronic` (the
 final ionic step's SCF loop ended before `NELM`) and ionic convergence is
 `Vasprun.converged_ionic` (fewer ionic steps than `NSW`), as in BMD's result
 parser. The energy is the final free energy
-(`TOTEN`), which must be finite and equal in `vasprun.xml` and `OUTCAR`.
-A step that exits 0 but fails a criterion is reported to USPEX with status
-118, one whose evidence is missing or malformed with 119, and a failed VASP
+(`TOTEN`) in `vasprun.xml`, which must be present and finite. Only VASP's
+exit status, a readable `vasprun.xml` and these rules decide (policy 2, Lee
+Burton, 28 Dec 2026). A failure of BMD's own check, or a step with no rule,
+is recorded `not_assessed` and the step counts. A step that exits 0 but
+fails a criterion is reported to USPEX with status 118, one whose
+`vasprun.xml` is missing, empty or unreadable with 119, and a failed VASP
 run with its own status; in each case the files USPEX reads are withheld
 (archived unchanged and renamed). On POWER (SLURM job 23406856,
 6 Nov 2026) USPEX 25.0 rejected a candidate reported this way, for both a
 step-2 electronic non-convergence (status 118) and a step-3 VASP failure
 (status 7): its chain stopped, it was not run again and it was not listed
 with an energy (`reference/uspex_pilot/validity_probe/results_23406856/`).
+History: policy 1 (v1.11.0, feb3628, and earlier) also required `OUTCAR`'s
+last `TOTEN` to equal `vasprun.xml`'s within 1e-5 eV and a readable
+`CONTCAR` with as many atoms, refused files over 512 MiB, and counted a
+failure of its own check as invalid evidence.
 
 KPAR (proposed 5 Nov 2026, retained provisionally with `NCORE = 4` on
 6 Nov 2026, subject to POWER validation): `KPAR = 1` on steps 1–3,

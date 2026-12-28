@@ -639,7 +639,8 @@ def test_the_methods_package_stays_outside_the_runtime_package():
 
     manifest = build_runtime_package_manifest()
     assert not any("methods" in path for path in manifest)
-    # The runtime package after the geometry-convergence removal and the common VASP settings (v2.0.0);
+    # The runtime package after "BMD returns results; only VASP decides" (28 Dec 2026); 214900dd… after
+    # the geometry-convergence removal and the common VASP settings (v2.0.0);
     # e00422b4… after USPEX PR D (the MP24 search ladder) and its review; fa04caa3… before the review,
     # 47880f82… before PR D (r2SCAN spec PR 5,
     # the phase diagram on the r2SCAN standard), 4b418dc0… (PR 4, the r2SCAN switch; 3a37c255… before its
@@ -647,7 +648,7 @@ def test_the_methods_package_stays_outside_the_runtime_package():
     # was main's before the switch; v1.11.0 (feb3628) reproduces 594603c9… (history in
     # test_machine_api_structure_search_monitoring.test_the_runtime_package_is_the_reviewed_one).
     assert runtime_package_manifest_digest(manifest) == (
-        "214900dd31b9686fe8e28662917b13d875707fcbd15ab3278c02629c8fd23d8c")
+        "5b3b2c4b29a05289f881fe8e483001a227da668cc9ccb86ce50162e316fb5f71")
     for path in (ROOT / "backend").rglob("*.py"):
         assert "publication_methods" not in path.read_text(encoding="utf-8"), path
 

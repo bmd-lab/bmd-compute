@@ -337,13 +337,38 @@ def test_the_page_shows_the_planned_cost_then_the_final_energies(site, state_dir
         output_dir_for=lambda member: f"/out/{member['key']}",
         read_outputs=lambda dirs: {d: {"final_energy_ev": -11.0 if d.endswith("-1") else -10.9, "natoms": 2,
                                        "parameters": {"LSORBIT": True}} for d in dirs},
-        moment_check=lambda *a: {"status": "collapsed"},
+        moment_check=lambda *a: {"status": "reported", "final_total_moment_abs_mub_per_atom": 0.0012,
+                                 "max_site_moment_mub": 0.003},
     )
     page = site.get(f"/structure-searches/{attempt_id}").text
     assert 'data-structure-search-finalists="complete"' in page
     row = re.search(r'<tr data-finalist="results1-2">(.*?)</tr>', page, re.S).group(1)
-    assert "-5.45" in row and "50.0" in row and "no D3; SOC moments collapsed" in row
+    # SOC moment check 2 (item 3, Lee Burton, 28 Dec 2026): the plain final moments. History:
+    # up to v1.11.0 (feb3628) the check returned {"status": "collapsed"} and the row said
+    # "no D3; SOC moments collapsed".
+    assert "-5.45" in row and "50.0" in row
+    assert "no D3; SOC final moments: |M| 0.0012 &mu;B/atom, largest site 0.0030 &mu;B" in row
     assert "data-finalists-result" in page and "results1-1" in page.split("data-finalists-result")[1][:400]
+
+
+def test_a_finalist_record_of_soc_moment_check_1_shows_its_moments_without_the_label(site, state_dir):
+    # Records written up to v1.11.0 (feb3628) carry the check-1 label ("collapsed",
+    # "moment_remains_review") and its tolerances; the page shows only the plain values.
+    attempt_id = running(state_dir)
+    finalists_browser.refresh(
+        attempt_id,
+        lookup=lambda finalist_id: {"scheduler": {"terminal": True, "state": "COMPLETED"}},
+        output_dir_for=lambda member: f"/out/{member['key']}",
+        read_outputs=lambda dirs: {d: {"final_energy_ev": -11.0, "natoms": 2, "parameters": {"LSORBIT": True}}
+                                   for d in dirs},
+        moment_check=lambda *a: {"version": 1, "status": "collapsed", "final_total_moment_abs_mub_per_atom": 0.0,
+                                 "max_site_moment_mub": 0.0,
+                                 "tolerances": {"total_mub_per_atom": 0.05, "site_mub": 0.1}},
+    )
+    page = site.get(f"/structure-searches/{attempt_id}").text
+    row = re.search(r'<tr data-finalist="results1-2">(.*?)</tr>', page, re.S).group(1)
+    assert "SOC final moments: |M| 0.0000 &mu;B/atom, largest site 0.0000 &mu;B" in row
+    assert "collapsed" not in row
 
 
 # --- searches from an earlier BMD Compute (upgrade while a search runs) ------------------------
