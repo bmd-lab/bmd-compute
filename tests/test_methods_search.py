@@ -282,6 +282,26 @@ def test_with_search_methods_adds_the_section_and_never_raises(plan):
     assert methods_context.with_search_methods({**page, "results": None}, "attempt-1", collect=broken)["results"] is None
 
 
+@pytest.mark.parametrize("state, phrase", [("SEARCH_CANCELLED", "it was cancelled"),
+                                           ("SEARCH_TIMED_OUT", "it reached its walltime"),
+                                           ("SEARCH_FAILED", "it failed")])
+def test_a_search_that_did_not_complete_gets_methods_that_say_so(plan, state, phrase):
+    # Item 31 (28 Dec 2026): Methods for every returned result, the state in the text (v1.11.0,
+    # feb3628: SEARCH_COMPLETED only).
+    page = {"state": state, "results": {"summary": {}}, "finalists": _finalists()}
+
+    def collect(attempt_id, finalists):
+        return plan, _evidence(plan), {m["key"]: _static_evidence() for m in finalists["members"]}
+
+    methods_context.clear_methods_cache()
+    added = methods_context.with_search_methods(page, f"attempt-{state}", collect=collect)
+    first = added["methods"]["paragraphs"][0]
+    assert f"The search did not complete: {phrase} ({state})" in first
+    assert "the candidates are those USPEX evaluated before it ended" in first
+    completed = _methods(plan)["paragraphs"][0]
+    assert "did not complete" not in completed
+
+
 def test_the_search_page_includes_the_shared_card_and_resume_links(plan):
     import main
 

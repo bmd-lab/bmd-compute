@@ -253,8 +253,10 @@ def search_plan_and_location(attempt_id: str) -> tuple[dict, dict, str]:
     store = BrowserSearchStore.from_environment()
     ledger = SearchAttemptLedger(store.root)
     record = ledger.read(attempt_id)
-    if not record or record.get("state") != "SEARCH_COMPLETED":
-        raise RuntimeError("the search has not completed")
+    from compute_api.structure_search_browser import TERMINAL_STATES
+
+    if not record or record.get("state") not in TERMINAL_STATES:
+        raise RuntimeError("the search has not ended")
     directory = ledger.preparations_dir / record["attempt_id"] / record["preparation"]["directory"]
     plan = load_plan_text((directory / PLAN_FILE).read_text(encoding="utf-8"))
     if plan.digest != record["plan_digest"]:
@@ -284,13 +286,17 @@ def collect_search_evidence(attempt_id: str, finalists: dict | None, *,
 
 def with_search_methods(view_context: dict, attempt_id: str, *, collect: Callable | None = None) -> dict:
     """``view_context`` (a structure-search page context) with ``methods`` added once the search has
-    completed and its results are fetched. Never raises: any failure leaves the page as it was.
+    ended, in any terminal state, and its results are fetched; the state is written into the text
+    (item 31, 28 Dec 2026; up to v1.11.0, feb3628, completed searches only). Never raises: any failure
+    leaves the page as it was.
 
     ``collect``: ``(attempt_id, finalists) -> (plan, search_evidence, finalist_evidence)``; injectable
     for tests (default :func:`collect_search_evidence`).
     """
 
-    if not isinstance(view_context, dict) or view_context.get("state") != "SEARCH_COMPLETED" \
+    from compute_api.structure_search_browser import TERMINAL_STATES
+
+    if not isinstance(view_context, dict) or view_context.get("state") not in TERMINAL_STATES \
             or not view_context.get("results") or "methods" in view_context:
         return view_context
     finalists = view_context.get("finalists")
@@ -303,7 +309,8 @@ def with_search_methods(view_context: dict, attempt_id: str, *, collect: Callabl
         from publication_methods.search_render import build_search_methods
 
         plan, search_evidence, finalist_evidence = (collect or collect_search_evidence)(attempt_id, finalists)
-        methods = build_search_methods(plan, search_evidence, finalists, finalist_evidence)
+        methods = build_search_methods(plan, search_evidence, finalists, finalist_evidence,
+                                       search_state=view_context.get("state"))
     except Exception:
         LOGGER.exception("The structure-search Methods could not be built; the page is shown without them.")
         return view_context

@@ -275,7 +275,9 @@ def test_the_clock_or_scheduler_not_answering_records_nothing_terminal(client, t
     finish(cluster, state_dir, attempt, job_id)
     cluster.clock_answers = False  # no clock: neither the submission window nor settling can be checked
     payload = observe(client, tokens["runner"], attempt).json()
-    assert payload["state"] == "SUBMITTED" and last(payload)["classification"]["blocked"] == "identity_not_established"
+    # Audit item 29 (28 Dec 2026): unverified no longer blocks, but without a clock settling cannot be
+    # checked, so nothing terminal is recorded yet (v1.11.0, feb3628: blocked "identity_not_established").
+    assert payload["state"] == "SUBMITTED" and last(payload)["classification"]["blocked"] == "terminal_settling"
     assert last(payload)["identity"]["times"]["status"] == "unverified"
     cluster.clock_answers = True
     cluster.scheduler_answers = False
@@ -392,13 +394,20 @@ def test_an_unreported_comment_is_noted_but_name_directory_and_time_still_bind(c
     assert payload["monitoring"]["terminal"]["identity"] == "partial"
 
 
-def test_an_unreported_name_or_directory_does_not_bind(client, tokens, state_dir, cluster, submitted):
+def test_an_unreported_name_or_directory_derives_the_state_marked_unverified(client, tokens, state_dir, cluster,
+                                                                            submitted):
+    # Audit item 29 (28 Dec 2026). v1.11.0 (feb3628): test_an_unreported_name_or_directory_does_not_bind,
+    # blocked "identity_not_established" for ever.
     attempt, job_id = submitted[0], submitted[4]
     finish(cluster, state_dir, attempt, job_id)
     cluster.jobs[job_id]["workdir"] = ""
     payload = observe(client, tokens["runner"], attempt).json()
-    assert payload["state"] == "SUBMITTED"
-    assert last(payload)["classification"]["blocked"] == "identity_not_established"
+    assert payload["state"] == "SEARCH_COMPLETED"
+    assert last(payload)["classification"]["blocked"] is None
+    assert last(payload)["identity"]["unverified_reason"] == "name or directory not reported"
+    terminal = payload["monitoring"]["terminal"]
+    assert terminal["identity"] == "unverified"
+    assert terminal["identity_unverified_reason"] == "name or directory not reported"
 
 
 NOW = datetime(2026, 11, 20, 12, 0, 0, tzinfo=timezone.utc)
@@ -500,25 +509,31 @@ def test_a_job_id_that_was_not_reliably_bound_is_never_classified_or_cancelled(c
     assert cluster.scancel_runs == [] and search_record(state_dir, attempt)["state"] == "SUBMITTED"
 
 
-@pytest.mark.parametrize("offset_hours, hint", [(2, "after POWER's UTC clock"), (-5, "local offset")])
+# Audit item 29 (28 Dec 2026): unverified times no longer block. A job whose end is misread as 2 h
+# ahead of POWER's clock is still settling (the settle wait only delays); one misread as 5 h behind
+# is derived at once. v1.11.0 (feb3628): both stayed SUBMITTED, blocked "identity_not_established".
+@pytest.mark.parametrize("offset_hours, hint, state, blocked", [
+    (2, "after POWER's UTC clock", "SUBMITTED", "terminal_settling"),
+    (-5, "local offset", "SEARCH_COMPLETED", None)])
 def test_slurm_times_not_in_utc_are_not_interpreted(client, tokens, state_dir, cluster, submitted, offset_hours,
-                                                   hint):
+                                                   hint, state, blocked):
     attempt, job_id = submitted[0], submitted[4]
     finish(cluster, state_dir, attempt, job_id)
     cluster.local_offset = timedelta(hours=offset_hours)
     cluster.slurm_honours_tz = False  # as if SLURM printed POWER's local time despite TZ=UTC
     payload = observe(client, tokens["runner"], attempt).json()
-    assert payload["state"] == "SUBMITTED"
     identity = last(payload)["identity"]
     assert identity["status"] == "unverified" and identity["problems"] == []  # not taken for another job either
-    assert hint in identity["times"]["reason"]
-    assert last(payload)["classification"]["blocked"] == "identity_not_established"
-    cluster.slurm_honours_tz = True
-    assert observe(client, tokens["runner"], attempt).json()["state"] == "SEARCH_COMPLETED"
+    assert hint in identity["times"]["reason"] and hint in identity["unverified_reason"]
+    assert payload["state"] == state and last(payload)["classification"]["blocked"] == blocked
+    if state == "SEARCH_COMPLETED":
+        assert hint in payload["monitoring"]["terminal"]["identity_unverified_reason"]
 
 
+# A skew over 300 s leaves the identity unverified; since audit item 29 (28 Dec 2026) the state is
+# still derived, marked (v1.11.0, feb3628: (400, "SUBMITTED")).
 @pytest.mark.parametrize("skew, expected", [(200, "SEARCH_COMPLETED"), (-200, "SEARCH_COMPLETED"),
-                                            (400, "SUBMITTED")])
+                                            (400, "SEARCH_COMPLETED")])
 def test_clock_skew_is_measured_and_bounded(client, tokens, state_dir, cluster, skew, expected):
     cluster.clock_skew = timedelta(seconds=skew)  # POWER's clock differs from the service's, before submission
     prepared = prepared_attempt(client, tokens, cluster)
@@ -528,6 +543,8 @@ def test_clock_skew_is_measured_and_bounded(client, tokens, state_dir, cluster, 
     payload = observe(client, tokens["runner"], attempt).json()
     assert payload["state"] == expected
     assert abs(last(payload)["power_clock"]["skew_s"] - skew) < 5
+    if abs(skew) > 300:
+        assert "clock skew" in payload["monitoring"]["terminal"]["identity_unverified_reason"]
 
 
 @pytest.mark.parametrize("submit", ["2026/11/20 10:00:01", "11/20-10:00:01", "Unknown", "1700000000"])
@@ -537,8 +554,9 @@ def test_malformed_or_missing_submission_times_leave_the_identity_unverified(cli
     finish(cluster, state_dir, attempt, job_id)
     cluster.jobs[job_id]["submit"] = submit
     payload = observe(client, tokens["runner"], attempt).json()
-    assert payload["state"] == "SUBMITTED" and last(payload)["identity"]["status"] == "unverified"
-    assert last(payload)["identity"]["problems"] == []
+    # Audit item 29 (28 Dec 2026): derived and marked (v1.11.0, feb3628: still "SUBMITTED").
+    assert payload["state"] == "SEARCH_COMPLETED" and last(payload)["identity"]["status"] == "unverified"
+    assert last(payload)["identity"]["problems"] == [] and last(payload)["identity"]["unverified_reason"]
 
 
 # --- interrupted observation writes -----------------------------------------------------------------------

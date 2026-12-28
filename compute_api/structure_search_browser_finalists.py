@@ -175,7 +175,7 @@ def _analysis_versions() -> dict[str, str]:
 
 
 def select(attempt_id: str, *, member_planner: Callable | None = None, soc_kept: Callable | None = None) -> dict:
-    """Select and plan the finalists of a completed website search (local; nothing is submitted)."""
+    """Select and plan the finalists of an ended website search (local; nothing is submitted)."""
 
     from backend.structure_search import finalists
     from backend.structure_search.results import load_structures
@@ -188,7 +188,8 @@ def select(attempt_id: str, *, member_planner: Callable | None = None, soc_kept:
     existing = read(attempt_id, store=store)
     if existing is not None and existing["status"] != STATUS_REVIEW:
         return existing
-    if read_results(attempt_id, store=store) is None:
+    fetched = read_results(attempt_id, store=store)
+    if fetched is None:
         raise BrowserSearchError("no_results", "Fetch the search's results first.")
     member_planner = member_planner or _default_member_planner()
     soc_kept = soc_kept or _soc_kept
@@ -229,7 +230,9 @@ def select(attempt_id: str, *, member_planner: Callable | None = None, soc_kept:
                 "cpus": planned.cpus,
                 "walltime": planned.walltime,
             },
-            "origin": request["origin"],
+            # The search's state when its results were fetched (Q2, 28 Dec 2026: finalists may come from a
+            # search that did not complete; older records have no such key).
+            "origin": {**request["origin"], "search_state": fetched.get("search_state", "SEARCH_COMPLETED")},
             "state": MEMBER_TO_CALCULATE,
             "job_id": None,
             "message": "",

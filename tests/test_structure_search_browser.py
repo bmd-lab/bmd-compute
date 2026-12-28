@@ -205,10 +205,40 @@ def test_cancelling_needs_the_confirmation_box(site, state_dir, cluster):
     assert search_record(state_dir, attempt_id)["state"] in ("CANCEL_REQUESTED", "SEARCH_CANCELLED")
 
 
-def test_results_are_refused_before_the_search_completes(site, state_dir, cluster):
+def test_results_are_refused_while_the_search_runs(site, state_dir, cluster):
+    # USPEX is still writing its tables. (v1.11.0, feb3628: refused until SEARCH_COMPLETED, "not_completed".)
     attempt_id = submitted_search(site, cluster)
     response = site.post(f"/structure-searches/{attempt_id}/results", follow_redirects=False)
-    assert response.status_code == 409 and 'data-structure-search-error="not_completed"' in response.text
+    assert response.status_code == 409 and 'data-structure-search-error="not_ended"' in response.text
+
+
+@pytest.mark.parametrize("state", ["SEARCH_CANCELLED", "SEARCH_TIMED_OUT", "SEARCH_FAILED"])
+def test_a_search_that_did_not_complete_returns_its_evaluated_candidates_marked(site, state_dir, cluster, state):
+    # Item 1 and Q2 (28 Dec 2026): fetched in every terminal state, marked, and finalists planned with the
+    # search's state in their origin (v1.11.0, feb3628: "not_completed", nothing returned).
+    from compute_api import structure_search_browser_finalists as finalists_browser
+
+    attempt_id = submitted_search(site, cluster)
+    record = search_record(state_dir, attempt_id)
+    record["state"] = state
+    write_search_record(state_dir, record)
+    results = cluster.at(f"{WORKSPACE}/{record['staging']['run_name']}") / "search" / "results1"
+    results.mkdir(parents=True, exist_ok=True)
+    (results / "Individuals").write_text(INDIVIDUALS)
+    (results / "Parameters.txt").write_text("% atomType\nSi\n% EndAtomType\n")
+    (results / "gatheredPOSCARS").write_text(GATHERED)
+    page = site.get(f"/structure-searches/{attempt_id}").text
+    assert "data-structure-search-fetch-results" in page
+    response = site.post(f"/structure-searches/{attempt_id}/results", follow_redirects=False)
+    assert response.status_code == 303, response.text
+    document = browser.read_results(attempt_id)
+    assert document["search_state"] == state
+    assert [c["id"] for c in document["summary"]["candidates"]] == [2, 1]
+    page = site.get(f"/structure-searches/{attempt_id}").text
+    assert f'data-structure-search-results-state="{state}"' in page
+    assert "these are the candidates USPEX evaluated before it ended" in page
+    fin = finalists_browser.read(attempt_id)
+    assert fin["members"] and all(m["origin"]["search_state"] == state for m in fin["members"])
 
 
 INDIVIDUALS = (
@@ -322,6 +352,20 @@ def test_every_ranked_candidate_is_on_the_page_50_to_a_page(site, state_dir, clu
     assert page.count('data-candidate-page="1"') == 50 and page.count('data-candidate-page="2"') == 10
     assert len(re.findall(r'<tr data-candidate-page="2" hidden>', page)) == 10
     assert 'data-candidate-page-button="2"' in page
+
+
+def test_a_state_derived_with_an_unverified_identity_says_so_on_the_page(site, state_dir, cluster):
+    # Audit item 29 (28 Dec 2026): the state is shown with the reason (v1.11.0, feb3628: never derived).
+    attempt_id = submitted_search(site, cluster)
+    record = search_record(state_dir, attempt_id)
+    record["state"] = "SEARCH_COMPLETED"
+    record["monitoring"] = {**(record.get("monitoring") or {}), "terminal": {
+        "state": "SEARCH_COMPLETED", "identity": "unverified",
+        "identity_unverified_reason": "clock skew 400 s is too large to compare times"}}
+    write_search_record(state_dir, record)
+    page = site.get(f"/structure-searches/{attempt_id}").text
+    assert "data-structure-search-identity-unverified" in page
+    assert "Identity not verified: clock skew 400 s is too large to compare times." in page
 
 
 def test_the_search_limits_are_read_from_one_place():

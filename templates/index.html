@@ -1572,6 +1572,8 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                 {% if att.staging %}<tr><td>Run directory</td><td>{{ att.staging.run_name }}</td></tr>{% endif %}
                 {% set last = (att.monitoring or {}).last %}
                 {% if last %}<tr><td>Last observed</td><td>{{ last.observed_at }}: scheduler {{ (last.scheduler or {}).state or "not reported" }}</td></tr>{% endif %}
+                {% set terminal = (att.monitoring or {}).terminal %}
+                {% if terminal and terminal.identity == "unverified" %}<tr data-structure-search-identity-unverified><td>Job identity</td><td>Identity not verified: {{ terminal.identity_unverified_reason or "not recorded" }}. The state is SLURM's for job {{ (att.submission or {}).job_id }}; the results are read from this search's own run directory.</td></tr>{% endif %}
                 {% if att.cancellation %}<tr><td>Cancellation</td><td>{{ att.cancellation.status | replace("_", " ") }}</td></tr>{% endif %}
             </table>
             <div class="button-row">
@@ -1589,6 +1591,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
             {% set sm = ss.results.summary %}
             <details class="disclosure details-wide" open data-structure-search-results>
                 <summary>Ranked Candidates ({{ sm.n_candidates }} ranked, every keptBest member included; {{ sm.n_individuals }} structures relaxed; fetched {{ ss.results.fetched_at }})</summary>
+                {% if ss.results.search_state and ss.results.search_state != "SEARCH_COMPLETED" %}<div class="summary-line" data-structure-search-results-state="{{ ss.results.search_state }}">The search ended {{ ss.results.search_state | replace("SEARCH_", "") | replace("_", " ") | lower }}; these are the candidates USPEX evaluated before it ended.</div>{% endif %}
                 <table class="compact-table">
                     <tr><td>Rank</td><td>ID</td><td>Formula</td><td>Energy (eV/atom)</td><td>Space group (USPEX)</td><td>Volume (&Aring;&sup3;/atom)</td></tr>
                     {# Every candidate is rendered, 50 to a page; all pages are reachable (v1.11.0, feb3628: the first 20 only). #}
