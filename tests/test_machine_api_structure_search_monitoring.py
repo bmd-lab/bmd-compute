@@ -1040,7 +1040,9 @@ def test_the_runtime_package_is_the_reviewed_one():
     automatic resources v4 and method considerations policy 9, in ``bmd_standard``, ``registry``, ``workflows``,
     ``generated_inputs``, ``automatic_resources``, ``custodian_policy``, ``method_considerations``,
     ``default_treatments``, ``dft_u_policy``, ``geometry_relaxation``, ``theory_policy``, ``models``, ``builder``
-    and ``capabilities``: 87 files, ``3a37c255…`` (computed on Linux; v1.11.0 (feb3628) reproduces ``594603c9…``).
+    and ``capabilities``: 87 files, ``3a37c255…``; then, in review, ``bmd_incar_overlay``'s two
+    ``backend.workflows`` imports merged into one (no behaviour change): 87 files, ``4b418dc0…`` (computed on
+    Linux; v1.11.0 (feb3628) reproduces ``594603c9…``).
     Attempts staged with an earlier
     package are refused with ``runtime_package_changed`` and need a new attempt ID.
     """
@@ -1050,7 +1052,7 @@ def test_the_runtime_package_is_the_reviewed_one():
     manifest = build_runtime_package_manifest()
     assert len(manifest) == 87
     assert runtime_package_manifest_digest(manifest) == (
-        "3a37c25534bdf05d2090c2055aa34eb4581181950354ce5225a305abfeb44907")
+        "4b418dc0c8eac636733ab972ffd9f707ed68ae45bc7242f8f805aa753162ef7c")
 
 
 def test_scancel_command_takes_only_a_numeric_job_id():

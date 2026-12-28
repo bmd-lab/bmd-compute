@@ -639,11 +639,12 @@ def test_the_methods_package_stays_outside_the_runtime_package():
 
     manifest = build_runtime_package_manifest()
     assert not any("methods" in path for path in manifest)
-    # The runtime package of v2.0.0 (BMD standard 3, the r2SCAN switch); the old value 6da5817b… was main's
-    # before the switch, and v1.11.0 (feb3628) reproduces 594603c9… (history in
+    # The runtime package of v2.0.0 (BMD standard 3, the r2SCAN switch, with bmd_incar_overlay's imports merged
+    # in review: 3a37c255… before); the old value 6da5817b… was main's before the switch, and v1.11.0 (feb3628)
+    # reproduces 594603c9… (history in
     # test_machine_api_structure_search_monitoring.test_the_runtime_package_is_the_reviewed_one).
     assert runtime_package_manifest_digest(manifest) == (
-        "3a37c25534bdf05d2090c2055aa34eb4581181950354ce5225a305abfeb44907")
+        "4b418dc0c8eac636733ab972ffd9f707ed68ae45bc7242f8f805aa753162ef7c")
     for path in (ROOT / "backend").rglob("*.py"):
         assert "publication_methods" not in path.read_text(encoding="utf-8"), path
 

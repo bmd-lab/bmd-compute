@@ -189,9 +189,11 @@ def bmd_incar_overlay(stage: StageSpec, *, ncore: int | None, magmom_structure=N
     # delete MP24's own LMAXMIX = 6.
     settings: dict[str, Any] = {}
     if Modifier.SOC in stage.modifiers:
-        from backend.workflows import apply_modifier_incar_settings
-
-        from backend.workflows import apply_soc_magmom_settings, soc_initial_moments_are_magnetic
+        from backend.workflows import (
+            apply_modifier_incar_settings,
+            apply_soc_magmom_settings,
+            soc_initial_moments_are_magnetic,
+        )
 
         soc = apply_modifier_incar_settings({}, modifiers={Modifier.SOC})
         settings.update({key: soc[key] for key in _SOC_TAGS})

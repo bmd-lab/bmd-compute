@@ -27,6 +27,7 @@ from backend.calculations.registry import (
     validate_user_workflow_spec,
     validate_workflow_spec,
 )
+from backend.calculations.resources import ALLOWED_CPU_COUNTS, DEFAULT_NCORE
 from backend.workflows import build_atomate2_flow_for_workflow_spec
 
 SI = Structure(Lattice.cubic(5.43), ["Si"] * 2, [[0, 0, 0], [0.25, 0.25, 0.25]])
@@ -92,6 +93,48 @@ def test_custodian_runs_atomate2s_defaults_without_the_frozen_job_handler():
         names = [type(handler).__name__ for handler in job.maker.run_vasp_kwargs["handlers"]]
         assert names == expected
         assert {"LargeSigmaHandler", "KspacingMetalHandler", "IncorrectSmearingHandler"} <= set(names)
+        # VaspErrorHandler is atomate2's own, with no BMD error exclusions: the
+        # tetrahedron errors (tet, dentet; spec Q-D2, Q-D4) are handled as atomate2 handles them.
+        from custodian.vasp.handlers import VaspErrorHandler
+
+        default = next(handler for handler in DEFAULT_HANDLERS if isinstance(handler, VaspErrorHandler))
+        used = next(handler for handler in job.maker.run_vasp_kwargs["handlers"] if isinstance(handler, VaspErrorHandler))
+        assert used.as_dict() == default.as_dict()
+        assert {"tet", "dentet"} <= set(used.errors_subset_to_catch)
+
+
+@pytest.mark.parametrize("cpus", ALLOWED_CPU_COUNTS)
+def test_kpar_times_ncore_divides_every_allowed_cpu_count_on_every_standard_job(cpus):
+    """VASP needs the ranks divisible by KPAR x NCORE, or it changes them or stops.
+
+    NCORE is BMD's DEFAULT_NCORE (4) on every job; KPAR is MP24's own (1 in the
+    static, unset in the relaxations, VASP's default 1); the planner accepts only
+    ALLOWED_CPU_COUNTS. Checked on the generated INCAR of every r2SCAN standard
+    job the planner sizes, SOC static included.
+    """
+
+    import warnings
+
+    from pymatgen.io.vasp import Poscar
+
+    from compute_api.projection import plan_stage_previews
+
+    for structure, desired_output in ((SI_POSCAR, "energy_only"), (SI_POSCAR, "relaxed_structure"),
+                                      (SI_POSCAR, "relaxed_energy"), (Poscar(AU).get_str(), "energy_only")):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            plan = main.plan_calculation_request(
+                structure_text=structure, fmt="poscar", desired_output=desired_output, resources={"cpus": cpus}
+            )
+            previews = plan_stage_previews(plan)
+        assert plan.execution_resources.cpus == cpus
+        assert len(previews) == len(plan.workflow_spec.stages) > 0
+        for stage, preview in zip(plan.workflow_spec.stages, previews):
+            assert r2scan_standard.stage_job(stage) is not None, desired_output
+            incar = dict(preview["input_set"].incar)
+            assert "NPAR" not in incar
+            assert int(incar["NCORE"]) == DEFAULT_NCORE
+            assert cpus % (int(incar.get("KPAR", 1)) * int(incar["NCORE"])) == 0, (desired_output, incar.get("KPAR"))
 
 
 def test_a_soc_static_keeps_mp24s_settings_and_adds_bmds_soc_treatment():
