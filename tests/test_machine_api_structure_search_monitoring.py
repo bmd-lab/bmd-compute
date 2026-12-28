@@ -1043,6 +1043,10 @@ def test_the_runtime_package_is_the_reviewed_one():
     and ``capabilities``: 87 files, ``3a37c255…``; then, in review, ``bmd_incar_overlay``'s two
     ``backend.workflows`` imports merged into one (no behaviour change): 87 files, ``4b418dc0…`` (computed on
     Linux; v1.11.0 (feb3628) reproduces ``594603c9…``).
+    Then the phase diagram on the r2SCAN standard (r2SCAN spec PR 5, 28 Dec 2026): ``phase_diagram_static``
+    policy 2 is the r2SCAN standard's static with no +U and no dispersion strip (``phase_diagram_recipe``,
+    ``registry``, ``bmd_standard``'s declared exceptions) and finalists recorded under it (``finalists``):
+    still 87 files, ``47880f82…`` (computed on Linux; v1.11.0 (feb3628) reproduces ``594603c9…``).
     Attempts staged with an earlier
     package are refused with ``runtime_package_changed`` and need a new attempt ID.
     """
@@ -1052,7 +1056,7 @@ def test_the_runtime_package_is_the_reviewed_one():
     manifest = build_runtime_package_manifest()
     assert len(manifest) == 87
     assert runtime_package_manifest_digest(manifest) == (
-        "4b418dc0c8eac636733ab972ffd9f707ed68ae45bc7242f8f805aa753162ef7c")
+        "47880f8259908b3eff0368eeb36482c923247496b7ad976267d7af92f5cb1cb4")
 
 
 def test_scancel_command_takes_only_a_numeric_job_id():
