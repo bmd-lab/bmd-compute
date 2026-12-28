@@ -724,7 +724,7 @@ def test_the_methods_package_stays_outside_the_runtime_package():
 
     manifest = build_runtime_package_manifest()
     assert not any("methods" in path for path in manifest)
-    # The runtime package after the success-only results gate removed (R1, 28 Dec 2026; ``results``); 07b632be… after results of ended jobs were read stage by stage by VASP's own verdict, in sections (item 1, 28 Dec 2026; ``remote_result_parser``); 92ea28c9… after non-finite phonon values dropped point by point (audit item 14, 28 Dec 2026; ``remote_result_parser``); 79b8ea7f… after no caps on USPEX tables or Custodian corrections (audit items 16 and 21, 28 Dec 2026; ``structure_search.results``, ``remote_result_parser``); ae89a222… after finalist selection policy 2 (28 Dec 2026, no BMD grouping); 5b3b2c4b… after
+    # The runtime package after the contained read streamed its file under a silence limit (R21, 28 Dec 2026; ``secure_remote_read``, ``paramiko_remote``); 11c269ef… after the success-only results gate removed (R1, 28 Dec 2026; ``results``); 07b632be… after results of ended jobs were read stage by stage by VASP's own verdict, in sections (item 1, 28 Dec 2026; ``remote_result_parser``); 92ea28c9… after non-finite phonon values dropped point by point (audit item 14, 28 Dec 2026; ``remote_result_parser``); 79b8ea7f… after no caps on USPEX tables or Custodian corrections (audit items 16 and 21, 28 Dec 2026; ``structure_search.results``, ``remote_result_parser``); ae89a222… after finalist selection policy 2 (28 Dec 2026, no BMD grouping); 5b3b2c4b… after
     # "BMD returns results; only VASP decides" (28 Dec 2026); 214900dd… after
     # the geometry-convergence removal and the common VASP settings (v2.0.0);
     # e00422b4… after USPEX PR D (the MP24 search ladder) and its review; fa04caa3… before the review,
@@ -734,7 +734,7 @@ def test_the_methods_package_stays_outside_the_runtime_package():
     # was main's before the switch; v1.11.0 (feb3628) reproduces 594603c9… (history in
     # test_machine_api_structure_search_monitoring.test_the_runtime_package_is_the_reviewed_one).
     assert runtime_package_manifest_digest(manifest) == (
-        "11c269ef3e87c8b6670407f78041cdc35f2b7fee6eab61d27315e0c3d4417ac0")
+        "0b9d95f1f27ee3680e918a38b9429ac3e07455dcbca8d4c700c783200254bb20")
     for path in (ROOT / "backend").rglob("*.py"):
         assert "publication_methods" not in path.read_text(encoding="utf-8"), path
 
@@ -918,3 +918,17 @@ def test_a_v111_geometry_the_check_did_not_accept_is_described_by_its_probe_valu
     assert "limit" not in sentence and "accept" not in sentence
     accepted = convergence_sentence(SI_CONVERGENCE, [])
     assert "acceptance limits" in accepted
+
+
+def test_kpoints_labels_are_read_whole_and_never_truncated(tmp_path):
+    """R22, R24, R25 (28 Dec 2026): KPOINTS read whole, every label, no label shortened (up to
+    v1.11.0, feb3628: refused above 4 MiB, the first 200 labels, 200 characters)."""
+
+    long_label = "L" * 250
+    rows = [f"0.0 0.0 {i % 1000 / 1000:.3f} 0 P{i % 250:03d}" for i in range(200_000)]
+    text = "\n".join(["labelled path", str(len(rows) + 1), "Reciprocal", *rows, f"0.5 0.5 0.5 0 {long_label}"]) + "\n"
+    assert len(text.encode()) > 4 * 1024 * 1024
+    (tmp_path / "KPOINTS").write_text(text, encoding="utf-8")
+    evidence = ev.methods_kpoints_labels(str(tmp_path))
+    assert evidence["available"] is True and evidence["style"] == "explicit"
+    assert len(evidence["labels"]) == 251 and long_label in evidence["labels"]

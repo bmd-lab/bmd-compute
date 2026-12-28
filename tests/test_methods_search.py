@@ -338,3 +338,24 @@ def test_the_new_modules_stay_outside_the_runtime_package():
     assert not any("search_render" in path or "search_evidence" in path for path in manifest)
     for path in (ROOT / "backend").rglob("*.py"):
         assert "publication_methods" not in path.read_text(encoding="utf-8"), path
+
+
+def test_every_archive_record_is_read_whole(plan, tmp_path):
+    """R19, R23 (28 Dec 2026): every record listed, each file read whole (up to v1.11.0, feb3628: at
+    most 20000 records, files above 1 MiB skipped)."""
+
+    search = tmp_path / "search"
+    steps = search / "bmd_evidence" / "steps"
+    steps.mkdir(parents=True)
+    record = json.dumps({"step": 2, "launch": {"status": 0}})
+    for index in range(20_001):
+        folder = steps / f"r{index:05d}"
+        folder.mkdir()
+        (folder / "record.json").write_text(record, encoding="utf-8")
+    big = steps / "r99999"
+    big.mkdir()
+    (big / "record.json").write_text(json.dumps({"step": 3, "launch": {"status": 0}, "padding": "x" * (1024 * 1024 + 1)}),
+                                     encoding="utf-8")
+    evidence = search_evidence.collect_search_evidence({"search_dir": str(search)})
+    assert evidence["archive"] == {"available": True}
+    assert evidence["steps"]["2"]["records"] == 20_001 and evidence["steps"]["3"]["records"] == 1

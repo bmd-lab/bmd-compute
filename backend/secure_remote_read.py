@@ -6,7 +6,10 @@ narrow and does not change the general-purpose remote file methods.
 
 The source of this module is self-contained (standard library only) so the
 same code runs on the remote host (``ParamikoRemoteRunner.read_contained_file``
-sends it with ``run_python``) and in local tests.
+sends it with ``run_python_sections``, under a silence limit: the remote read prints
+the file in chunks as it reads them, so a large file is never cut off by a limit on
+the whole read; R21, 28 Dec 2026, up to v1.11.0, feb3628, 60 s for the whole read)
+and in local tests.
 
 The whole absolute path is walked from ``/``: every directory component (of
 ``root`` and below it) is opened relative to its already-opened parent with
@@ -40,11 +43,12 @@ def _valid_component(name: str) -> bool:
     return bool(name) and name not in (".", "..") and set(name) <= SAFE_COMPONENT_CHARACTERS
 
 
-def read_contained_regular_file(root: str, parts, max_bytes: int | None, _after_open=None) -> bytes:
+def read_contained_regular_file(root: str, parts, max_bytes: int | None, _after_open=None, on_chunk=None) -> bytes:
     """``root/parts...`` as bytes, or raise :class:`ContainedReadError`.
 
     ``_after_open`` is a test hook called with the checked path after the
-    final descriptor is opened and verified.
+    final descriptor is opened and verified. ``on_chunk``: called with each
+    chunk as it is read, instead of keeping them (the result is then empty).
     """
 
     parts = tuple(parts)
@@ -103,11 +107,14 @@ def read_contained_regular_file(root: str, parts, max_bytes: int | None, _after_
             chunk = os.read(handle, 65536 if max_bytes is None else min(65536, max_bytes + 1 - total))
             if not chunk:
                 break
-            chunks.append(chunk)
             total += len(chunk)
             if max_bytes is not None and total > max_bytes:
                 # Grew after the size check: reject rather than truncate.
                 raise ContainedReadError("too_large")
+            if on_chunk is not None:
+                on_chunk(chunk)
+            else:
+                chunks.append(chunk)
         return b"".join(chunks)
     finally:
         for descriptor in reversed(descriptors):
@@ -118,7 +125,8 @@ def read_contained_regular_file(root: str, parts, max_bytes: int | None, _after_
 
 
 def remote_source(root: str, parts, max_bytes: int | None) -> str:
-    """Python source that performs the read remotely and prints one JSON line."""
+    """Python source that performs the read remotely: one ``D <base64>`` line per chunk, as it is read,
+    then one JSON status line."""
 
     import inspect
     import json
@@ -132,11 +140,13 @@ def remote_source(root: str, parts, max_bytes: int | None) -> str:
         + "\n\nif __name__ == '__main__':\n"
         + "    import base64 as _b64, json as _json\n"
         + f"    _args = _json.loads({call!r})\n"
+        + "    def _emit(_chunk):\n"
+        + "        print('D ' + _b64.b64encode(_chunk).decode('ascii'), flush=True)\n"
         + "    try:\n"
-        + "        _data = read_contained_regular_file(_args['root'], _args['parts'], _args['max_bytes'])\n"
-        + "        print(_json.dumps({'ok': True, 'data': _b64.b64encode(_data).decode('ascii')}))\n"
+        + "        read_contained_regular_file(_args['root'], _args['parts'], _args['max_bytes'], on_chunk=_emit)\n"
+        + "        print(_json.dumps({'ok': True}), flush=True)\n"
         + "    except ContainedReadError as _exc:\n"
-        + "        print(_json.dumps({'ok': False, 'code': _exc.code}))\n"
+        + "        print(_json.dumps({'ok': False, 'code': _exc.code}), flush=True)\n"
     )
 
 
@@ -150,12 +160,13 @@ def parse_remote_output(stdout: str, max_bytes: int | None) -> bytes:
     try:
         payload = json.loads(lines[-1])
     except (IndexError, ValueError):
+        # No status line: the read did not finish.
         raise ContainedReadError("remote_failure") from None
     if not isinstance(payload, dict) or payload.get("ok") is not True:
         code = payload.get("code") if isinstance(payload, dict) else None
         raise ContainedReadError(str(code) if code else "remote_failure")
     try:
-        data = base64.b64decode(str(payload.get("data") or ""), validate=True)
+        data = b"".join(base64.b64decode(line[2:], validate=True) for line in lines[:-1] if line.startswith("D "))
     except ValueError:
         raise ContainedReadError("remote_failure") from None
     if max_bytes is not None and len(data) > max_bytes:

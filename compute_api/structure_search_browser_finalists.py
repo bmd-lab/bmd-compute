@@ -53,7 +53,6 @@ MEMBER_SUBMIT_FAILED = "submit_failed"
 
 CAMPAIGN_LABEL = "uspex_finalists"
 _NAMESPACE = uuid.UUID("6f1c3a52-7d0e-4c55-9a39-1b3c5e0f2a71")
-MOMENT_FILE_MAX_BYTES = 64 * 1024 * 1024
 
 _THREADS: dict[str, threading.Thread] = {}
 _THREADS_LOCK = threading.Lock()
@@ -391,13 +390,19 @@ def _default_output_dir(member: dict) -> str | None:
 
 
 def _read_text(runner, output_dir: str, name: str) -> str | None:
+    """``name`` (or ``name.gz``) read whole, or None when neither exists. OSZICAR and OUTCAR are VASP
+    outputs and are never capped (R20, 28 Dec 2026; up to v1.11.0, feb3628, 64 MiB). Any other
+    failure to read raises ``ContainedReadError``."""
+
     from backend.secure_remote_read import ContainedReadError
 
     for candidate, packed in ((name, False), (f"{name}.gz", True)):
         try:
-            data = runner.read_contained_file(output_dir, [candidate], max_bytes=MOMENT_FILE_MAX_BYTES)
-        except ContainedReadError:
-            continue
+            data = runner.read_contained_file(output_dir, [candidate], max_bytes=None)
+        except ContainedReadError as exc:
+            if exc.code == "missing":
+                continue
+            raise
         return (gzip.decompress(data) if packed else data).decode("utf-8", "replace")
     return None
 
@@ -407,11 +412,18 @@ def _default_moment_check(output_dir: str, natoms: int) -> dict:
     from backend.structure_search.finalists import soc_moment_check
     from compute_api import execution
 
-    with connected_remote_runner(profile=default_connection_profile(),
-                                 runner_factory=execution.RUNNER_FACTORY) as runner:
-        oszicar = _read_text(runner, output_dir, "OSZICAR")
-        outcar = _read_text(runner, output_dir, "OUTCAR")
-        incar = _read_text(runner, output_dir, "INCAR")
+    from backend.secure_remote_read import ContainedReadError
+
+    try:
+        with connected_remote_runner(profile=default_connection_profile(),
+                                     runner_factory=execution.RUNNER_FACTORY) as runner:
+            oszicar = _read_text(runner, output_dir, "OSZICAR")
+            outcar = _read_text(runner, output_dir, "OUTCAR")
+            incar = _read_text(runner, output_dir, "INCAR")
+    except ContainedReadError as exc:
+        # Not "missing": the file is there but was not read this time.
+        return {"status": "not_reported", "reason": f"the static's outputs could not be read on POWER ({exc.code}); "
+                                                     "refresh again"}
     if oszicar is None:
         return {"status": "not_reported", "reason": "no OSZICAR in the static's output directory"}
     return soc_moment_check(oszicar, outcar, natoms=natoms, incar_text=incar)

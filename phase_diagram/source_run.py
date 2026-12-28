@@ -27,7 +27,8 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 MAX_ELEMENTS = 4
-CONTCAR_MAX_BYTES = 4 * 1024 * 1024
+# CONTCAR is read whole: a VASP output is never capped (R18, 28 Dec 2026; up to v1.11.0,
+# feb3628, refused above 4 MiB).
 # The longest wait for the relaxation's verdict from POWER.
 OUTCOME_SILENCE_S = 300
 
@@ -213,7 +214,7 @@ def _read_remote_text(path: str) -> str:
         with connected_remote_runner(profile=default_connection_profile()) as runner:
             if not runner.is_file(path):
                 raise LockedError("The relaxed structure (CONTCAR) of this job is missing on POWER.")
-            return runner.read_text(path, max_bytes=CONTCAR_MAX_BYTES)
+            return runner.read_text(path)
     except LockedError:
         raise
     except Exception:  # noqa: BLE001 - classified, never echoed

@@ -475,3 +475,63 @@ def _clear_cache():
     results.clear_results_cache()
     yield
     results.clear_results_cache()
+
+
+# ------------------------------------------------- contained reads under a silence limit (R21)
+
+
+def test_a_contained_read_longer_than_the_old_60_s_limit_is_returned_whole(monkeypatch):
+    """R21 (28 Dec 2026): a silence limit, not 60 s for the whole read (up to v1.11.0, feb3628)."""
+
+    import base64
+
+    from backend import paramiko_remote
+
+    data = bytes(range(256)) * 1024
+    lines = [f"D {base64.b64encode(data[i:i + 65536]).decode()}\n".encode() for i in range(0, len(data), 65536)]
+    channel = FakeChannel(lines + [b'{"ok": true}\n'], exits=True)
+    runner = _paramiko_runner(channel, monkeypatch)
+    clock = {"now": 0.0}
+
+    def recv(size):
+        clock["now"] += 50.0  # each chunk arrives 50 s after the last: 250 s in all
+        return channel.chunks.pop(0)
+
+    channel.recv = recv
+    import time as real_time
+
+    monkeypatch.setattr(paramiko_remote, "time", types.SimpleNamespace(
+        monotonic=lambda: clock["now"], time=real_time.time, sleep=real_time.sleep,
+        perf_counter=real_time.perf_counter, strftime=real_time.strftime))
+    assert runner.read_contained_file("/run", ["OUTCAR"], max_bytes=None) == data
+    assert clock["now"] > 60
+
+
+def test_a_contained_read_that_goes_silent_is_refused(monkeypatch):
+    from backend.secure_remote_read import ContainedReadError
+
+    from backend import paramiko_remote
+
+    monkeypatch.setattr(paramiko_remote, "CONTAINED_READ_SILENCE_S", 0.05)
+    runner = _paramiko_runner(FakeChannel([b"D AAAA\n"], exits=False), monkeypatch)
+    with pytest.raises(ContainedReadError) as excinfo:
+        runner.read_contained_file("/run", ["OUTCAR"], max_bytes=None)
+    assert excinfo.value.code == "silence_timeout"
+
+
+def test_the_contained_read_prints_the_file_in_chunks_as_it_reads_it(tmp_path):
+    import subprocess
+    import sys
+
+    from backend.secure_remote_read import parse_remote_output, remote_source
+
+    if not hasattr(os, "O_NOFOLLOW"):
+        pytest.skip("the contained read needs the Linux open flags")
+    (tmp_path / "OUTCAR").write_bytes(b"x" * (3 * 65536 + 5))
+    done = subprocess.run([sys.executable, "-I", "-"], input=remote_source(str(tmp_path), ["OUTCAR"], None),
+                          capture_output=True, text=True, timeout=60)
+    assert sum(line.startswith("D ") for line in done.stdout.splitlines()) == 4
+    assert parse_remote_output(done.stdout, None) == b"x" * (3 * 65536 + 5)
+    # Without the final status line the read did not finish: nothing is returned.
+    with pytest.raises(Exception):
+        parse_remote_output(done.stdout.rsplit("{", 1)[0], None)

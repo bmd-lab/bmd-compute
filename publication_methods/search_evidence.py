@@ -20,21 +20,20 @@ import re as _search_re
 
 SEARCH_EVIDENCE_SCHEMA = "bmd_compute.methods_search_evidence"
 SEARCH_EVIDENCE_SCHEMA_VERSION = 1
-_SEARCH_MAX_RECORDS = 20000
-_SEARCH_MAX_FILE_BYTES = 1024 * 1024
+# Every record is listed and every file read whole (R19, R23, 28 Dec 2026; up to v1.11.0, feb3628,
+# at most 20000 records, each file at most 1 MiB).
 _SEARCH_VASPRUN_HEAD_BYTES = 256 * 1024
 _SEARCH_VERSION = _search_re.compile(rb'<i\s+type="string"\s+name="version">\s*([^<\s]+)\s*</i>')
 
 
-def _search_read(path, limit=_SEARCH_MAX_FILE_BYTES):
+def _search_read(path):
     try:
         if _search_os.path.islink(path) or not _search_os.path.isfile(path):
             return None
         with open(path, "rb") as handle:
-            data = handle.read(limit + 1)
+            return handle.read()
     except OSError:
         return None
-    return data if len(data) <= limit else None
 
 
 def _search_executed_incar_sha256(incar, appended):
@@ -82,9 +81,9 @@ def collect_search_evidence(context):
         evidence["archive"] = {"available": False, "problem": f"no step-evidence archive ({type(exc).__name__})"}
         ids = []
     else:
-        evidence["archive"] = {"available": True, "truncated": len(ids) > _SEARCH_MAX_RECORDS}
+        evidence["archive"] = {"available": True}
     steps = {}
-    for request_id in ids[:_SEARCH_MAX_RECORDS]:
+    for request_id in ids:
         folder = _search_os.path.join(steps_dir, request_id)
         raw = _search_read(_search_os.path.join(folder, "record.json"))
         if raw is None:

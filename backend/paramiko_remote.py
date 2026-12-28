@@ -57,6 +57,8 @@ from backend.submission import (
 # Reading sectioned output: block size and how often the channel is polled.
 SECTION_READ_BYTES = 1 << 16
 SECTION_POLL_INTERVAL_S = 0.05
+# The longest wait for more of a contained read's output (R21); not a limit on the whole read.
+CONTAINED_READ_SILENCE_S = 300
 LOGGER = logging.getLogger(__name__)
 
 DEFAULT_CONNECT_TIMEOUT_S = 20
@@ -949,12 +951,13 @@ class ParamikoRemoteRunner(RemoteRunner):
         from backend.config import DEFAULT_REMOTE_PYTHON
         from backend.secure_remote_read import ContainedReadError, parse_remote_output, remote_source
 
-        result = self.run_python(
+        result = self.run_python_sections(
             remote_source(root, parts, max_bytes),
             python=python or DEFAULT_REMOTE_PYTHON,
-            check=False,
-            timeout_s=60,
+            silence_timeout_s=CONTAINED_READ_SILENCE_S,
         )
+        if (result.metadata or {}).get("silence_timeout"):
+            raise ContainedReadError("silence_timeout")
         if not result.ok:
             raise ContainedReadError("remote_failure")
         return parse_remote_output(result.stdout, max_bytes)

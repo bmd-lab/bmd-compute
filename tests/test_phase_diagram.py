@@ -1105,3 +1105,28 @@ def test_gas_label_on_diagrams_with_a_gas_element(store):
 
 def test_unknown_group_is_404(client):
     assert client.get("/phase-diagram/00000000-0000-4000-8000-000000000000").status_code == 404
+
+
+def test_the_relaxed_structure_is_read_whole(monkeypatch):
+    """R18 (28 Dec 2026): CONTCAR is read whole; up to v1.11.0 (feb3628) the read stopped at 4 MiB."""
+
+    import backend.remote_runtime as remote_runtime
+    from phase_diagram import source_run
+
+    text = "x" * (4 * 1024 * 1024 + 1)
+
+    class Runner:
+        def is_file(self, path):
+            return True
+
+        def read_text(self, path, **kwargs):
+            assert kwargs == {}
+            return text
+
+    @contextlib.contextmanager
+    def connected(**kwargs):
+        yield Runner()
+
+    monkeypatch.setattr(remote_runtime, "connected_remote_runner", connected)
+    monkeypatch.setattr(remote_runtime, "default_connection_profile", lambda: None)
+    assert source_run._read_remote_text("/run/stage_01/CONTCAR") == text

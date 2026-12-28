@@ -23,11 +23,11 @@ METHODS_EVIDENCE_SCHEMA = "bmd_compute.methods_evidence"
 METHODS_EVIDENCE_SCHEMA_VERSION = 1
 METHODS_PHONON_FORCE_DIR = _methods_re.compile(r"^phonon_static_(\d+)_of_(\d+)$")
 METHODS_PHONON_SEARCH_DEPTH = 3
-METHODS_MAX_TEXT = 200
 
 
 def _methods_text(value):
-    return None if value is None else str(value).strip()[:METHODS_MAX_TEXT]
+    # No truncation (R25, 28 Dec 2026; up to v1.11.0, feb3628, 200 characters).
+    return None if value is None else str(value).strip()
 
 
 def _methods_value(element):
@@ -145,8 +145,6 @@ def _methods_initial_structure(tags, names):
     return any(tag == "structure" and name == "initialpos" for tag, name in zip(tags, names))
 
 
-METHODS_KPOINTS_MAX_BYTES = 4 * 1024 * 1024
-METHODS_MAX_LABELS = 200
 
 
 def methods_kpoints_labels(stage_dir):
@@ -166,10 +164,8 @@ def methods_kpoints_labels(stage_dir):
     try:
         opener = _methods_gzip.open if path.endswith(".gz") else open
         with opener(path, "rb") as handle:
-            data = handle.read(METHODS_KPOINTS_MAX_BYTES + 1)
-        if len(data) > METHODS_KPOINTS_MAX_BYTES:
-            evidence["problem"] = "KPOINTS is unexpectedly large"
-            return evidence
+            # Read whole (R22, 28 Dec 2026; up to v1.11.0, feb3628, refused above 4 MiB).
+            data = handle.read()
         lines = data.decode("utf-8", errors="replace").splitlines()
     except (OSError, EOFError) as exc:
         evidence["problem"] = f"KPOINTS could not be read: {type(exc).__name__}"
@@ -187,7 +183,7 @@ def methods_kpoints_labels(stage_dir):
         if label and label != "None":
             labels.add(_methods_text(label))
     evidence.update(available=bool(labels), style="line" if style == "l" else "explicit",
-                    labels=sorted(labels)[:METHODS_MAX_LABELS])
+                    labels=sorted(labels))  # every label (R24; up to v1.11.0, the first 200)
     if not labels:
         evidence["problem"] = "KPOINTS has no k-point labels"
     return evidence
