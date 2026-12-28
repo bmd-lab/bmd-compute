@@ -44,6 +44,13 @@ policy 2, the r2SCAN static, recorded in the plan's refinement record with its r
 ``INPUT.txt``, the INCARs (the search ladder stays PBE until spec PR 6) and the resource acknowledgements are
 unchanged. The digests before it are PR 4's (above); v1.11.0 (feb3628) reproduces the v1.11.0 values; computed on
 Linux (WSL, the local gate's runtime).
+
+INCAR policy 6 and structure-search admission v5 (USPEX PR D, 28 Dec 2026: the MP24 ladder, PBEsol steps 1-2 and
+MP24's pre-relaxation, r2SCAN relaxation and static on steps 3-5, MP24 POTCARs, per-candidate KSPACING and
+Custodian's tet/dentet/KspacingMetal corrections, no DFT+U, DFT-D3 or SOC) changed every plan digest and every
+INCAR (the frozen Si ladder below included). ``INPUT.txt`` and the resource acknowledgements are unchanged. The
+digests and INCAR hashes before it are r2SCAN spec PR 5's (in git history); v1.11.0 (feb3628) reproduces its own
+values. Computed on Linux (WSL, the local gate's runtime).
 """
 
 from __future__ import annotations
@@ -56,30 +63,32 @@ SHARED = {"STRUCTURE_SEARCH_PARALLEL_RELAXATIONS": 3, "STRUCTURE_SEARCH_RANKS_PE
 SI8_SPEC = dict(elements=["Si"], counts=[8], min_atoms=8, max_atoms=8, num_generations=20, stop_criterion=8,
                 kresol_start=[0.1, 0.08, 0.06, 0.04, 0.020], walltime="48:00:00", population_size=12,
                 initial_population_size=24)
-# The frozen five-step ladder for Si (Diagnostic A, Experiment E and the Si8 benchmark design).
+# The five-step ladder for Si (Diagnostic A, Experiment E and the Si8 benchmark design ran the PBE ladder of
+# INCAR policy 4-5: INCAR_1-5 6e4749b2…, 3fdfff7b…, 48fe4194…, e0c6e6f3…, 487867f7…, v1.11.0 feb3628).
+# INCAR policy 6 (USPEX PR D): the MP24 ladder.
 SI_LADDER_SHA256 = {
-    "INCAR_1": "6e4749b2427f50073aab33a5d1e5b19e4cd2222a182b2ddd258ba13ffdab50d5",
-    "INCAR_2": "3fdfff7bde3712b3185ae2a21c10b36c5eddfce284e0662eaafc101150238b09",
-    "INCAR_3": "48fe4194602f06dc5813d67efb60611315a541d56e532bf9336495648283c166",
-    "INCAR_4": "e0c6e6f3fa870ed266dae9f31b813a3734f4a3376f1ceb0ab86b03cef3f2fe38",
-    "INCAR_5": "487867f76466eeb55fd5b36d8dc63a5c0de6c4c81fabcd3f2d536ddeea4d7ddd",  # INCAR policy v4: ISMEAR -5
+    "INCAR_1": "f94724490b79ee48b3344baa4c3b776784412d067a5fe6623120b28d52352d3c",
+    "INCAR_2": "e8eb48768d054cb4ff07f9ecbdcb3d35cbf68839c0bcd85aca386e5b13e5209a",
+    "INCAR_3": "de79bf748fff6821a5d17a7136fda1034dbc42bc5e9905b87af8bfceeaa69dca",
+    "INCAR_4": "5283e6fe3a4128ae0ba18f53a71b87c0ba80716e6dcf20e7bb59c08984e152c7",
+    "INCAR_5": "19b99401f95154a932cf492c894097315350a7716385f2eaee9352051e860fc5",
 }
 
 PINS = [
     ("exclusive", "Si", {},
-     "sha256:e8a620a37b15ea74495078e6ec94fb49416b29193c4df57766f565962cd06b81",
+     "sha256:0c93a078ec43b32348902b613ab3cc356ea4f823c5ad263fbba7d0351e2cb7f3",
      "sha256:3a4d25afc55bc485543b3561567795e13add6a5e81f9319ff08d239a28b6ecaf",
      "59c8bb094c98879d0042a96d03c4839b05f61935be6997d0ad5038f825ca2d5a"),
     ("exclusive", "SiO2", {"max_atoms": 12, "num_generations": 30},
-     "sha256:1505dd91ed44e5c3d4de344ab569b75d02ec21e81cc0f2ae5e15a2fa61d4459c",
+     "sha256:6f4ce75f494ccd7b0ed610c75780019c35b502b8fcde207ba44ea53d296e41d1",
      "sha256:3a4d25afc55bc485543b3561567795e13add6a5e81f9319ff08d239a28b6ecaf",
      "745a0cba699f169f7e71b020bca5a4071afb3b7e9c6ed1ecf8e77c5b97ae9ceb"),
     ("shared", "Si", {"min_atoms": 8, "max_atoms": 8, "num_generations": 30, "walltime": "168:00:00"},
-     "sha256:1e2eeacefb05e94635562f9795a3b12c6d6eaff42cd9bec522a23ee04da6425e",
+     "sha256:3e27f47c7e9b9d07d213f7fbb600c630f0c52dd766ce17751036137580ca5f35",
      "sha256:b2f9585aab7a4588b207f4c0c92e310dea890c55f2c9b993375b09cdc0cf2f28",
      "b86f66e4c430d43e1f4b594ef21f9f60a630935b8afcb6f0883e6a488d6ccac1"),
     ("shared", "Mg2SiO4", {},
-     "sha256:02fee52e08279edbc9a1097e2457ef1ba5794f003d6ef6feb41f2b19646b8b90",
+     "sha256:800f4bc8f490ccf1a320aeb392e9bf9453703a6239fc8fae489a1f6166bf1c40",
      "sha256:b2f9585aab7a4588b207f4c0c92e310dea890c55f2c9b993375b09cdc0cf2f28",
      "9ba7de89c3f6cf7dd0e6531ec54b10d90e480e645d2a49b030f06e4bbde47950"),
 ]
@@ -140,7 +149,7 @@ def test_v131_plans_are_unchanged_when_the_new_fields_are_omitted_or_blank():
             expected.append([digest, acknowledgement, input_sha256])
     for extra in ({}, {"excluded_nodes": None}, {"excluded_nodes": ""}):
         plans.append({"kind": "spec", "profile": "exclusive", "spec": SI8_SPEC, "extra": extra})
-        expected.append(["sha256:2382cee45f9a41aa2a9e119a8baa7ae04a64aebd2ea453a920c9e2583f08ed64",
+        expected.append(["sha256:7d63408806c19cf8d8a4e917fd9ecfb21bd895a3cbc20cd580d7ffbe714c313e",
                          "sha256:c40c7fc1c020845b26997a7a85a2a5fa1d012e48b0ca394ea2d47ef34cc63086",
                          "5c0debcaf188ae2a2d6fe4692c20c1e652188015448dfc20dccb77bcb3af21bb"])
     found = _clean_process(plans)

@@ -156,7 +156,7 @@ def test_cutoff_uses_the_potcars_the_executable_generators_select(monkeypatch, t
 
 
 def test_missing_metadata_fails_planning_clearly(monkeypatch, tmp_path):
-    monkeypatch.setattr(gr, "metadata_path", lambda functional: tmp_path / "absent.json")
+    monkeypatch.setattr(gr, "metadata_path", lambda functional, symbol_set=None: tmp_path / "absent.json")
     with pytest.raises(CalculationValidationError) as excinfo:
         # BMD standard 3: the PBE two-pass relaxation (v1.11.0: relaxed_structure).
         _plan(desired_output="electronic_dos")

@@ -66,18 +66,18 @@ STRUCTURE_SEARCH_DEFAULTS_POLICY = {
 }
 STRUCTURE_SEARCH_ADMISSION_SCOPE = {
     "policy_id": "bmd_compute.structure_search_admission",
-    "policy_version": 4,
+    "policy_version": 5,
     "calculation_type": 300,
     "theory": "pbe",
     "spin_polarized": False,
     "external_pressure_gpa": 0.0,
     "composition_screens": [],
-    "applied_treatments": [
-        "BMD's automatic treatments of the composition (spin polarisation, DFT+U, SOC), from "
-        "default_treatments.resolve_composition_treatments, on the steps BMD applies them to "
-        "(incar_policy.treatments_record); SOC reaches finalists only, not the search ranking",
-    ],
-    "not_screened": ["DFT-D3 dispersion (depends on a structure's bonded connectivity)"],
+    "method": (
+        "the BMD r2SCAN standard (MP24, incar_policy version 6): PBEsol screening, then MP24's PBEsol "
+        "pre-relaxation, r2SCAN relaxation and r2SCAN ranking static; spin-polarised on every step"
+    ),
+    "applied_treatments": [],
+    "not_applied": ["DFT+U", "DFT-D3 dispersion", "SOC (finalists only)"],
     "limits": {
         "max_elements": 4,
         "max_cell_atoms": 40,

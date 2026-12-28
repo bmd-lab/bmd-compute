@@ -56,12 +56,12 @@ def final_evaluation_record() -> dict[str, Any]:
         "planned_by": f"{FINAL_EVALUATION_PLANNER} (the ordinary calculation path; no search-specific settings)",
         # Recipe policy 2: the r2SCAN standard's static (v1.11.0: bmd_compute.static_kpoints/1, a PBE static).
         "protocols": ["bmd_compute.r2scan_standard/1", "bmd_compute.phase_diagram_static/2"],
-        "geometry": "the search's relaxed structure (USPEX relaxation ladder at BMD geometry settings)",
+        "geometry": "the search's relaxed structure (INCAR policy 6: step 4, MP24's r2SCAN relaxation)",
         "search_energies": "search-grade fitness only; never reported as final energies",
         "geometry_dispersion": (
-            "INCAR policy v5: a candidate whose bonded connectivity is 0D or 2D ran its last relaxation (step 4) "
-            "with DFT-D3(BJ), decided per candidate by the Relaxed Structure rule; 3D candidates without. Each "
-            "finalist's origin records that decision (step4_dispersion)"
+            "INCAR policy 6: no step carries DFT-D3 (r2SCAN standard spec section 4.2). Searches of INCAR "
+            "policy 5 ran the last relaxation (step 4) of 0D/2D candidates with DFT-D3(BJ); a finalist's "
+            "origin records that decision (step4_dispersion) when it is passed"
         ),
         "soc_start_moments": {
             "rule": "SOC statics start from pymatgen's default moments (method considerations v8) and VASP "
@@ -73,8 +73,8 @@ def final_evaluation_record() -> dict[str, Any]:
         "final_static_dispersion": {
             "rule": "the final static carries no DFT-D3 (lab decision, 19 Dec 2026): finalists are r2SCAN single "
                     "points (the BMD standard static, recipe policy 2, r2SCAN spec section 3) on the search's "
-                    "geometries, which come from the PBE ladder (PBE-D3 for 0D/2D) until spec PR 6 moves the ladder "
-                    "to MP24",
+                    "geometries, which come from MP24's r2SCAN relaxation (INCAR policy 6; policy 5 searches: "
+                    "the PBE ladder, PBE-D3 for 0D/2D)",
             "status": "applied",
             "recipe": "phase_diagram_static (bmd_compute.phase_diagram_static/2, MP24StaticMaker): every dispersion "
                       "treatment removed, the plan refused if one remains; no +U; SOC and the other treatments as "
@@ -115,8 +115,10 @@ def final_evaluation_request(
     structure. ``origin`` links it to the search (plan digest, individual,
     structure SHA-256) and labels the search energy as search-grade.
     ``step4_dispersion`` is the launcher's ``dispersion_decision`` for the
-    candidate's last relaxation (INCAR policy v5), when known: the origin then
-    says whether the geometry is PBE-D3-relaxed (0D/2D) or PBE-relaxed.
+    candidate's last relaxation of a search of INCAR policy v5, when known:
+    the origin then says whether the geometry is PBE-D3-relaxed (0D/2D) or
+    PBE-relaxed. INCAR policy 6 writes no such decision (no step carries
+    DFT-D3).
     """
 
     text = structure_text(structure)

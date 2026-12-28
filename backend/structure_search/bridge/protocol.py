@@ -67,6 +67,10 @@ EXIT_SIGNAL = 143
 # VASP exited with status 0, but the step does not count as a fitness evaluation.
 EXIT_INVALID_CONVERGENCE = 118  # completed, but a convergence or energy criterion failed
 EXIT_INVALID_EVIDENCE = 119  # completed, but the evidence is missing or malformed
+# INCAR policy 6: Custodian's corrections (tet, dentet, KspacingMetalHandler) could not complete the
+# step: no correction for an error, Custodian's maximum number of corrections reached, or the check
+# itself failed. The step's output files are withheld from USPEX.
+EXIT_CORRECTIONS_FAILED = 125
 
 REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
@@ -157,6 +161,7 @@ __all__ = [
     "CLAIMED_DIR",
     "DONE_DIR",
     "DONE_SUFFIX",
+    "EXIT_CORRECTIONS_FAILED",
     "EXIT_LAUNCHER_LOST",
     "EXIT_REJECTED",
     "EXIT_SIGNAL",

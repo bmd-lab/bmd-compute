@@ -174,7 +174,8 @@ def test_preparation_writes_the_frozen_plan_inputs_locally(client, tokens, state
     assert plan.canonical == build_search_plan_from_formula("Mg2SiO4", AdvancedSettings(num_generations=20)).canonical
     for name, entry in plan.record["incar_files"].items():
         assert (directory / "Specific" / name).read_text() == entry["text"]
-    assert (directory / "POTCAR.spec").read_text() == "Mg\nSi\nO\n"
+    # MP24 POTCARs (INCAR policy 6); v1.11.0 (feb3628) staged "Mg".
+    assert (directory / "POTCAR.spec").read_text() == "Mg_pv\nSi\nO\n"
     assert UNBOUND_BRIDGE_PATH in (directory / "INPUT.txt").read_text()
     for path in directory.rglob("*"):
         assert not path.name.startswith("POTCAR_") and path.name != "POTCAR"

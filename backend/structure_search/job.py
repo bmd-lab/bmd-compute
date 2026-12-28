@@ -478,18 +478,6 @@ class _Status:
         self.write(**execution)
 
 
-def require_noncollinear_executable(noncollinear_steps, environment) -> None:
-    """A non-collinear (SOC) step runs vasp_ncl: refuse to start USPEX if the step environment lacks it."""
-
-    import shutil
-
-    from backend.structure_search.bridge.launcher import NONCOLLINEAR_EXECUTABLE
-
-    if noncollinear_steps and shutil.which(NONCOLLINEAR_EXECUTABLE, path=environment.get("PATH")) is None:
-        raise ValueError(f"{NONCOLLINEAR_EXECUTABLE} is not on the VASP step PATH, but steps "
-                         f"{sorted(noncollinear_steps)} of this search need it")
-
-
 def _step_validity_summary(search_dir: Path) -> dict[str, Any]:
     counts: dict[str, int] = {}
     for path in sorted(search_dir.rglob("bmd_step_validity.jsonl")):
@@ -513,10 +501,9 @@ def job_main(request: Mapping[str, Any], *, loaded_modules: str = "", environ: M
         NodeMemoryUnavailable,
         _slurm_memory_mb,
         allocated_node_memory,
-        dispersion_launch_settings,
         install_stop_signal_handlers,
+        per_candidate_launch_settings,
         run_search,
-        treatment_launch_settings,
     )
     from backend.structure_search.bridge.master import build_master_command
     from backend.structure_search.bridge.protocol import EXIT_STOPPED
@@ -606,10 +593,9 @@ def job_main(request: Mapping[str, Any], *, loaded_modules: str = "", environ: M
         planned_mb = _slurm_memory_mb(str(request.get("mem", "")))
         if node_memory is not None and planned_mb and node_memory.mb != planned_mb:
             raise ValueError(f"SLURM allocated {node_memory.mb} MB of memory; the plan requests {planned_mb} MB")
-        # BMD's automatic treatments of the composition (vasp_ncl steps, start moments), from the frozen plan.
-        screening = plan.record["screening_and_ranking"]
-        treatment_launch = {**treatment_launch_settings(screening.get("bmd_treatments")),
-                            **dispersion_launch_settings(screening)}
+        # What the launcher adds per candidate (start moments, KSPACING, Custodian's corrections),
+        # from the frozen plan (INCAR policy 6).
+        per_candidate = per_candidate_launch_settings(plan.record["screening_and_ranking"])
         launcher_settings = LauncherSettings(
             spool_dir=spool,
             search_dir=search_dir,
@@ -621,9 +607,8 @@ def job_main(request: Mapping[str, Any], *, loaded_modules: str = "", environ: M
             cores_per_socket=settings.cores_per_socket,
             node_memory_mb=node_memory.mb if node_memory else None,
             step_validity=True,
-            **treatment_launch,
+            **per_candidate,
         )
-        require_noncollinear_executable(launcher_settings.noncollinear_steps, environment)
     except NodeMemoryUnavailable as exc:
         status.finish(outcome="launch_setup_failed", code="node_memory_unavailable",
                       message=f"The memory allocated to this job could not be established: {exc} "
@@ -644,10 +629,9 @@ def job_main(request: Mapping[str, Any], *, loaded_modules: str = "", environ: M
             "node_memory": None if node_memory is None else {
                 "mb": node_memory.mb, "source": node_memory.source, "detail": node_memory.detail},
             "step_validity": True,
-            **({"noncollinear_steps": sorted(launcher_settings.noncollinear_steps)}
-               if launcher_settings.noncollinear_steps else {}),
-            **({"per_candidate_dispersion_step": int(launcher_settings.dispersion["step"])}
-               if launcher_settings.dispersion else {}),
+            "kspacing_steps": sorted(launcher_settings.kspacing["steps"]) if launcher_settings.kspacing else [],
+            "correction_steps": (sorted(launcher_settings.corrections["steps"])
+                                 if launcher_settings.corrections else []),
             "master_argv": list(master.argv),
         },
     )

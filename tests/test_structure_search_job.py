@@ -179,8 +179,11 @@ pwd = args[args.index("--pwd") + 1]
 assert args[args.index("--pwd") + 3] == "/opt/uspex/uspex", args
 env = {{"PATH": "/usr/bin:/bin"}}
 env.update({{k[len("SINGULARITYENV_"):]: v for k, v in os.environ.items() if k.startswith("SINGULARITYENV_")}})
+# As USPEX does, the CalcFold INCAR is the staged Specific/INCAR_<step> (INCAR policy 6:
+# every step gets MAGMOM, which the launcher completes only on a spin-polarised INCAR).
 sys.exit(subprocess.run([{python!r}, {str(FIXTURES / 'fake_uspex.py')!r}, "--search-dir", pwd,
-                         "--bridge", {bridge_path!r}, "--structures", "2", "--steps", "5", "--parallel", "2"],
+                         "--bridge", {bridge_path!r}, "--structures", "2", "--steps", "5", "--parallel", "2",
+                         "--specific", os.path.join(pwd, "Specific")],
                         cwd=pwd, env=env).returncode)
 """)
         (self.bin / "srun").write_text(f"""#!{python}
@@ -200,7 +203,8 @@ os.execv({python!r}, [{python!r}, {str(self.root / 'fake_srun' / 'srun')!r}, *sy
         (self.bin / "sbatch").write_text(f"#!/bin/sh\necho \"$@\" >> {self.root / 'sbatch_calls'}\nexit 1\n")
         for tool in ("singularity", "srun", "sbatch"):
             (self.bin / tool).chmod(0o755)
-        self.set_control({"sleep": 0.05})
+        # A metal on every step (INCAR policy 6: steps 4-5 take KSPACING from the previous step's gap).
+        self.set_control({"sleep": 0.05, "gap": {"*": 0.0}})
 
     def set_control(self, control: dict) -> None:
         (self.root / "control.json").write_text(json.dumps(control))

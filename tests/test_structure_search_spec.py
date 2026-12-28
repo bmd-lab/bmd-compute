@@ -160,15 +160,13 @@ def test_default_search_spec_overrides_and_blanks():
 
 
 def test_default_kpoints_match_the_ladder():
-    from backend.structure_search.incar_policy import (
-        BMD_STANDARD_MAX_KRESOL,
-        BMD_STANDARD_STEPS,
-        NUM_STEPS,
-    )
+    # INCAR policy 6: one value per step; steps 3-5 run KSPACING per candidate, so
+    # v1.11.0's (feb3628) bound on steps 4-5 (BMD_STANDARD_MAX_KRESOL) is gone. The values are unchanged.
+    from backend.structure_search.incar_policy import KSPACING_STEPS, NUM_STEPS
 
     assert len(spec_module.DEFAULT_KRESOL_START) == NUM_STEPS
-    for step in BMD_STANDARD_STEPS:
-        assert spec_module.DEFAULT_KRESOL_START[step - 1] <= BMD_STANDARD_MAX_KRESOL
+    assert spec_module.DEFAULT_KRESOL_START == (0.12, 0.10, 0.08, 0.04, 0.020)
+    assert KSPACING_STEPS == (3, 4, 5)
 
 
 def test_defaults_are_recorded_as_provisional():

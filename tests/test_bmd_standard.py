@@ -445,36 +445,45 @@ def test_every_plan_record_carries_the_standard():
     assert protocol_descriptions()["bmd_standard"]["version"] == BMD_STANDARD_VERSION
 
 
-def test_search_plans_are_unchanged():
+def test_search_plans_keep_their_own_versioned_record():
     # Structure searches keep their own, separately versioned INCAR record: the
-    # standard is not added to it, so search plan digests (and the approved
-    # acceptance search's pinned digest) do not move.
+    # standard's version is not added to it. (Up to v1.11.0, feb3628, this test
+    # also pinned INCAR policy 5; policy 6, USPEX PR D, runs the MP24 jobs and
+    # records the r2SCAN standard's protocol payload instead.)
+    from backend.calculations import r2scan_standard
     from backend.structure_search import incar_policy
 
     source = (ROOT / "backend" / "structure_search" / "incar_policy.py").read_text(encoding="utf-8")
     assert "BMD_STANDARD_VERSION" not in source
-    assert incar_policy.INCAR_POLICY_VERSION == 5
+    assert incar_policy.INCAR_POLICY_VERSION == 6
+    record = incar_policy.incar_policy_record(incar_policy.search_cutoff_record(["Si"]))
+    assert record["standard"] == r2scan_standard.protocol_payload()
 
 
 # ------------------------------------------------- audit section 3 guard tests
 
 
-def test_guard_i_search_ranking_is_the_bmd_static_minus_documented_differences(enmax):
+def test_guard_i_search_ranking_is_the_bmd_static_minus_documented_differences(generated, enmax):
+    # INCAR policy 6 (USPEX PR D): the ranking step is MP24's r2SCAN static, the
+    # same job as an ordinary Energy only, minus the output-only flags (Q-D3)
+    # and the per-candidate and parallel tags. (Up to v1.11.0, feb3628, it was
+    # compared with BMD's PBE Static from incar_policy.bmd_stage_settings.)
     from backend.structure_search import incar_policy
 
     documented = (
-        set(incar_policy.RANKING_IONIC)
-        | set(incar_policy.OUTPUT_ONLY_STATIC_KEYS)
-        | {"ENCUT", "MAGMOM", "NBANDS", "NPAR", "NCORE", "KPAR", "LWAVE", "LCHARG", "ISYM", "SYMPREC"}
+        set(incar_policy.OUTPUT_ONLY_STATIC_KEYS)
+        | incar_policy.PER_CANDIDATE_KEYS
+        | {"NCORE", "KPAR", "LWAVE", "LCHARG"}
     )
-    for elements in (["Si"], ["Li", "O"]):
+    for name, elements, counts in (("Si", ["Si"], (1,)), ("Li2O", ["Li", "O"], (2, 1))):
+        static = _incar(generated[f"{name}/energy_only"], "Static Energy")
         record = incar_policy.search_cutoff_record(elements)
-        _, static = incar_policy.bmd_stage_settings(record)
-        ranking = incar_policy.incar_ladder(record)[4].settings
+        ranking = incar_policy.incar_ladder(record, counts=counts)[4].settings
         for key in set(static) - documented:
-            assert ranking.get(key) == static[key], (elements, key)
-        # ENCUT: the standard's static rule on the relaxation cutoff (no adaptive refinement).
-        assert ranking["ENCUT"] == bmd_standard.static_energy_cutoff(record["ENCUT"])
+            assert _plain(ranking.get(key)) == _plain(static[key]), (name, key)
+        for key in set(ranking) - documented:
+            assert key in static, (name, key)
+        assert ranking["ENCUT"] == 680
 
 
 def test_guard_iii_phase_diagram_static_is_energy_only_minus_dispersion(generated, enmax):

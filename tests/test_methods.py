@@ -639,12 +639,13 @@ def test_the_methods_package_stays_outside_the_runtime_package():
 
     manifest = build_runtime_package_manifest()
     assert not any("methods" in path for path in manifest)
-    # The runtime package after r2SCAN spec PR 5 (the phase diagram on the r2SCAN standard); before it
-    # 4b418dc0… (PR 4, the r2SCAN switch; 3a37c255… before its review's import merge), and 6da5817b…
+    # The runtime package after USPEX PR D (the MP24 search ladder); before it 47880f82… (r2SCAN spec PR 5,
+    # the phase diagram on the r2SCAN standard), 4b418dc0… (PR 4, the r2SCAN switch; 3a37c255… before its
+    # review's import merge), and 6da5817b…
     # was main's before the switch; v1.11.0 (feb3628) reproduces 594603c9… (history in
     # test_machine_api_structure_search_monitoring.test_the_runtime_package_is_the_reviewed_one).
     assert runtime_package_manifest_digest(manifest) == (
-        "47880f8259908b3eff0368eeb36482c923247496b7ad976267d7af92f5cb1cb4")
+        "fa04caa35204225dd630593ac7d80b36badc3399fcae08358a07d30cdfc51d65")
     for path in (ROOT / "backend").rglob("*.py"):
         assert "publication_methods" not in path.read_text(encoding="utf-8"), path
 

@@ -5,7 +5,10 @@ potcar_enmax_PBE_64.json``) is generated on POWER from the licensed POTCAR
 library. Tests never read it: every test plans against clearly labelled
 SYNTHETIC metadata (``"synthetic": true``, ENMAX = 400 eV for every
 selectable symbol, so the resolved cutoff is 550 eV). Tests that need other
-values write their own metadata file and point the resolver at it.
+values write their own metadata file and point the resolver at it. One
+synthetic file serves both POTCAR symbol sets (atomate2's generator table
+and MP24's, which structure searches use since INCAR policy 6): it covers
+the symbols of both.
 """
 
 from __future__ import annotations
@@ -23,10 +26,11 @@ def synthetic_enmax_metadata(enmax_by_symbol=None, *, default_enmax=SYNTHETIC_EN
         METADATA_SCHEMA,
         METADATA_SCHEMA_VERSION,
         generator_selectable_symbols,
+        mp24_selectable_symbols,
     )
 
     values = dict(enmax_by_symbol or {})
-    symbols = sorted(set(generator_selectable_symbols()) | set(values))
+    symbols = sorted(set(generator_selectable_symbols()) | set(mp24_selectable_symbols()) | set(values))
     return {
         "schema": METADATA_SCHEMA,
         "schema_version": METADATA_SCHEMA_VERSION,
@@ -50,7 +54,7 @@ def use_enmax_metadata(monkeypatch, path, metadata) -> None:
     import backend.calculations.geometry_relaxation as geometry_relaxation
 
     path.write_text(json.dumps(metadata, sort_keys=True), encoding="utf-8")
-    monkeypatch.setattr(geometry_relaxation, "metadata_path", lambda functional: path)
+    monkeypatch.setattr(geometry_relaxation, "metadata_path", lambda functional, symbol_set=None: path)
 
 
 _ORIGINAL_METADATA_PATH = None
@@ -87,7 +91,7 @@ def pytest_configure(config):
     path = directory / "potcar_enmax_PBE_64.json"
     path.write_text(json.dumps(synthetic_enmax_metadata(), sort_keys=True), encoding="utf-8")
     _ORIGINAL_METADATA_PATH = geometry_relaxation.metadata_path
-    geometry_relaxation.metadata_path = lambda functional: path
+    geometry_relaxation.metadata_path = lambda functional, symbol_set=None: path
     global _ORIGINAL_POTCAR_LOADER
     _ORIGINAL_POTCAR_LOADER = geometry_relaxation._default_potcar_loader
     geometry_relaxation._default_potcar_loader = synthetic_potcar_loader

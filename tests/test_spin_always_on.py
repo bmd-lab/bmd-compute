@@ -350,19 +350,21 @@ def _search_spec(elements, counts):
     )
 
 
-def test_structure_search_keeps_the_element_screen_for_spin():
-    """Searches keep element-screen spin (lab decision, Dec 2026), never always-on spin.
+def test_structure_searches_are_spin_polarised_on_every_step():
+    """Every search step is spin-polarised (INCAR policy 6, the MP24 standard).
 
-    On the USPEX stack (structure-search admission v4) spin-screen compositions
-    are admitted and searched spin-polarised by the element screen; every other
-    composition stays ``ISPIN = 1`` on every step.
+    Up to v1.11.0 (feb3628, admission v4) searches kept the element-screen
+    spin (lab decision, Dec 2026): ``ISPIN = 1`` on every step outside the
+    screen. INCAR policy 6 runs MP24's jobs, which are spin-polarised, and
+    sets ``ISPIN = 2`` on steps 1-2 too, with MP24's start moments written
+    per candidate.
     """
 
     for step in range(1, 6):
-        assert search_wide_settings(step)["ISPIN"] == 1
+        assert search_wide_settings(step)["ISPIN"] == 2
     require_admissible_search(_search_spec(("Si", "O"), (1, 2)))
     require_admissible_search(_search_spec(("Fe", "O"), (2, 3)))
-    assert {step.settings["ISPIN"] for step in incar_ladder(search_cutoff_record(("Si", "O")), counts=(1, 2))} == {1}
+    assert {step.settings["ISPIN"] for step in incar_ladder(search_cutoff_record(("Si", "O")), counts=(1, 2))} == {2}
     assert {step.settings["ISPIN"] for step in incar_ladder(search_cutoff_record(("Fe", "O")), counts=(2, 3))} == {2}
 
 

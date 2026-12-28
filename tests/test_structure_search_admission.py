@@ -1,4 +1,10 @@
-"""Structure-search admission (v1): fixed composition, PBE, non-magnetic, mapped POTCARs."""
+"""Structure-search admission (v1-v5): fixed composition, mapped POTCARs.
+
+History: up to v1.11.0 (feb3628, admission v4) the POTCAR pins were BMD's
+PBE generator symbols and KresolStart had limits on steps 4-5. Admission v5
+(USPEX PR D) maps MP24's POTCARs and checks only the KresolStart count; the
+pins below changed for that reason.
+"""
 
 import pytest
 
@@ -72,33 +78,43 @@ def test_element_without_bmd_potcar_rejected():
     assert error.code == admission.NO_POTCAR_MAPPING_CODE
 
 
-def test_potcar_symbols_follow_bmd_methodology_examples():
-    # docs/methodology.md section 5.
+def test_potcar_symbols_follow_the_mp24_table():
+    # Admission v5: MP24's POTCAR choices (v1.11.0 pinned BMD's PBE generator
+    # symbols Ni, Fe, Ti_sv, Mo_sv, V_sv, Bi_d here).
     assert bmd_potcar_symbols(["Ni", "Fe", "Ti", "W", "Mo", "V", "Bi", "O"]) == {
-        "Ni": "Ni", "Fe": "Fe", "Ti": "Ti_sv", "W": "W_sv",
-        "Mo": "Mo_sv", "V": "V_sv", "Bi": "Bi_d", "O": "O",
+        "Ni": "Ni_pv", "Fe": "Fe_pv", "Ti": "Ti_pv", "W": "W_sv",
+        "Mo": "Mo_pv", "V": "V_pv", "Bi": "Bi", "O": "O",
     }
     with pytest.raises(KeyError):
         bmd_potcar_symbols(["Og"])
 
 
-def test_potcar_symbols_match_the_executable_relax_generator():
-    """The search uses exactly the POTCARs a BMD relaxation of the same elements writes."""
+def test_potcar_symbols_match_the_r2scan_standard_generator():
+    """The search uses exactly the POTCARs the r2SCAN standard's relaxation of the same elements writes.
+
+    Admission v5: compared with MP24's generator (``r2scan_standard``); up
+    to v1.11.0 it was compared with BMD's PBE relaxation generator.
+    """
+
+    import warnings
 
     from pymatgen.core import Lattice, Structure
 
-    from backend.calculations.models import StageSpec, StageType, Theory, WorkflowSpec
-    from backend.calculations.potcar_record import executable_potcar_record
+    from backend.calculations import r2scan_standard
+    from backend.calculations.models import Modifier
+    from backend.calculations.potcar_record import input_set_potcar_symbols
 
     structure = Structure(
         Lattice.cubic(6.0),
         ["Mg", "Si", "O", "Ti"],
         [[0, 0, 0], [0.5, 0.5, 0.5], [0.25, 0.25, 0.25], [0.75, 0.75, 0.75]],
     )
-    workflow = WorkflowSpec(stages=(StageSpec(stage_type=StageType.RELAX, theory=Theory.PBE),))
-    record = executable_potcar_record(structure, workflow, potcar_functional="PBE_64")
-    assert record["status"] == "resolved", record.get("reason")
-    expected = {row["species"]: row["potcar_symbol"] for row in record["species"]}
+    stage = r2scan_standard.standard_stage("relax", {Modifier.SPIN_POLARIZED})
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        input_set = r2scan_standard.input_set_generator(stage, ncore=4).get_input_set(structure, potcar_spec=True)
+    expected = {symbol.split("_")[0]: symbol for symbol in input_set_potcar_symbols(input_set)}
+    assert expected == {"Mg": "Mg_pv", "Si": "Si", "O": "O", "Ti": "Ti_pv"}
     assert bmd_potcar_symbols(expected) == expected
 
 
@@ -130,7 +146,7 @@ def test_zero_pressure_admitted():
     ],
 )
 def test_compositions_bmd_treats_automatically_are_admitted(elements, counts):
-    # Version 4: no composition is refused for BMD's automatic treatments; the ladder carries them.
+    # Version 4: no composition is refused for BMD's automatic treatments. Version 5: none is applied.
     spec = _spec(elements, counts)
     assert require_admissible_search(spec) is spec
 
@@ -155,11 +171,12 @@ def test_generation_limit():
     ("kresol", "code"),
     [
         ((0.1, 0.06), "step_count_mismatch"),
-        ((0.12, 0.10, 0.08, 0.06, 0.04), "kresol_coarser_than_bmd_policy"),
-        ((0.12, 0.10, 0.08, 0.04, 0.05), "kresol_coarser_than_bmd_policy"),
+        ((0.12, 0.10, 0.08, 0.04, 0.020, 0.01), "step_count_mismatch"),
     ],
 )
 def test_kpoints_must_match_the_ladder(kresol, code):
+    # Admission v5: one KresolStart value per step; steps 3-5 run KSPACING per
+    # candidate, so v1.11.0's limits on steps 4-5 (kresol_coarser_than_bmd_policy) are gone.
     from backend.structure_search.incar_policy import IncarPolicyError
 
     with pytest.raises(IncarPolicyError) as excinfo:
@@ -167,11 +184,20 @@ def test_kpoints_must_match_the_ladder(kresol, code):
     assert excinfo.value.code == code
 
 
+@pytest.mark.parametrize("kresol", [(0.12, 0.10, 0.08, 0.06, 0.04), (0.12, 0.10, 0.08, 0.04, 0.05)])
+def test_kresol_of_the_kspacing_steps_is_not_limited(kresol):
+    spec = _spec(kresol_start=kresol)
+    assert require_admissible_search(spec) is spec
+
+
 def test_scope_record():
     record = admission.admission_scope_record()
-    assert record["policy_version"] == admission.ADMISSION_POLICY_VERSION == 4
+    # Admission v5: no composition-level treatments (v4 applied resolve_composition_treatments).
+    assert record["policy_version"] == admission.ADMISSION_POLICY_VERSION == 5
     assert record["external_pressure_gpa"] == 0.0
     assert record["spin_polarized"] is False
     assert record["composition_screens"] == []
-    assert any("resolve_composition_treatments" in treatment for treatment in record["applied_treatments"])
+    assert record["applied_treatments"] == []
+    assert record["not_applied"] == ["DFT+U", "DFT-D3 dispersion", "SOC (finalists only)"]
+    assert "incar_policy version 6" in record["method"]
     assert record["limits"]["status"] == "provisional"

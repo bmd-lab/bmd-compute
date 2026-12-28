@@ -153,7 +153,7 @@ record".
 | USPEX version 25.0 and program identity (payload SHA-256) | plan `runtime` (`structure_search.runtime.USPEX_VERSION`, checked against the image at staging) | local |
 | Variation operators | **not written** to `INPUT.txt` (BMD writes only the keywords listed in `input_writer`), so USPEX 25.0's own defaults apply. The text says exactly that and gives no numbers | local (absence in the rendered `INPUT.txt`) |
 | Screening ladder: five steps, their roles, ENCUT, ISIF, IBRION, smearing, EDIFF/EDIFFG, `KresolStart` per step, BMD treatments (spin, +U, SOC), step-5 ranking = BMD Static standard (`ISMEAR = -5`, `KresolStart` 0.020) | plan `screening_and_ranking`, `incar_files`, `kpoints`, `screening_and_ranking.bmd_treatments` | local; executed per-step INCARs (archived with each candidate's evidence) read on POWER for comparison |
-| Per-candidate DFT-D3(BJ) on the last relaxation of 0D/2D candidates | archived candidate evidence (`bridge/dispersion_check.py` records) | POWER, read-only (`search_evidence.py`) |
+| Per-candidate DFT-D3(BJ) on the last relaxation of 0D/2D candidates | archived candidate evidence (`launch.dispersion_decision` of INCAR policy 5 searches; the check, `bridge/dispersion_check.py`, was removed with policy 6) | POWER, read-only (`search_evidence.py`) |
 | PAW datasets | plan `potcar` (TITEL, dataset SHA-256; never POTCAR contents) | local |
 | VASP version that ran the ladder | a candidate's `vasprun.xml` header (as `evidence.py` reads it) | POWER |
 | Candidate validity criteria | plan `candidate_validity` | local |

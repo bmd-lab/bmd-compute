@@ -114,25 +114,25 @@ def test_known_and_discovered_structures_get_the_same_final_methodology(tmp_path
     assert StructureMatcher(primitive_cell=False, scale=False).fit(path_a.structure, path_b.structure)
     assert structure_a.keys() == structure_b.keys()
 
-    # The search's fitness step carries the same treatment settings as Path A's static stage,
-    # except SOC (INCAR policy v4): SOC is applied to finalists only, so for Au the final static
-    # (Paths A and B) runs vasp_ncl while the search's ranking step runs vasp_std.
-    # r2SCAN spec PR 5, until PR 6 moves the search ladder onto r2SCAN: the ranking step is still
-    # BMD's PBE static, so it keeps PBE+U (the LDAU* keys and LMAXMIX 4) that the r2SCAN final
-    # static never has (v1.11.0 and PR 4: every ranking setting equalled the final static's).
+    # The search's ranking step is MP24's r2SCAN static, the job of Path A's final static
+    # (INCAR policy 6, USPEX PR D): every setting of the ranking step equals the final static's,
+    # except the search-wide tags (NCORE, KPAR, LWAVE, LCHARG), MAGMOM/KSPACING (written per
+    # candidate) and SOC, which finalists only get (lab decision of 16 Dec 2026), so for Au
+    # the final static runs vasp_ncl while the ranking step runs vasp_std. (v1.11.0, feb3628,
+    # and r2SCAN spec PR 5 compared BMD's PBE ranking static and its treatment settings.)
     from backend.generated_inputs import generated_input_stage_previews
 
     previews = generated_input_stage_previews(path_a.structure, path_a.workflow_spec, potcar_functional="PBE_64")
     static = {k: incar_policy._plain(v) for k, v in dict(previews[-1]["input_set"].incar).items()}
-    ranking = next(row for row in search.record["screening_and_ranking"]["bmd_treatments"]["steps"] if row["step"] == 5)
-    interim_pbe_plus_u = {key for key in ranking["treatment_settings"] if key.startswith("LDAU") or key == "LMAXMIX"}
-    assert bool(interim_pbe_plus_u) is (formula == "NiO")
-    assert not any(key.startswith("LDAU") for key in static)
-    for key, value in ranking["treatment_settings"].items():
-        if key not in interim_pbe_plus_u:
+    ranking = search.record["screening_and_ranking"]["steps"][4]["incar"]
+    search_only = {"NCORE", "KPAR", "LWAVE", "LCHARG"}
+    soc = {"LSORBIT", "LNONCOLLINEAR", "SAXIS", "ISPIN"} if static.get("LSORBIT") else set()
+    for key, value in ranking.items():
+        if key not in search_only | soc:
             assert static[key] == value, key
-    assert not {"LSORBIT", "LNONCOLLINEAR", "SAXIS"} & set(ranking["treatment_settings"])
-    assert ranking["executable"] == "vasp_std"
+    assert not {"LSORBIT", "LNONCOLLINEAR", "SAXIS", "IVDW"} & set(ranking)
+    assert not any(key.startswith("LDAU") for key in set(static) | set(ranking))
+    assert search.record["screening_and_ranking"]["per_candidate"]["corrections"]["steps"] == [3, 4, 5]
     final = "vasp_ncl" if static.get("LSORBIT") else "vasp_std"
     assert final == _executables(path_a)[-1]
     assert final == ("vasp_ncl" if "soc.heavy_elements" in treatments else "vasp_std")
@@ -142,3 +142,33 @@ def test_a_search_energy_is_never_the_final_energy():
     record = finalists.final_evaluation_record()
     assert record["desired_output"] == "phase_diagram_static"
     assert "never reported as final energies" in record["search_energies"]
+
+
+# Moved from tests/test_structure_search_per_candidate_dispersion.py (removed with
+# INCAR policy 6, USPEX PR D): the finalist record and the origin's reader of a
+# policy-5 search's step-4 DFT-D3 decision stay. The record's text changed for
+# policy 6 (v1.11.0, feb3628, described the policy-5 D3 rule as current).
+
+def test_the_finalist_record_states_the_d3_rule_and_that_stripping_is_pending():
+    record = finalists.final_evaluation_record()
+    assert "no step carries DFT-D3" in record["geometry_dispersion"]
+    assert "0D/2D" in record["geometry_dispersion"]   # policy 5 searches, still described
+    assert "MP24's r2SCAN relaxation" in record["geometry"]
+    assert record["final_static_dispersion"]["status"] == "applied"
+    assert "phase_diagram_static" in record["final_static_dispersion"]["recipe"]
+
+
+def test_the_origin_says_how_the_geometry_was_relaxed():
+    from pymatgen.core import Lattice, Structure
+
+    two_d = "dispersion.two_dimensional_connectivity"
+    structure = Structure(Lattice.cubic(4.08), ["Au"] * 4, [[0, 0, 0], [0.5, 0.5, 0], [0.5, 0, 0.5], [0, 0.5, 0.5]])
+    with_d3 = finalists.final_evaluation_request(structure, plan_digest="sha256:" + "0" * 64, individual_id=3,
+                                                 step4_dispersion={"applied": True, "trigger": two_d})
+    without = finalists.final_evaluation_request(structure, plan_digest="sha256:" + "0" * 64, individual_id=3,
+                                                 step4_dispersion={"applied": False, "trigger": "none"})
+    unknown = finalists.final_evaluation_request(structure, plan_digest="sha256:" + "0" * 64, individual_id=3)
+    assert with_d3["origin"]["geometry"] == "PBE-D3-relaxed (0D/2D)"
+    assert without["origin"]["geometry"] == "PBE-relaxed"
+    assert "step4_dispersion" not in unknown["origin"]
+    assert with_d3["request"] == without["request"] == unknown["request"]

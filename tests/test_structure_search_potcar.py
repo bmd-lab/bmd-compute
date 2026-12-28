@@ -54,21 +54,22 @@ def test_functional_dir_matches_pymatgen():
 
 
 def test_source_path_uses_bmd_symbol(tmp_path):
-    assert potcar_source_path(tmp_path, "Ti") == tmp_path / "POT_PAW_PBE_64" / "Ti_sv" / "POTCAR"
+    # MP24 symbol (INCAR policy 6); v1.11.0 (feb3628) used BMD's PBE choice Ti_sv.
+    assert potcar_source_path(tmp_path, "Ti") == tmp_path / "POT_PAW_PBE_64" / "Ti_pv" / "POTCAR"
 
 
 def test_writes_one_potcar_per_element(tmp_path):
     psp = tmp_path / "psp"
     specific = tmp_path / "Specific"
     specific.mkdir()
-    _placeholder_repository(psp, ["Ti_sv", "O"])
+    _placeholder_repository(psp, ["Ti_pv", "O"])
 
     records = write_specific_potcars(["Ti", "O"], psp, specific)
 
     assert sorted(path.name for path in specific.iterdir()) == ["POTCAR_O", "POTCAR_Ti"]
-    assert (specific / "POTCAR_Ti").read_bytes() == (psp / "POT_PAW_PBE_64" / "Ti_sv" / "POTCAR").read_bytes()
+    assert (specific / "POTCAR_Ti").read_bytes() == (psp / "POT_PAW_PBE_64" / "Ti_pv" / "POTCAR").read_bytes()
     assert [(row["element"], row["potcar_symbol"], row["target"]) for row in records] == [
-        ("Ti", "Ti_sv", "POTCAR_Ti"), ("O", "O", "POTCAR_O"),
+        ("Ti", "Ti_pv", "POTCAR_Ti"), ("O", "O", "POTCAR_O"),
     ]
     assert records[0]["sha256"] == hashlib.sha256((specific / "POTCAR_Ti").read_bytes()).hexdigest()
     assert all(row["functional"] == "PBE_64" for row in records)

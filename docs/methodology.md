@@ -213,7 +213,8 @@ is on. It still decides two things:
   forces). Spin is recorded as not applied ("phonons are non-magnetic", code
   `spin_not_applied_phonons_non_magnetic`), and a structure with a screen
   element is refused (`phonons_structure_requires_unsupported_treatment`);
-- structure searches stay non-magnetic and refuse screen elements (section 10).
+- structure searches are spin-polarised on every step with MP24's start moments (INCAR policy 6,
+  section 10; before it they took the element screen for spin).
 
 Known limitations of the spin rule:
 
@@ -460,8 +461,9 @@ follows previous-stage band-gap evidence.
 ### PBE Static Energy
 
 From BMD standard version 3 this is, in Custom workflows, the precursor of
-a PBE DOS or band structure (decision D1), and the static of the
-structure-search ranking step (section 10); Energy only, Relaxed Energy and
+a PBE DOS or band structure (decision D1), and, until INCAR policy 6, the
+static of the structure-search ranking step (section 10; from policy 6 the
+ranking step is the MP24 r2SCAN static); Energy only, Relaxed Energy and
 (from spec PR 5) the phase-diagram static use the r2SCAN Static Energy above.
 Until spec PR 5 it was also the phase-diagram static.
 
@@ -702,49 +704,48 @@ the plan records. The values here are implemented in
 golden files in `tests/fixtures/structure_search/`.
 
 Scope (`backend/structure_search/admission.py`, policy
-`bmd_compute.structure_search_admission` v4): fixed-composition,
-ambient-pressure (`ExternalPressure = 0`) PBE searches. No composition is
-refused for BMD's automatic treatments. The treatments section 2 decides from
-the composition alone (spin polarisation, DFT+U, SOC) are taken from BMD's
-resolver and generators and applied as BMD applies them (INCAR policy v4):
-the relaxation steps 1-4 carry what they set in Geometry Optimisation
-(for example `ISPIN = 2`, the `LDAU*` tags, `LMAXMIX`), the ranking step
-(step 5) what they set in the Static Energy except SOC. SOC reaches
-finalists only (lab decision, 16 Dec 2026).
-BMD's start moments, one per element, are written as `MAGMOM` for each
-candidate's atoms by the launch bridge.
-From method considerations policy v8 a structure's own BMD calculation is
-always spin-polarised, but searches keep the element screen for spin (lab
-decision, December 2026): the search takes only composition-level treatments,
-from `default_treatments.resolve_composition_treatments` (element-screen spin,
-DFT+U, SOC; never always-on spin or the connectivity DFT-D3). Searches of
-compositions outside the spin screen therefore run `ISPIN = 1`; for them the
-spin-polarised result is expected to equal the non-magnetic one, and finalists
-are spin-polarised through their ordinary BMD calculation.
-DFT-D3 depends on bonded connectivity, so it cannot be in a search's shared INCARs. It is
-decided per candidate (INCAR policy v5, lab decision, Lee Burton, 19 Dec 2026): the last
-relaxation (step 4) of a candidate whose bonded connectivity is zero- or two-dimensional runs
-DFT-D3(BJ) (`IVDW = 12`), by the same observation (CrystalNN + Larsen,
-`backend/structure_dimensionality.py`) and the same triggers
-(`dispersion.zero_dimensional_connectivity`, `dispersion.two_dimensional_connectivity`) as an
-ordinary Relaxed Structure; 3D candidates never get it. The launch bridge observes the
-candidate's step-4 input structure in a child process of the job's Python
-(`backend/structure_search/bridge/dispersion_check.py`), appends the tag, and records the
-decision (`dispersion_decision`) with the launch and the step's evidence; an observation that
-fails refuses the step, so USPEX treats the candidate as failed. Steps 1–3 and the ranking
-step 5 never carry DFT-D3, so every candidate is ranked with the same Hamiltonian. A
-consequence, documented rather than corrected: a 0D/2D candidate reaches the D3-free ranking at
-its PBE-D3 geometry, not at its PBE minimum, so its ranking energy carries a small, unmeasured
-penalty relative to 3D candidates; the step-4 and step-5 energies of 0D/2D candidates in the
-first searches should be compared against the 5 meV/atom finalist margin.
-The final static of a finalist carries no DFT-D3 (same decision). The finalist Desired Output
-is the phase-diagram static (`phase_diagram_static`, recipe
-`bmd_compute.phase_diagram_static/2` from r2SCAN spec PR 5; `/1`, PR #100, before), so search
-ground states can be placed on a BMD phase diagram: from spec PR 5 finalists are r2SCAN single
-points, without +U, at the geometries of the search's PBE ladder (PBE-D3 for 0D/2D, PBE for 3D)
-until spec PR 6 moves the ladder onto r2SCAN. Until then the ranking step is PBE (with +U where
-BMD applies it), so the 5 meV/atom finalist margin is taken on PBE energies while the finalist
-energies are r2SCAN; the plan is refused if a dispersion setting remains.
+`bmd_compute.structure_search_admission` v5): fixed-composition,
+ambient-pressure (`ExternalPressure = 0`) searches with the BMD r2SCAN
+standard. No composition is refused for a treatment.
+
+Ladder (INCAR policy 6, BMD standard 3, r2SCAN spec PR 6; Lee Burton's
+decisions Q-D1 to Q-D4 of 27 Dec 2026): steps 1–2 are the USPEX manual's
+INCAR_1 and INCAR_2 with PBEsol (`GGA = PS`); steps 3–5 are the MP24 jobs of
+the r2SCAN standard (section 2), read from the input set generator BMD's
+ordinary calculations use: the PBEsol pre-relaxation, the r2SCAN relaxation
+and the r2SCAN static, which ranks the candidates. The search sets only
+`NCORE`, `KPAR`, `LWAVE`/`LCHARG` off and `ISPIN = 2`, and drops the
+static's output-only flags (`LELF`, `LAECHG`, `LVTOT`, ...; energies are
+unchanged). POTCARs are MP24's own table. No step carries DFT+U, DFT-D3 or
+SOC: the MP24 standard has neither +U nor dispersion, and SOC reaches
+finalists only (lab decision, 16 Dec 2026). The launch bridge writes per
+candidate: `MAGMOM` from MP24's start moments on every step; `KSPACING` on
+steps 3–5 (0.22 on step 3, then from the previous step's band gap by MP24's
+own rule, computed by pymatgen as atomate2 does between jobs); and, after each
+run of steps 3–5, Custodian's own `tet`/`dentet` and `KspacingMetalHandler`
+corrections with a rerun, within atomate2's maximum of 5 corrections
+(`structure_search.md`, "The MP24 ladder"). Candidates of one composition can
+therefore be ranked on different meshes (a metal at 0.22, an insulator at up
+to 0.5), as in MP24's own data. `LargeSigmaHandler` and Custodian's other
+handlers are not reproduced in the search.
+
+The finalist Desired Output is the phase-diagram static (`phase_diagram_static`,
+recipe `bmd_compute.phase_diagram_static/2` from r2SCAN spec PR 5; `/1`, PR #100,
+before), so search ground states can be placed on a BMD phase diagram. From
+INCAR policy 6 the ranking step and the finalist statics are both r2SCAN,
+so the 5 meV/atom finalist margin is taken on r2SCAN energies; the finalists
+are r2SCAN single points at the geometries of the search's r2SCAN relaxation.
+
+History (INCAR policy 4–5, v1.11.0, feb3628, and earlier): the ladder ran PBE
+with BMD's composition-level treatments (`default_treatments.resolve_composition_treatments`:
+element-screen spin, DFT+U, SOC), applied as BMD applied them (steps 1–4 as
+Geometry Optimisation, step 5 as the PBE Static Energy except SOC), and from
+version 5 (lab decision, 19 Dec 2026) DFT-D3(BJ) on step 4 of a candidate
+whose bonded connectivity was 0D or 2D, decided per candidate by the launch
+bridge. Until INCAR policy 6 the ranking step was PBE (with +U where BMD
+applied it) while the finalist energies were r2SCAN. Records of those
+searches keep their own treatments; the plan of a finalist is refused if a
+dispersion setting remains.
 Removing D3 never removes SOC: a finalist whose ordinary Static Energy would apply SOC and
 whose phase-diagram static would not is refused before anything is submitted.
 SOC finalist statics start from pymatgen's default moments (method considerations v8; 0.6 μB
@@ -785,7 +786,9 @@ History: the ladder was proposed on 5 Nov 2026 (#65, PR #74) with the rule
 
 so step 4 uses the INCAR settings of BMD Geometry Optimisation pass 1 and a
 ranking single point follows it. The 6 Nov decision keeps those settings but
-not the claim of equivalence.
+not the claim of equivalence. INCAR policy 6 (27 Dec 2026) replaces steps 3–5
+with the MP24 r2SCAN standard's jobs; the claim of equivalence is still not
+made, because USPEX changes the structure between steps.
 
 Validity of a step's result as a fitness evaluation (6 Nov 2026; checked
 by the launch bridge after every step, `backend/structure_search/step_validity.py`,

@@ -10,8 +10,14 @@ standard is atomate2 0.1.5 ``MP24DoubleRelaxStaticMaker`` on pymatgen's
 3. ``MP24StaticMaker``: an r2SCAN static, copying ``WAVECAR`` and ``CHGCAR``
    from job 2.
 
-Each job's ``KSPACING`` comes from the previous job's band gap
-(``auto_kspacing``): 0.22 for job 1, which has no previous job.
+Each job's ``KSPACING`` comes from the previous job's band gap, through the
+MP24 input set's own ``kspacing_update`` (pymatgen ``MP24RelaxSet``: 0.22
+below ``bandgap_tol``, rising to 0.44 at a 4.5 eV gap and to 0.5 above it;
+``auto_kspacing``, which caps at 0.44, is only pymatgen's fallback for sets
+without such a rule): 0.22 for job 1, which has no previous job. The
+``kspacing`` texts of the payloads below still say ``auto_kspacing``; they
+are part of the plan digests of ordinary runs, so correcting them is left
+to a change Lee approves.
 
 In a BMD plan these are three stages marked with the stage option
 ``r2scan_standard`` (job ``pre_relax``, ``relax`` or ``static``). This module
@@ -74,7 +80,7 @@ ENCUT_EV = 680  # MP24RelaxSet.yaml; recorded for the reader, never set by BMD.
 # treatment (spec section 4.3). ``LELF`` and ``ISPIN`` are removed under SOC,
 # as on every BMD SOC stage; the MAGMOM vectors are added by the caller.
 _SOC_TAGS = ("LSORBIT", "LNONCOLLINEAR", "ISYM", "SAXIS", "GGA_COMPAT", "LELF", "ISPIN")
-KSPACING_UNKNOWN_GAP = 0.22  # auto_kspacing for a metal or an unknown gap.
+KSPACING_UNKNOWN_GAP = 0.22  # MP24's kspacing_update for a metal or an unknown gap.
 
 
 def job_option(job: str) -> dict[str, Any]:

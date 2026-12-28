@@ -164,7 +164,8 @@ def _ladder_paragraph(plan: dict, evidence: dict | None, citations: Citations, n
         lead.append(f"Every step included {_join(list(treatment_sets[0]))}.")
         treatment_sets = [() for _ in treatment_sets]
 
-    kresol = {row.get("step"): row.get("kresol") for row in (plan.get("kpoints") or {}).get("steps") or []}
+    kpoint_rows = {row.get("step"): row for row in (plan.get("kpoints") or {}).get("steps") or []}
+    kspacing = (((plan.get("screening_and_ranking") or {}).get("per_candidate") or {}).get("kspacing") or {}).get("steps") or {}
     sentences = []
     for (stage, step), treatments in zip(stages, treatment_sets):
         number = step.get("step")
@@ -172,8 +173,18 @@ def _ladder_paragraph(plan: dict, evidence: dict | None, citations: Citations, n
         settings = []
         if incar.get("ENCUT") is not None:
             settings.append(f"a plane-wave cutoff of {_number(incar['ENCUT'])} eV")
-        if kresol.get(number) is not None:
-            settings.append(f"Γ-centred k-point meshes of resolution {_number(kresol[number])} × 2π Å⁻¹ "
+        row = kpoint_rows.get(number) or {}
+        rule = kspacing.get(str(number)) if row.get("replaced_by") else None
+        if rule and rule.get("value") is not None:
+            # INCAR policy 6: VASP's KSPACING, written for each candidate (USPEX's mesh set aside).
+            settings.append(f"a k-point spacing (KSPACING) of {_number(rule['value'])} Å⁻¹")
+        elif rule and rule.get("from_step") is not None:
+            settings.append(f"a k-point spacing (KSPACING) set for each candidate from the band gap of step "
+                            f"{rule['from_step']} by the rule of the Materials Project's MP24 input sets")
+        elif row.get("replaced_by"):
+            notes.append(f"The plan does not say how the k-point mesh of step {number} was chosen.")
+        elif row.get("kresol") is not None:
+            settings.append(f"Γ-centred k-point meshes of resolution {_number(row['kresol'])} × 2π Å⁻¹ "
                             "(USPEX KresolStart)")
         smear = smearing(stage, citations, notes)
         if smear:
@@ -190,6 +201,7 @@ def _ladder_paragraph(plan: dict, evidence: dict | None, citations: Citations, n
                              + (f", using {_join(settings)}" if settings else "")
                              + (f", with convergence criteria of {_join(criteria)}" if criteria else "") + ".")
 
+    # Plans of INCAR policy 5 only: per-candidate DFT-D3 on step 4 (policy 6 has none).
     dispersion = (plan.get("screening_and_ranking") or {}).get("per_candidate_dispersion") or {}
     step_key = str(dispersion.get("step")) if dispersion.get("step") is not None else None
     applied = (((evidence or {}).get("steps") or {}).get(step_key) or {}).get("dispersion_applied") if step_key else None
