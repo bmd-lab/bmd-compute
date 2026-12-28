@@ -116,16 +116,14 @@ DEFAULT_SOCKETS = 2
 DEFAULT_CORES_PER_SOCKET = 96
 DEFAULT_MEMORY_MARGIN_FRACTION = 0.10
 
-# BMD's automatic treatments (incar_policy.treatments_record): a non-collinear
-# step runs the non-collinear build, as BMD's own SOC stages do
-# (backend.workflows VASP_STANDARD_EXECUTABLE / VASP_NCL_EXECUTABLE), and a
-# spin-polarised or non-collinear step gets BMD's start moments, one per
-# element, written as MAGMOM for the candidate's atoms.
-STD_EXECUTABLE = "vasp_std"
-NONCOLLINEAR_EXECUTABLE = "vasp_ncl"
+# Per-candidate INCAR lines. INCAR policy 6 (the MP24 ladder): every step gets
+# MP24's start moments, one per element, written as MAGMOM for the
+# candidate's atoms, and steps 3-5 get their KSPACING. (The non-collinear
+# vasp_ncl steps and per-candidate DFT-D3 of INCAR policy 2-5 were removed
+# in PR D: no MP24 step carries SOC or dispersion. Searches staged earlier
+# run the launcher copy staged with them.)
 CANDIDATE_INCAR_REFUSED = 126
 """Exit status reported for a step whose INCAR could not be completed for its candidate (VASP not started)."""
-NONCOLLINEAR_INCAR_REFUSED = CANDIDATE_INCAR_REFUSED
 
 MPI_ENVIRONMENT_OVERRIDES = {"I_MPI_DEBUG": "4"}
 FORBIDDEN_STEP_ENVIRONMENT = ("I_MPI_PIN_DOMAIN",)
@@ -434,22 +432,28 @@ class LauncherSettings:
         by ``ranks_per_step`` use the first cores of their slot; more ranks
         than ``ranks`` are rejected.
 
-    ``noncollinear_steps`` and ``start_moments`` come from the plan's
-    ``bmd_treatments`` (both empty for a search BMD applies no treatment
-    to). Non-collinear steps run ``vasp_ncl`` in place of the template's
-    ``vasp_std``. For a step in ``start_moments`` (``{step: [[element,
-    moment], ...]}`` in the plan's element order) the launcher appends
-    ``MAGMOM`` to the candidate's INCAR before VASP starts, each element's
-    moment for each of its atoms in the candidate POSCAR
-    (:func:`complete_candidate_incar`).
+    ``start_moments`` come from the plan's ``per_candidate`` record. For a
+    step in ``start_moments`` (``{step: [[element, moment], ...]}`` in the
+    plan's element order) the launcher appends ``MAGMOM`` to the
+    candidate's INCAR before VASP starts, each element's moment for each of
+    its atoms in the candidate POSCAR (:func:`complete_candidate_incar`).
 
-    ``dispersion`` is the plan's ``per_candidate_dispersion`` rule (INCAR
-    policy v5) or None. Before a candidate's step ``dispersion["step"]`` the
-    launcher runs ``dispersion_check_command`` (default: the job's own Python
-    with ``-m backend.structure_search.bridge.dispersion_check``) on the
-    candidate's POSCAR and appends the method's INCAR effect (``IVDW = 12``)
-    when the candidate's connectivity triggers DFT-D3 as in an ordinary
-    Relaxed Structure (:func:`complete_candidate_dispersion`).
+    ``kspacing`` and ``corrections`` are the plan's
+    ``screening_and_ranking.per_candidate`` rules of INCAR policy 6 (None
+    for older plans). For a step in ``kspacing["steps"]`` the launcher sets
+    USPEX's ``KPOINTS`` aside (renamed ``KPOINTS.bmd_uspex``; VASP reads a
+    KPOINTS file in preference to ``KSPACING``) and appends ``KSPACING``:
+    the rule's fixed value for its first step, and for later steps the value
+    ``kspacing_check`` computed from the candidate's previous step when that
+    step counted (:func:`next_step_kspacing_record`). Without that record the
+    step is refused (status 126). For a step in ``corrections["steps"]`` the
+    launcher runs ``custodian_check`` after each VASP run: when Custodian's
+    handlers correct the INCAR, the outputs (backed up by Custodian) are
+    archived under ``<search>/bmd_step_corrections/<id>/`` and VASP runs
+    again in the same CalcFold, until no handler fires. A step that needs
+    a correction Custodian cannot make, or more than
+    ``corrections["max_corrections"]``, finishes with status 125.
+    ``check_python`` (default: the job's own Python) runs both checks.
 
     ``step_validity`` (default on) applies the post-step validity check of
     ``backend.structure_search.step_validity``. Turn it off only for
@@ -479,11 +483,11 @@ class LauncherSettings:
     heartbeat_interval_seconds: float = 10.0
     kill_grace_seconds: float = 10.0
     step_validity: bool = True
-    noncollinear_steps: frozenset[int] = frozenset()
     start_moments: Mapping[int, Sequence] = field(default_factory=dict)
-    dispersion: Mapping | None = None
-    dispersion_check_command: Sequence[str] | None = None
-    dispersion_check_timeout_seconds: float = 600.0
+    kspacing: Mapping | None = None
+    corrections: Mapping | None = None
+    check_python: Sequence[str] | None = None
+    check_timeout_seconds: float = 600.0
     step_mem: str | None = field(init=False)
     slot_first_cores: tuple[int, ...] | None = field(init=False)
 
@@ -504,24 +508,22 @@ class LauncherSettings:
         for step, ranks in self.ranks_per_step.items():
             if not isinstance(step, int) or step < 1 or not isinstance(ranks, int) or ranks < 1:
                 raise ValueError("ranks_per_step maps step numbers (from 1) to rank counts (from 1)")
-        object.__setattr__(self, "noncollinear_steps", frozenset(self.noncollinear_steps))
-        if any(not isinstance(step, int) or isinstance(step, bool) or step < 1 for step in self.noncollinear_steps):
-            raise ValueError("noncollinear_steps are step numbers (from 1)")
         moments = {}
         for step, pairs in dict(self.start_moments).items():
             if not isinstance(step, int) or isinstance(step, bool) or step < 1:
                 raise ValueError("start_moments maps step numbers (from 1) to [element, moment] pairs")
-            pairs = tuple((str(element), _moment(value, step in self.noncollinear_steps)) for element, value in pairs)
+            pairs = tuple((str(element), _moment(value)) for element, value in pairs)
             if not pairs or len({element for element, _ in pairs}) != len(pairs):
                 raise ValueError(f"start_moments for step {step} must name each element once")
             moments[step] = pairs
-        missing = sorted(self.noncollinear_steps - set(moments))
-        if missing:
-            raise ValueError(f"non-collinear step(s) {missing} need start_moments")
         object.__setattr__(self, "start_moments", moments)
+        if self.kspacing is not None:
+            object.__setattr__(self, "kspacing", _kspacing_rule(self.kspacing))
+        if self.corrections is not None:
+            object.__setattr__(self, "corrections", _correction_rule(self.corrections))
         if self.mem is not None and not _MEMORY_PATTERN.match(self.mem):
             raise ValueError(f"mem must look like '200G' or '4000M' (not zero), got {self.mem!r}")
-        for seconds in ("poll_seconds", "heartbeat_interval_seconds", "kill_grace_seconds"):
+        for seconds in ("poll_seconds", "heartbeat_interval_seconds", "kill_grace_seconds", "check_timeout_seconds"):
             value = getattr(self, seconds)
             if not (isinstance(value, (int, float)) and math.isfinite(value) and value > 0):
                 raise ValueError(f"{seconds} must be a positive number")
@@ -549,12 +551,7 @@ class LauncherSettings:
             )
         object.__setattr__(self, "step_mem", step_mem)
         object.__setattr__(self, "slot_first_cores", slot_first_cores)
-        argv = build_step_argv(self.command_template, ranks=self.ranks, mem=self.step_mem, step=1)
-        if self.noncollinear_steps and argv.count(STD_EXECUTABLE) != 1:
-            raise ValueError(
-                f"noncollinear_steps need exactly one '{STD_EXECUTABLE}' argument in the command "
-                f"template to replace with '{NONCOLLINEAR_EXECUTABLE}'"
-            )
+        build_step_argv(self.command_template, ranks=self.ranks, mem=self.step_mem, step=1)  # checks the template
 
     def _default_step_memory_mb(self) -> int:
         node_memory_mb = self.node_memory_mb
@@ -573,15 +570,12 @@ class LauncherSettings:
         return self.ranks_per_step.get(step, self.ranks)
 
     def argv_for_step(self, step: int) -> list[str]:
-        argv = build_step_argv(
+        return build_step_argv(
             self.command_template,
             ranks=self.ranks_for_step(step),
             mem=self.step_mem,
             step=step,
         )
-        if step in self.noncollinear_steps:
-            argv = [NONCOLLINEAR_EXECUTABLE if token == STD_EXECUTABLE else token for token in argv]
-        return argv
 
     def environment_for_slot(self, step: int, slot: int) -> dict[str, str]:
         """Variables set for this step on top of the step environment."""
@@ -599,18 +593,7 @@ class CandidateIncarError(ValueError):
     """A step's INCAR cannot be completed for its candidate."""
 
 
-NoncollinearIncarError = CandidateIncarError
-
-
-def _moment(value, noncollinear: bool):
-    if noncollinear:
-        try:
-            vector = tuple(float(x) for x in value)
-        except TypeError:
-            raise ValueError(f"a non-collinear start moment has three components, not {value!r}") from None
-        if len(vector) != 3 or not all(math.isfinite(x) for x in vector):
-            raise ValueError(f"a non-collinear start moment has three components, not {value!r}")
-        return vector
+def _moment(value):
     moment = float(value)
     if not math.isfinite(moment):
         raise ValueError(f"start moment {value!r} is not a number")
@@ -657,7 +640,7 @@ def magmom_line(pairs, species: Sequence[str] | None, counts: Sequence[int]) -> 
         raise CandidateIncarError(f"POSCAR has {len(counts)} species counts for the plan's {len(elements)} elements")
     values: list[float] = []
     for (_, moment), count in zip(pairs, counts):
-        values.extend([float(x) for x in moment] * count if isinstance(moment, (tuple, list)) else [float(moment)] * count)
+        values.extend([float(moment)] * count)
     words, index = [], 0
     while index < len(values):
         run = index
@@ -678,15 +661,13 @@ def _incar_keys(text: str) -> set[str]:
     return keys
 
 
-def complete_candidate_incar(calcfold: Path, pairs, *, noncollinear: bool) -> str:
-    """Append BMD's start moments for this candidate to the step's INCAR; return the line added.
+def complete_candidate_incar(calcfold: Path, pairs) -> str:
+    """Append the start moments for this candidate to the step's INCAR; return the line added.
 
-    BMD's generator writes ``MAGMOM`` with one value (three when
-    non-collinear) per atom; the count depends on the candidate, so it
-    cannot be in the shared ``Specific/INCAR_N``. Refuses
-    (``CandidateIncarError``) an INCAR that does not carry the treatment it
-    is completed for (``LSORBIT``/``LNONCOLLINEAR`` for a non-collinear step,
-    ``ISPIN`` for a spin-polarised one) or already sets MAGMOM, and a POSCAR
+    MP24's input sets write ``MAGMOM`` with one value per atom; the count
+    depends on the candidate, so it cannot be in the shared
+    ``Specific/INCAR_N``. Refuses (``CandidateIncarError``) an INCAR that is
+    not spin-polarised (no ``ISPIN``) or already sets MAGMOM, and a POSCAR
     whose species do not match the plan, so a step never runs with other
     start moments.
     """
@@ -698,9 +679,7 @@ def complete_candidate_incar(calcfold: Path, pairs, *, noncollinear: bool) -> st
     except OSError as exc:
         raise CandidateIncarError(f"cannot read the step's inputs: {exc}") from None
     keys = _incar_keys(incar)
-    if noncollinear and not {"LSORBIT", "LNONCOLLINEAR"} <= keys:
-        raise CandidateIncarError("INCAR of a non-collinear step does not set LSORBIT and LNONCOLLINEAR")
-    if not noncollinear and "ISPIN" not in keys:
+    if "ISPIN" not in keys:
         raise CandidateIncarError("INCAR of a spin-polarised step does not set ISPIN")
     if "MAGMOM" in keys:
         raise CandidateIncarError("INCAR of the step already sets MAGMOM")
@@ -715,79 +694,196 @@ def complete_candidate_incar(calcfold: Path, pairs, *, noncollinear: bool) -> st
     return line
 
 
-DISPERSION_CHECK_MODULE = "backend.structure_search.bridge.dispersion_check"
-DISPERSION_DECISION_SCHEMA_VERSION = 1
-
-
 def _package_root() -> Path:
     return Path(__file__).resolve().parents[3]
 
 
-def complete_candidate_dispersion(calcfold: Path, rule: Mapping, *, command: Sequence[str] | None = None,
-                                  timeout: float = 600.0) -> dict:
-    """Decide DFT-D3 for this candidate's step and append the INCAR effect if it applies.
+KSPACING_CHECK_MODULE = "backend.structure_search.bridge.kspacing_check"
+CUSTODIAN_CHECK_MODULE = "backend.structure_search.bridge.custodian_check"
+KSPACING_RECORD_PATTERN = "bmd_kspacing_step{step}.json"
+"""The next step's KSPACING, written in the CalcFold by the launcher when a step counted (INCAR policy 6)."""
+KPOINTS_SET_ASIDE = "KPOINTS.bmd_uspex"
+CORRECTIONS_RECORD_FILE = "bmd_corrections.jsonl"
+CORRECTIONS_ARCHIVE_DIR = "bmd_step_corrections"
+CORRECTED_RUN_OUTPUTS = ("OUTCAR", "OSZICAR", "CONTCAR", "vasprun.xml")
+"""Outputs of a corrected run, removed from the CalcFold before the rerun once Custodian's backup holds them."""
 
-    ``rule`` is the plan's ``per_candidate_dispersion`` record. The candidate's
-    POSCAR (the structure this step starts from) is observed by
-    ``dispersion_check`` in a child process; its trigger must be the one the
-    rule names for the observed dimensionality. Returns the
-    ``dispersion_decision`` recorded with the launch and the step's evidence.
-    Refuses (:class:`CandidateIncarError`) when the INCAR already sets
-    ``IVDW``, when the observation fails or cannot be read, or when the
-    check's trigger disagrees with the plan's rule.
+
+def _step_number(value) -> int:
+    step = int(value)
+    if isinstance(value, bool) or step < 1 or str(value).strip() != str(step):
+        raise ValueError(f"{value!r} is not a step number (from 1)")
+    return step
+
+
+def _kspacing_rule(rule: Mapping) -> dict:
+    """The plan's ``per_candidate.kspacing`` record, checked: ``{"steps": {step: {...}}, "module": ...}``."""
+
+    steps = {}
+    for key, row in dict(rule.get("steps") or {}).items():
+        step = _step_number(key)
+        row = dict(row)
+        if "value" in row:
+            value = float(row["value"])
+            if not (math.isfinite(value) and value > 0):
+                raise ValueError(f"KSPACING of step {step} must be a positive number")
+            steps[step] = {"value": value}
+        elif _step_number(row.get("from_step")) == step - 1:
+            steps[step] = {"from_step": step - 1}
+        else:
+            raise ValueError(f"KSPACING of step {step} must be a value or come from step {step - 1}")
+    if not steps:
+        raise ValueError("the kspacing rule names no step")
+    for step, row in steps.items():
+        if "from_step" in row and step - 1 not in steps:
+            raise ValueError(f"step {step} takes its KSPACING from step {step - 1}, which has none")
+    return {"steps": steps, "module": str(rule.get("checked_by") or KSPACING_CHECK_MODULE)}
+
+
+def _correction_rule(rule: Mapping) -> dict:
+    """The plan's ``per_candidate.corrections`` record, checked."""
+
+    steps = frozenset(_step_number(step) for step in rule.get("steps") or ())
+    maximum = int(rule.get("max_corrections", 0))
+    if not steps or maximum < 1:
+        raise ValueError("the corrections rule needs steps and a positive max_corrections")
+    return {"steps": steps, "max_corrections": maximum,
+            "module": str(rule.get("checked_by") or CUSTODIAN_CHECK_MODULE)}
+
+
+def _run_check(command: Sequence[str] | None, module: str, args: Sequence[str], *, cwd: Path,
+               timeout: float, beat: Callable[[], None] | None = None) -> tuple[dict | None, str]:
+    """Run a child check (``python -m module args``); return its JSON object (or None) and an error text.
+
+    ``beat`` is called about once a second while the check runs, so the launcher's heartbeat stays
+    fresh and waiting bridges do not give up on it (a check loads pymatgen and can take a while).
     """
 
-    incar_path, poscar_path = Path(calcfold) / "INCAR", Path(calcfold) / "POSCAR"
-    try:
-        incar = incar_path.read_text(encoding="utf-8")
-    except OSError as exc:
-        raise CandidateIncarError(f"cannot read the step's INCAR: {exc}") from None
-    if "IVDW" in _incar_keys(incar):
-        raise CandidateIncarError("INCAR of the step already sets IVDW; DFT-D3 is decided per candidate only")
-    argv = list(command) if command else [sys.executable, "-m", DISPERSION_CHECK_MODULE]
+    argv = [*(command or [sys.executable]), "-m", module, *args]
     environment = {key: value for key, value in os.environ.items()
                    if key not in ("PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP")}
     environment["PYTHONPATH"] = str(_package_root())
     try:
-        completed = subprocess.run([*argv, str(poscar_path)], capture_output=True, text=True, timeout=timeout,
-                                   env=environment, cwd=str(calcfold), stdin=subprocess.DEVNULL, check=False)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise CandidateIncarError(f"the dimensionality check could not run: {type(exc).__name__}: {exc}") from None
-    try:
-        observation = json.loads(completed.stdout.strip().splitlines()[-1]) if completed.returncode == 0 else None
-    except (ValueError, IndexError):
-        observation = None
-    if not isinstance(observation, dict):
-        raise CandidateIncarError(f"the dimensionality check failed (exit {completed.returncode}): "
-                                  f"{completed.stderr.strip()[-400:]}")
-    if observation.get("status") != "observed":
-        raise CandidateIncarError(f"the candidate's dimensionality could not be observed ({observation.get('status')}); "
-                                  "DFT-D3 cannot be decided, so the step is not run")
-    triggers = {str(key): value for key, value in dict(rule.get("trigger_by_dimensionality") or {}).items()}
-    expected = triggers.get(str(observation.get("dimensionality")))
-    if observation.get("trigger") != expected:
-        raise CandidateIncarError(f"the dimensionality check's trigger {observation.get('trigger')!r} is not the "
-                                  f"plan's {expected!r} for dimensionality {observation.get('dimensionality')}")
-    effect = {str(key): value for key, value in dict(rule.get("incar_effect") or {}).items()} if expected else {}
-    if expected:
-        if set(effect) != {"IVDW"}:
-            raise CandidateIncarError(f"the plan's dispersion INCAR effect {effect} is not a single IVDW tag")
-        line = f"IVDW = {int(effect['IVDW'])}"
+        process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=environment,
+                                   cwd=str(cwd), stdin=subprocess.DEVNULL)
+    except OSError as exc:
+        return None, f"{module} could not run: {type(exc).__name__}: {exc}"
+    deadline = time.monotonic() + timeout
+    while True:
         try:
-            with open(incar_path, "a", encoding="utf-8") as handle:
-                if incar and not incar.endswith("\n"):
-                    handle.write("\n")
-                handle.write(line + "\n")
-        except OSError as exc:
-            raise CandidateIncarError(f"cannot write INCAR: {exc}") from None
-    return {
-        "schema_version": DISPERSION_DECISION_SCHEMA_VERSION,
-        "observation": {key: observation.get(key) for key in ("status", "dimensionality", "method_id", "pymatgen_version")},
-        "trigger": expected or "none",
-        "applied": bool(expected),
-        "method": rule.get("method") if expected else None,
-        "incar_effect": effect,
-    }
+            stdout, stderr = process.communicate(timeout=1.0)
+            break
+        except subprocess.TimeoutExpired:
+            if time.monotonic() >= deadline:
+                process.kill()
+                process.communicate()
+                return None, f"{module} could not run: it did not finish within {timeout} s"
+            if beat is not None:
+                beat()
+    try:
+        result = json.loads(stdout.strip().splitlines()[-1]) if process.returncode == 0 else None
+    except (ValueError, IndexError):
+        result = None
+    if not isinstance(result, dict):
+        return None, f"{module} failed (exit {process.returncode}): {stderr.strip()[-400:]}"
+    return result, ""
+
+
+def _write_json_file(path: Path, value: Mapping) -> None:
+    temporary = path.with_name(f".{path.name}.tmp")
+    with open(temporary, "w", encoding="utf-8") as handle:
+        handle.write(json.dumps(value, sort_keys=True) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, path)
+
+
+def _sha256_file(path: Path) -> str:
+    return evidence_archive.sha256_file(path)
+
+
+def next_step_kspacing_record(calcfold: Path, next_step: int, *, module: str, request_id: str,
+                              command: Sequence[str] | None = None, timeout: float = 600.0,
+                              beat: Callable[[], None] | None = None) -> dict:
+    """Compute the next step's KSPACING from the step that just counted and leave it in the CalcFold.
+
+    Runs ``kspacing_check`` on the CalcFold's ``vasprun.xml`` and ``OUTCAR``
+    and writes its answer, with the producing request's id, to
+    ``bmd_kspacing_step{next_step}.json``. A check that fails is written
+    too (``status`` other than ``computed``), so the next step is refused
+    with the reason. Returns the record.
+    """
+
+    result, error = _run_check(command, module, [str(calcfold), str(next_step)], cwd=calcfold, timeout=timeout,
+                               beat=beat)
+    record = dict(result) if result is not None else {"status": "check_failed", "error": error}
+    record.update({"for_step": next_step, "from_request": request_id})
+    _write_json_file(Path(calcfold) / KSPACING_RECORD_PATTERN.format(step=next_step), record)
+    return record
+
+
+def _clear_kspacing_records(calcfold: Path) -> list[str]:
+    removed = []
+    for path in sorted(Path(calcfold).glob(KSPACING_RECORD_PATTERN.format(step="*"))):
+        path.unlink(missing_ok=True)
+        removed.append(path.name)
+    return removed
+
+
+def complete_candidate_kspacing(calcfold: Path, step: int, rule: Mapping) -> dict:
+    """Set USPEX's KPOINTS aside and append this candidate's KSPACING to the step's INCAR.
+
+    ``rule`` is :func:`_kspacing_rule`'s ``steps[step]``. Returns the
+    ``kspacing_decision`` recorded with the launch and the step's evidence.
+    Refuses (:class:`CandidateIncarError`) when the INCAR already sets
+    KSPACING, or when the step takes its KSPACING from the previous step and
+    the CalcFold holds no computed record for it. Every KSPACING record in
+    the CalcFold is removed once read, so a later candidate in the same
+    CalcFold never finds one.
+    """
+
+    calcfold = Path(calcfold)
+    incar_path = calcfold / "INCAR"
+    record_path = calcfold / KSPACING_RECORD_PATTERN.format(step=step)
+    try:
+        if "value" in rule:
+            decision = {"source": "first MP24 job: no previous gap", "kspacing": float(rule["value"])}
+        else:
+            try:
+                record = json.loads(record_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise CandidateIncarError(f"no KSPACING record of step {rule['from_step']} for step {step} "
+                                          f"({type(exc).__name__}); no default mesh is used") from None
+            if not isinstance(record, dict) or record.get("status") != "computed" or record.get("for_step") != step:
+                raise CandidateIncarError(f"the KSPACING record for step {step} is not usable: "
+                                          f"{json.dumps(record, sort_keys=True, default=str)[:400]}")
+            kspacing = record.get("kspacing")
+            if not isinstance(kspacing, (int, float)) or isinstance(kspacing, bool) or not kspacing > 0:
+                raise CandidateIncarError(f"the KSPACING record for step {step} gives {kspacing!r}")
+            decision = {"source": f"previous step's band gap (step {rule['from_step']})",
+                        "kspacing": float(kspacing), "record": record}
+    finally:
+        cleared = _clear_kspacing_records(calcfold)
+    try:
+        incar = incar_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise CandidateIncarError(f"cannot read the step's INCAR: {exc}") from None
+    if "KSPACING" in _incar_keys(incar):
+        raise CandidateIncarError("INCAR of the step already sets KSPACING; it is written per candidate only")
+    kpoints = calcfold / "KPOINTS"
+    set_aside = None
+    try:
+        if kpoints.is_file():
+            set_aside = {"file": "KPOINTS", "renamed_to": KPOINTS_SET_ASIDE, "sha256": _sha256_file(kpoints)}
+            os.replace(kpoints, calcfold / KPOINTS_SET_ASIDE)
+        line = f"KSPACING = {decision['kspacing']!r}"  # exactly the value recorded (shortest round-trip form)
+        with open(incar_path, "a", encoding="utf-8") as handle:
+            if incar and not incar.endswith("\n"):
+                handle.write("\n")
+            handle.write(line + "\n")
+    except OSError as exc:
+        raise CandidateIncarError(f"cannot set the candidate's KSPACING: {exc}") from None
+    return {**decision, "line": line, "kpoints_set_aside": set_aside, "records_cleared": cleared}
 
 
 @dataclass
@@ -807,11 +903,19 @@ class _RunningStep:
     input_incar: dict | None = None
     incar_bytes: bytes | None = None
     incar_appended: str | None = None
-    dispersion_decision: dict | None = None
     stop_status: int | None = None
     stop_reason: str = ""
     kill_at: float | None = None
     killed: bool = False
+    environment: dict = field(default_factory=dict)
+    log_path: Path | None = None
+    run: int = 1
+    kspacing_decision: dict | None = None
+    corrections: list = field(default_factory=list)
+    corrections_applied: int = 0
+    custodian_state: dict = field(default_factory=dict)
+    corrections_failed: str | None = None
+    next_kspacing: dict | None = None
 
 
 class Launcher:
@@ -857,11 +961,14 @@ class Launcher:
             command_template=self.settings.command_template,
             ranks=self.settings.ranks,
             ranks_per_step={str(k): v for k, v in sorted(self.settings.ranks_per_step.items())},
-            **({"noncollinear_steps": sorted(self.settings.noncollinear_steps)}
-               if self.settings.noncollinear_steps else {}),
-            **({"start_moments": {str(k): [[e, list(m) if isinstance(m, tuple) else m] for e, m in v]
+            **({"start_moments": {str(k): [[e, m] for e, m in v]
                                   for k, v in sorted(self.settings.start_moments.items())}}
                if self.settings.start_moments else {}),
+            **({"kspacing_steps": {str(k): v for k, v in sorted(self.settings.kspacing["steps"].items())}}
+               if self.settings.kspacing else {}),
+            **({"correction_steps": sorted(self.settings.corrections["steps"]),
+                "max_corrections": self.settings.corrections["max_corrections"]}
+               if self.settings.corrections else {}),
             launch_mode=self.settings.launch_mode,
             mem=self.settings.step_mem,
             step_validity=self.settings.step_validity,
@@ -972,6 +1079,19 @@ class Launcher:
             )
             self._last_heartbeat = now
 
+    def _check_beat(self) -> None:
+        """Keep the loop's time-critical parts going while a check child runs (called about once a second).
+
+        A Custodian or KSPACING check can take up to ``check_timeout_seconds``. Meanwhile the
+        heartbeat is written, cancel files are acted on and the SIGKILL escalation proceeds, as in a
+        pass of the loop. Steps that finish meanwhile are collected after the check, by the loop:
+        reaping here would nest one step's corrections inside another's.
+        """
+
+        self._beat()
+        self._handle_cancellations()
+        self._escalate_kills()
+
     def _handle_cancellations(self) -> None:
         for path in sorted((self.spool / protocol.CANCEL_DIR).iterdir()):
             request_id = path.name
@@ -990,16 +1110,27 @@ class Launcher:
                 self.journal("cancel", id=request_id, status=status)
             path.unlink(missing_ok=True)
 
-    def _reap(self) -> None:
+    def _escalate_kills(self) -> None:
+        """SIGKILL every step still running past its ``kill_at`` (SIGTERM plus ``kill_grace_seconds``)."""
+
         now = time.monotonic()
+        for running in list(self._running.values()):
+            if running.kill_at is not None and now >= running.kill_at and not running.killed:
+                _signal_group(running.process, signal.SIGKILL)
+                running.killed = True
+
+    def _reap(self) -> None:
+        self._escalate_kills()
         for request_id, running in list(self._running.items()):
+            # Finishing a step commits its evidence (several fsyncs). When several steps end together,
+            # the heartbeat is kept fresh between them, so waiting bridges do not take the launcher as lost.
+            self._beat()
             returncode = running.process.poll()
             if returncode is None:
-                if running.kill_at is not None and now >= running.kill_at and not running.killed:
-                    _signal_group(running.process, signal.SIGKILL)
-                    running.killed = True
                 continue
             self._record_return(request_id, running, returncode)
+            if self._correct_and_rerun(request_id, running):
+                continue  # the same step runs again in its CalcFold; no done file yet
             self._finish(request_id, running, returncode=returncode)
 
     def _record_return(self, request_id: str, running: _RunningStep, returncode: int) -> None:
@@ -1027,6 +1158,111 @@ class Launcher:
         self._journal_or_report("srun_returned", id=request_id, step=running.request.step, slot=running.slot,
                                 **running.returned)
 
+    def _correct_and_rerun(self, request_id: str, running: _RunningStep) -> bool:
+        """Apply Custodian's corrections to a finished run; return True if the step was started again.
+
+        Only for a step in ``corrections["steps"]`` whose process exited on its own. Every pass is
+        appended to ``<CalcFold>/bmd_corrections.jsonl`` and journaled. Custodian's ``error.N.tar.gz``
+        backups move to ``<search>/bmd_step_corrections/<id>/run<N>/``; then the run's outputs are
+        removed from the CalcFold (they are in the backup), so the step's validity is judged on the
+        final run only. Never raises: a failure sets ``corrections_failed``, which finishes the step
+        with status 125.
+        """
+
+        rule = self.settings.corrections
+        if (not rule or running.request.step not in rule["steps"] or self._stopped
+                or running.stop_status is not None or running.returned is None):
+            return False
+        calcfold = running.calcfold
+        result, error = _run_check(self.settings.check_python, rule["module"],
+                                   [str(calcfold), str(running.log_path), json.dumps(running.custodian_state)],
+                                   cwd=calcfold, timeout=self.settings.check_timeout_seconds, beat=self._check_beat)
+        entry = {"id": request_id, "step": running.request.step, "run": running.run,
+                 "log": None if running.log_path is None else running.log_path.name}
+        if result is None or result.get("status") != "checked":
+            running.corrections_failed = (f"Custodian's check of run {running.run} failed: "
+                                          f"{error or result.get('error')}")
+            entry.update(status="check_failed", error=running.corrections_failed)
+        else:
+            running.custodian_state = dict(result.get("state") or {})
+            corrections = list(result.get("corrections") or [])
+            entry.update(status="checked", corrections=corrections, custodian_version=result.get("custodian_version"))
+            try:
+                if running.log_path is not None:
+                    entry["log_sha256"] = _sha256_file(running.log_path)
+                archive = self.settings.search_dir / CORRECTIONS_ARCHIVE_DIR / request_id / f"run{running.run}"
+                backups = []
+                for backup in result.get("backups") or []:
+                    archive.mkdir(parents=True, exist_ok=True)
+                    os.replace(calcfold / backup["file"], archive / backup["file"])
+                    backups.append({**backup, "archived_to": str(archive / backup["file"])})
+                entry["backups"] = backups
+            except OSError as exc:
+                running.corrections_failed = f"the backup of run {running.run} could not be archived: {exc}"
+            if corrections and running.corrections_failed is None:
+                running.corrections_applied += len(corrections)
+                if any(not row.get("actions") for row in corrections):
+                    running.corrections_failed = (f"Custodian has no correction for run {running.run}: "
+                                                  f"{[row.get('errors') for row in corrections]}")
+                elif running.corrections_applied >= rule["max_corrections"]:
+                    running.corrections_failed = (f"the step reached Custodian's maximum of "
+                                                  f"{rule['max_corrections']} corrections")
+            entry["corrections_applied"] = running.corrections_applied
+        running.corrections.append(entry)
+        try:
+            _append_line(calcfold / CORRECTIONS_RECORD_FILE, json.dumps(entry, sort_keys=True, default=str))
+        except OSError as exc:
+            self.journal("corrections_record_failed", id=request_id, error=str(exc))
+        self.journal("corrections", **entry)
+        if running.corrections_failed is not None or not entry.get("corrections"):
+            return False
+        if running.stop_status is not None:
+            return False  # cancelled while it was being checked: not run again
+        return self._rerun(request_id, running)
+
+    def _rerun(self, request_id: str, running: _RunningStep) -> bool:
+        """Start the corrected step again in its CalcFold, as a new run of the same request."""
+
+        calcfold = running.calcfold
+        try:
+            for name in CORRECTED_RUN_OUTPUTS:
+                (calcfold / name).unlink(missing_ok=True)
+        except OSError as exc:
+            running.corrections_failed = f"the outputs of run {running.run} could not be removed: {exc}"
+            return False
+        running.log.close()
+        running.run += 1
+        log_path = self.spool / protocol.LOGS_DIR / f"{request_id}.run{running.run}.log"
+        input_incar, incar_bytes = evidence_archive.read_structure(
+            calcfold / evidence_archive.INPUT_INCAR, name=evidence_archive.INPUT_INCAR)
+        launch_record = {
+            "time": round(time.time(), 3), "id": request_id, "step": running.request.step, "slot": running.slot,
+            "launch_mode": self.settings.launch_mode, "argv": running.argv, "cwd": str(calcfold),
+            "output_log": str(log_path), "rerun": running.run, "corrections": running.corrections[-1],
+        }
+        try:
+            _append_line(calcfold / LAUNCH_RECORD_FILE, json.dumps(launch_record, sort_keys=True, default=str))
+        except OSError as exc:
+            self.journal("launch_record_failed", id=request_id, error=str(exc))
+        log = open(log_path, "ab")
+        popen_monotonic = time.monotonic()
+        popen_wall = time.time()
+        try:
+            process = subprocess.Popen(running.argv, cwd=calcfold, env=running.environment,
+                                       stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                       start_new_session=True)
+        except OSError as exc:
+            log.close()
+            running.corrections_failed = f"run {running.run} could not be started: {exc}"
+            return False
+        running.process, running.log, running.log_path = process, log, log_path
+        running.popen_wall, running.popen_monotonic, running.returned = popen_wall, popen_monotonic, None
+        running.input_incar, running.incar_bytes = input_incar, incar_bytes
+        self.journal("rerun_step", id=request_id, step=running.request.step, run=running.run, pid=process.pid,
+                     popen_time=round(popen_wall, 6), popen_monotonic=round(popen_monotonic, 6),
+                     launcher_instance=self.instance)
+        return True
+
     def _finish(self, request_id: str, running: _RunningStep, *, returncode: int | None) -> None:
         """Write the done file for a step and forget it. ``returncode`` is None if it never exited."""
 
@@ -1040,13 +1276,34 @@ class Launcher:
         reason = running.stop_reason
         validity = None
         validity_line = None
-        if self.settings.step_validity:
-            validity, validity_line = self._check_validity(request_id, running, returncode)
+        if self.settings.step_validity or running.corrections_failed is not None:
+            # A step Custodian's corrections could not complete never counts: its outputs are withheld
+            # even with step validity off (the pilot path), so USPEX cannot read them.
+            validity, validity_line = self._check_validity(request_id, running, returncode,
+                                                           withhold_reason=running.corrections_failed)
             if validity["classification"] != step_validity.VALID:
                 if status == 0:
                     status = _VALIDITY_EXIT_STATUS[validity["classification"]]
                 if not reason:
                     reason = "; ".join(validity["reasons"])
+        if running.corrections_failed is not None and running.stop_status is None:
+            status = protocol.EXIT_CORRECTIONS_FAILED
+            reason = running.corrections_failed + (f"; {reason}" if reason else "")
+        kspacing = self.settings.kspacing
+        next_step = running.request.step + 1
+        if (status == 0 and kspacing and returncode is not None
+                and kspacing["steps"].get(next_step, {}).get("from_step") == running.request.step):
+            try:
+                running.next_kspacing = next_step_kspacing_record(
+                    running.calcfold, next_step, module=kspacing["module"], request_id=request_id,
+                    command=self.settings.check_python, timeout=self.settings.check_timeout_seconds,
+                    beat=self._check_beat)
+            except OSError as exc:
+                # The next step finds no record and is refused (status 126); this step still counts.
+                running.next_kspacing = {"status": "record_not_written", "error": f"{type(exc).__name__}: {exc}"}
+            self.journal("kspacing_record", id=request_id, step=running.request.step, for_step=next_step,
+                         status=running.next_kspacing.get("status"), kspacing=running.next_kspacing.get("kspacing"),
+                         bandgap_ev=running.next_kspacing.get("bandgap_ev"))
         finished_wall = time.time()
         evidence = self._archive_evidence(request_id, running, returncode=returncode, status=status,
                                           reason=reason, validity=validity, validity_line=validity_line,
@@ -1080,12 +1337,14 @@ class Launcher:
         )
 
     def _check_validity(
-        self, request_id: str, running: _RunningStep, returncode: int | None
+        self, request_id: str, running: _RunningStep, returncode: int | None, *, withhold_reason: str | None = None
     ) -> tuple[dict, str | None]:
         """Classify a finished step, withhold its output if it does not count, record it.
 
         Returns the verdict and the exact line appended to the CalcFold's record (None if
         that append failed). Never raises: a failure of the check itself makes the step invalid.
+        ``withhold_reason`` (Custodian's corrections could not complete the step) withholds the
+        outputs whatever the verdict, and is recorded with it as ``corrections_failed``.
         """
 
         try:
@@ -1103,7 +1362,9 @@ class Launcher:
                 "returncode": returncode,
             }
         result = {"id": request_id, "calcfold": str(running.calcfold), **result}
-        if result["classification"] != step_validity.VALID and returncode is not None:
+        if withhold_reason is not None:
+            result["corrections_failed"] = withhold_reason
+        if (result["classification"] != step_validity.VALID or withhold_reason is not None) and returncode is not None:
             # A process that never exited (abandoned at shutdown) may still be
             # writing; its files are left alone.
             archive = self.settings.search_dir / step_validity.ARCHIVE_DIR / request_id
@@ -1160,7 +1421,7 @@ class Launcher:
                 output, output_bytes = evidence_archive.read_structure(
                     source, name=evidence_archive.OUTPUT_STRUCTURE)
                 output["withheld"] = source.name != evidence_archive.OUTPUT_STRUCTURE
-            log_path = self.spool / protocol.LOGS_DIR / f"{request_id}.log"
+            log_path = running.log_path or self.spool / protocol.LOGS_DIR / f"{request_id}.log"
             try:
                 step_log = {"file": log_path.name, "bytes": log_path.stat().st_size,
                             "sha256": evidence_archive.sha256_file(log_path)}
@@ -1174,7 +1435,8 @@ class Launcher:
                 reason=reason, validity=validity, validity_record_line=validity_line, step_log=step_log,
                 input_structure=running.input_structure, output_structure=output,
                 input_incar=running.input_incar, incar_appended=running.incar_appended,
-                dispersion_decision=running.dispersion_decision,
+                kspacing_decision=running.kspacing_decision, corrections=running.corrections,
+                next_kspacing=running.next_kspacing,
             )
             files = {}
             if running.input_bytes is not None:
@@ -1272,22 +1534,16 @@ class Launcher:
         log_path = self.spool / protocol.LOGS_DIR / f"{request.request_id}.log"
         started = time.time()
         incar_appended = None
-        dispersion_decision = None
-        dispersion = self.settings.dispersion
+        kspacing_decision = None
         try:
-            if dispersion and request.step == int(dispersion["step"]):
-                dispersion_decision = complete_candidate_dispersion(
-                    calcfold, dispersion, command=self.settings.dispersion_check_command,
-                    timeout=self.settings.dispersion_check_timeout_seconds,
-                )
-                if dispersion_decision["applied"]:
-                    incar_appended = f"IVDW = {int(dispersion_decision['incar_effect']['IVDW'])}"
             if request.step in self.settings.start_moments:
-                magmom = complete_candidate_incar(
-                    calcfold, self.settings.start_moments[request.step],
-                    noncollinear=request.step in self.settings.noncollinear_steps,
-                )
-                incar_appended = magmom if incar_appended is None else f"{incar_appended}\n{magmom}"
+                incar_appended = complete_candidate_incar(calcfold, self.settings.start_moments[request.step])
+            kspacing = self.settings.kspacing
+            if kspacing and request.step in kspacing["steps"]:
+                kspacing_decision = complete_candidate_kspacing(calcfold, request.step,
+                                                                kspacing["steps"][request.step])
+                line = kspacing_decision["line"]
+                incar_appended = line if incar_appended is None else f"{incar_appended}\n{line}"
         except CandidateIncarError as exc:
             self._write_done(
                 request.request_id,
@@ -1314,7 +1570,7 @@ class Launcher:
             "environment_removed": self._removed_environment,
             "output_log": str(log_path),
             **({"incar_appended": incar_appended} if incar_appended else {}),
-            **({"dispersion_decision": dispersion_decision} if dispersion_decision else {}),
+            **({"kspacing_decision": kspacing_decision} if kspacing_decision else {}),
         }
         try:
             _append_line(calcfold / LAUNCH_RECORD_FILE, json.dumps(launch_record, sort_keys=True))
@@ -1369,7 +1625,9 @@ class Launcher:
             input_incar=input_incar,
             incar_bytes=incar_bytes,
             incar_appended=incar_appended,
-            dispersion_decision=dispersion_decision,
+            environment=environment,
+            log_path=log_path,
+            kspacing_decision=kspacing_decision,
         )
         self.journal(
             "started_step",
@@ -1392,7 +1650,8 @@ class Launcher:
         if running.stop_status is None:
             running.stop_status = status
             running.stop_reason = reason
-        if running.kill_at is None:
+        if running.kill_at is None and running.returned is None:
+            # A process seen to exit is not signalled: its process group may be gone and its id reused.
             _signal_group(running.process, signal.SIGTERM)
             running.kill_at = time.monotonic() + self.settings.kill_grace_seconds
 
@@ -1570,33 +1829,36 @@ def _parse_ranks_per_step(values: Sequence[str]) -> dict[int, int]:
     return result
 
 
-def treatment_launch_settings(treatments: Mapping | None) -> dict:
-    """``noncollinear_steps`` and ``start_moments`` from a plan's ``bmd_treatments`` record (or None)."""
+def per_candidate_launch_settings(screening_and_ranking: Mapping) -> dict:
+    """``start_moments``, ``kspacing`` and ``corrections`` from a plan's ``per_candidate`` record (INCAR policy 6)."""
 
-    steps = (treatments or {}).get("steps") or []
+    rules = screening_and_ranking["per_candidate"]
     return {
-        "noncollinear_steps": frozenset(int(row["step"]) for row in steps if row.get("noncollinear")),
         "start_moments": {
-            int(row["step"]): [[element, moment] for element, moment in row["start_moments"].items()]
-            for row in steps if row.get("start_moments")
+            int(step): [[element, moment] for element, moment in moments.items()]
+            for step, moments in dict(rules.get("start_moments") or {}).items()
         },
+        "kspacing": rules.get("kspacing"),
+        "corrections": rules.get("corrections"),
     }
 
 
-def dispersion_launch_settings(screening_and_ranking: Mapping | None) -> dict:
-    """``dispersion`` from a plan's ``screening_and_ranking`` record (INCAR policy v5), or None for older plans."""
+def _treatment_settings_from_plan(path: Path | None) -> dict:
+    """The per-candidate rules of an INCAR policy 6 plan; none without a plan.
 
-    rule = (screening_and_ranking or {}).get("per_candidate_dispersion")
-    return {"dispersion": dict(rule) if rule else None}
+    A plan of an earlier INCAR policy is refused: its launcher is the copy
+    staged with that search, not this one.
+    """
 
-
-def _treatment_settings_from_plan(path: Path | None, noncollinear_steps: Sequence[int]) -> dict:
     if path is None:
-        return {"noncollinear_steps": frozenset(noncollinear_steps)}
+        return {}
     record = json.loads(Path(path).read_text(encoding="utf-8"))
     record = record.get("record", record)
     screening = record["screening_and_ranking"]
-    return {**treatment_launch_settings(screening.get("bmd_treatments")), **dispersion_launch_settings(screening)}
+    if "per_candidate" not in screening:
+        raise SystemExit(f"{path}: not an INCAR policy 6 plan (no per_candidate record); "
+                         "run the launcher staged with that search")
+    return per_candidate_launch_settings(screening)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -1625,10 +1887,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--cores-per-socket", type=int, default=DEFAULT_CORES_PER_SOCKET)
     parser.add_argument("--ranks-per-step", nargs="*", default=[], metavar="STEP=RANKS")
     parser.add_argument("--command-template", help="default: depends on --launch-mode")
-    parser.add_argument("--noncollinear-step", type=int, action="append", default=[], metavar="STEP",
-                        help="a step carrying BMD's SOC treatment (vasp_ncl); repeatable")
     parser.add_argument("--treatments-from-plan", type=Path, metavar="PLAN_JSON",
-                        help="take non-collinear steps and start moments from a search plan's bmd_treatments")
+                        help="take the per-candidate rules (start moments, KSPACING, Custodian's corrections) "
+                             "from a search plan")
     parser.add_argument("--poll-seconds", type=float, default=1.0)
     parser.add_argument("--heartbeat-interval-seconds", type=float, default=10.0)
     parser.add_argument("--kill-grace-seconds", type=float, default=10.0)
@@ -1657,7 +1918,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         heartbeat_interval_seconds=args.heartbeat_interval_seconds,
         kill_grace_seconds=args.kill_grace_seconds,
         step_validity=not args.no_step_validity,
-        **_treatment_settings_from_plan(args.treatments_from_plan, args.noncollinear_step),
+        **_treatment_settings_from_plan(args.treatments_from_plan),
     )
     event = threading.Event()
     install_stop_signal_handlers(event)
@@ -1690,14 +1951,15 @@ __all__ = [
     "Launcher",
     "LauncherSettings",
     "MPI_ENVIRONMENT_OVERRIDES",
-    "NONCOLLINEAR_EXECUTABLE",
     "CANDIDATE_INCAR_REFUSED",
     "CandidateIncarError",
     "build_step_argv",
     "complete_candidate_incar",
     "magmom_line",
+    "complete_candidate_kspacing",
+    "next_step_kspacing_record",
+    "per_candidate_launch_settings",
     "poscar_atom_count",
-    "treatment_launch_settings",
     "build_step_environment",
     "install_stop_signal_handlers",
     "main",

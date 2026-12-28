@@ -99,13 +99,14 @@ def test_spec_with_a_different_step_count_is_never_written(steps, tmp_path):
     "fixture", sorted(path.name for path in FIXTURES.glob("INPUT_*.txt"))
 )
 def test_every_golden_input_matches_the_ladder(fixture):
-    from backend.structure_search.incar_policy import BMD_STANDARD_MAX_KRESOL, NUM_STEPS
+    # INCAR policy 6: v1.11.0's (feb3628) bound on the KresolStart of steps 4-5 is
+    # gone (those steps run KSPACING per candidate); the count is still checked.
+    from backend.structure_search.incar_policy import NUM_STEPS
 
     keywords = read_input_keywords((FIXTURES / fixture).read_text(encoding="utf-8"))
     assert keywords["abinitioCode"] == [" ".join(["1"] * NUM_STEPS)]
     kresol = [float(value) for value in keywords["KresolStart"][0].split()]
     assert len(kresol) == NUM_STEPS
-    assert max(kresol[3:]) <= BMD_STANDARD_MAX_KRESOL
     assert len(keywords["commandExecutable"]) == NUM_STEPS
     assert keywords["ExternalPressure"] == ["0"]
 

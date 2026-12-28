@@ -1,11 +1,16 @@
 """POTCAR choice for structure searches.
 
 A search must use the same POTCAR for each element as every other BMD
-calculation (``docs/methodology.md`` section 5): the PBE_64 set with the
-symbol choices of the pinned atomate2 relaxation generator
-(``RelaxSetGenerator``, whose POTCAR table is atomate2's ``_BASE_VASP_SET``).
-This module reads that table instead of keeping a separate BMD copy, so the
-two can never drift apart.
+calculation (``docs/methodology.md`` section 5). Since BMD standard 3
+(v2.0.0) that is the PBE_64 set with the symbol choices of MP24, the table
+pymatgen's ``MP24RelaxSet`` / ``MP24StaticSet`` use (``PBE64Base.yaml``,
+for example ``Ni_pv``, ``Fe_pv``). This module reads that table instead of
+keeping a separate BMD copy, so the two can never drift apart.
+
+History: INCAR policy 1-5 searches (v1.11.0 and earlier) used the pinned
+atomate2 relaxation generator's table (``RelaxSetGenerator``, atomate2's
+``_BASE_VASP_SET``); 26 elements differ between the two (INCAR policy 6,
+r2SCAN spec PR 6).
 
 The symbol lookup reads no POTCAR file. :func:`write_specific_potcars`
 copies the chosen files from the shared POTCAR repository into a search's
@@ -28,21 +33,24 @@ POTCAR_FUNCTIONAL = "PBE_64"
 # Folder of the PBE_64 set inside the POTCAR repository, as pymatgen (and so
 # every BMD stage generator) looks it up: <PMG_VASP_PSP_DIR>/POT_PAW_PBE_64/<symbol>/POTCAR.
 POTCAR_FUNCTIONAL_DIR = "POT_PAW_PBE_64"
-POTCAR_SYMBOL_SOURCE = "atomate2.vasp.sets.core.RelaxSetGenerator.config_dict['POTCAR']"
+POTCAR_SYMBOL_SOURCE = "pymatgen.io.vasp.sets.MP24RelaxSet.CONFIG['POTCAR']"
+# The ENMAX metadata file of this symbol table
+# (``backend/calculations/potcar_enmax_PBE_64_mp24.json``).
+POTCAR_SYMBOL_SET = "mp24"
 
 
 @lru_cache(maxsize=1)
-def _relax_generator_potcar_table() -> Mapping[str, str]:
-    from atomate2.vasp.sets.core import RelaxSetGenerator
+def _mp24_potcar_table() -> Mapping[str, str]:
+    from pymatgen.io.vasp.sets import MP24RelaxSet
 
-    table = RelaxSetGenerator().config_dict["POTCAR"]
+    table = MP24RelaxSet.CONFIG["POTCAR"]
     return {str(element): str(symbol) for element, symbol in table.items()}
 
 
 def bmd_potcar_symbol(element: str) -> str | None:
     """POTCAR symbol BMD uses for ``element``, or ``None`` if BMD has no mapping."""
 
-    return _relax_generator_potcar_table().get(str(element))
+    return _mp24_potcar_table().get(str(element))
 
 
 def bmd_potcar_symbols(elements: Iterable[str]) -> dict[str, str]:
@@ -176,6 +184,7 @@ __all__ = [
     "potcar_source_path",
     "specific_potcar_name",
     "write_specific_potcars",
+    "POTCAR_SYMBOL_SET",
     "POTCAR_SYMBOL_SOURCE",
     "bmd_potcar_symbol",
     "bmd_potcar_symbols",

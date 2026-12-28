@@ -123,24 +123,38 @@ def test_stopcrit_is_worded_for_the_recorded_search_type(plan):
 
 
 def test_the_ladder_follows_the_plan_incars_and_names_no_fixed_functional(plan):
-    ladder = _methods(plan)["paragraphs"][1]
+    # INCAR policy 6 plan (USPEX PR D): PBEsol steps 1-3, r2SCAN 4-5, no +U, KSPACING on 3-5.
+    # (v1.11.0, feb3628, pinned the PBE+U ladder here: one functional, U_eff on Fe d,
+    # step 5 at 620 eV; the r2SCAN wording below was then checked on an edited plan.)
+    methods = _methods(plan)
+    ladder = methods["paragraphs"][1]
     assert "Each candidate was relaxed in 4 steps" in ladder and "VASP 6.4.1" in ladder
-    assert "Every step used the generalised-gradient approximation of Perdew, Burke and Ernzerhof (PBE)" in ladder
-    assert "U_eff = 5.3 eV on Fe d" in ladder
+    assert "Steps 4 and 5 used the r²SCAN meta-generalised-gradient approximation" in ladder
+    # PBEsol (GGA = PS, steps 1-3) is not yet in the Methods registry: the text names no
+    # functional for those steps and says so in a note (the status stays "review").
+    assert "Steps 1, 2 and 3 used" not in ladder
+    assert "The exchange–correlation functional of a search step could not be identified from the plan." \
+        in methods["notes"]
+    assert "U_eff" not in ladder
     assert "Methfessel–Paxton smearing of order 1 and width 0.1 eV [" in ladder
-    assert "Step 5 was a single point with a plane-wave cutoff of 620 eV" in ladder
+    assert "Step 5 was a single point with a plane-wave cutoff of 680 eV" in ladder
     assert "the tetrahedron method with Blöchl corrections" in ladder
-    # The same text builder follows a plan whose last two steps run r2SCAN.
-    r2scan = copy.deepcopy(plan)
-    for step in r2scan["screening_and_ranking"]["steps"][3:]:
-        step["incar"]["METAGGA"] = "R2SCAN"
-    switched = _methods(r2scan)["paragraphs"][1]
-    assert "Steps 1, 2 and 3 used the generalised-gradient approximation" in switched
-    assert "Steps 4 and 5 used the r²SCAN meta-generalised-gradient approximation" in switched
+    assert "resolution 0.12 × 2π Å⁻¹ (USPEX KresolStart)" in ladder      # step 1
+    assert "resolution 0.08 × 2π Å⁻¹" not in ladder                       # step 3 runs KSPACING
+    assert "a k-point spacing (KSPACING) of 0.22 Å⁻¹" in ladder
+    assert "set for each candidate from the band gap of step 3" in ladder
+    assert "set for each candidate from the band gap of step 4" in ladder
 
 
 def test_dispersion_is_described_only_when_the_evidence_shows_it(plan):
     assert "DFT-D3" not in _methods(plan)["paragraphs"][1]
+    # A plan of INCAR policy 6 has no per-candidate DFT-D3 rule, whatever the evidence says.
+    assert "DFT-D3" not in _methods(plan, evidence=_evidence(plan, step4_dispersion=3))["paragraphs"][1]
+    # The rule of an INCAR policy 5 plan (v1.11.0, feb3628) is still described from its evidence.
+    plan["screening_and_ranking"]["per_candidate_dispersion"] = {
+        "step": 4, "method": "d3_bj", "incar_effect": {"IVDW": 12},
+        "trigger_by_dimensionality": {"0": "dispersion.zero_dimensional_connectivity",
+                                      "2": "dispersion.two_dimensional_connectivity"}}
     ladder = _methods(plan, evidence=_evidence(plan, step4_dispersion=3))["paragraphs"][1]
     assert "candidates whose bonded network was 0D or 2D included the DFT-D3 dispersion correction with " \
            "Becke–Johnson damping" in ladder

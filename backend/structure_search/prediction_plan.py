@@ -231,7 +231,8 @@ def preview_from_plan(plan, *, advanced_overrides: bool = False) -> dict[str, An
     search = record["search"]
     spec = search["spec"]
     ladder_record = record["screening_and_ranking"]
-    kpoints = {row["step"]: row["kresol"] for row in record["kpoints"]["steps"]}
+    kpoints = {row["step"]: row for row in record["kpoints"]["steps"]}
+    kspacing = ((ladder_record.get("per_candidate") or {}).get("kspacing") or {}).get("steps") or {}
     validity = {row["step"]: row for row in record["candidate_validity"]["criteria"]}
     ladder = [
         {
@@ -239,7 +240,10 @@ def preview_from_plan(plan, *, advanced_overrides: bool = False) -> dict[str, An
             "role": row["role"],
             "source": row["source"],
             "encut_ev": row["incar"]["ENCUT"],
-            "kresol": kpoints[row["step"]],
+            "kresol": kpoints[row["step"]]["kresol"],
+            # INCAR policy 6: on steps 3-5 USPEX's mesh is set aside and KSPACING is written per candidate.
+            "kspacing": (dict(kspacing[str(row["step"])])
+                         if kpoints[row["step"]].get("replaced_by") and str(row["step"]) in kspacing else None),
             "validity": dict(validity[row["step"]]),
         }
         for row in ladder_record["steps"]

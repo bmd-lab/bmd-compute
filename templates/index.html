@@ -1470,7 +1470,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                 <summary>Screening Ladder (search-grade)</summary>
                 <table class="compact-table">
                     {% for row in plan.search.ladder %}
-                    <tr><td>Step {{ row.step }}: {{ row.role }}</td><td>ENCUT {{ row.encut_ev }} eV, k-point resolution {{ row.kresol }} &times; 2&pi;/&Aring;</td></tr>
+                    <tr><td>Step {{ row.step }}: {{ row.role }}</td><td>ENCUT {{ row.encut_ev }} eV, {% if row.kspacing and 'value' in row.kspacing %}KSPACING {{ row.kspacing.value }} /&Aring;{% elif row.kspacing %}KSPACING from step {{ row.kspacing.from_step }}'s band gap (per candidate){% else %}k-point resolution {{ row.kresol }} &times; 2&pi;/&Aring;{% endif %}</td></tr>
                     {% endfor %}
                 </table>
             </details>

@@ -1,144 +1,81 @@
 """INCAR ladder for USPEX structure searches: search-grade screening and ranking.
 
-Role (lab decision of 6 Nov 2026): this five-step ladder is retained
-provisionally as the *screening and ranking* methodology of the USPEX search.
-Its energies are search-grade. Every distinct candidate within 5 meV/atom
-of the lowest is a finalist and receives the ordinary BMD Compute Static
-Energy of its structure at the search geometry, with BMD's methodology for
-that structure, SOC included (lab decision of 16 Dec 2026;
-``backend.structure_search.finalists``). Automatic finalist submission is
-not implemented yet.
+Role (lab decision of 6 Nov 2026): this five-step ladder is the *screening
+and ranking* methodology of the USPEX search. Its energies are search-grade.
+Every distinct candidate within 5 meV/atom of the lowest is a finalist and
+receives the ordinary BMD Compute calculation of its structure at the search
+geometry (``backend.structure_search.finalists``), SOC included where BMD
+applies it.
 
-USPEX copies ``Specific/INCAR_1 .. INCAR_N`` unchanged into every candidate's
-calculation, one file per relaxation step. One INCAR set therefore has to work
-for any candidate cell, and nothing in it may depend on a particular
-structure (no MAGMOM, no NBANDS, a fixed KPAR, ``ISPIN = 1``). The
-composition is fixed for a whole search, so values that depend only on the
-composition, such as the plane-wave cutoffs, are set once per search and are
-still identical for every candidate.
+INCAR policy 6 (BMD standard 3, r2SCAN spec PR 6; Lee Burton's decisions
+Q-D1 to Q-D4 of 27 Dec 2026, recorded in spec section 11): the ladder is the
+MP24 r2SCAN standard that every ordinary BMD calculation runs
+(``backend.calculations.r2scan_standard``), after two cheap USPEX screening
+steps:
 
-History: the ladder was proposed by roeeasher (5 Nov 2026, recorded on
-PR #74) as:
+====  =====================================  ============================  ==========================
+step  source                                 settings                      k-point mesh
+====  =====================================  ============================  ==========================
+1     USPEX manual INCAR_1 (section 3.1)     the manual's tags, PBEsol     USPEX ``KresolStart``
+2     USPEX manual INCAR_2 (section 3.1)     the manual's tags, PBEsol     USPEX ``KresolStart``
+3     MP24 PBEsol pre-relaxation             ``MP24PreRelaxMaker``'s INCAR  ``KSPACING`` 0.22
+4     MP24 r2SCAN relaxation                 ``MP24RelaxMaker``'s INCAR     ``KSPACING`` from step 3's gap
+5     MP24 r2SCAN static (ranking)           ``MP24StaticMaker``'s INCAR    ``KSPACING`` from step 4's gap
+====  =====================================  ============================  ==========================
 
-    The final relaxation step must be consistent with the accuracy of BMD's
-    Geometry Optimisation already implemented in bmd-compute. Before that,
-    follow the USPEX default recommendations (manual section 3.1).
+- **Steps 1-2 (Q-D1).** Exactly the tags of the USPEX 25.0 manual's example
+  INCAR_1 and INCAR_2, with the functional set to PBEsol (``GGA = PS``) and
+  the "early" cutoff on the MP24 POTCARs' ENMAX. They are cheap screening
+  relaxations; step 3 starts from their structures.
+- **Steps 3-5 are the MP24 jobs' own INCARs**, read from the input set
+  generator BMD's ordinary calculations use
+  (``r2scan_standard.input_set_generator``) for the search's composition, so
+  the search and an ordinary calculation cannot drift apart. Step 4 runs
+  without a further pre-relaxation, because step 3 is the pre-relaxation.
+  The settings are never retyped here.
+- **Search-wide tags** (:func:`search_wide_settings`) override them where
+  both set a tag: ``NCORE`` (BMD's fixed value, as in ordinary runs),
+  ``KPAR`` from :data:`KPAR_BY_STEP`, ``LWAVE`` and ``LCHARG`` off (a search
+  keeps no wavefunctions or charge densities; step 4 starts from scratch,
+  which changes only the starting point), and ``ISPIN = 2`` on every step
+  (MP24's own value on steps 3-5).
+- **Step 5 (Q-D3)** drops MP24's output-only flags
+  (:data:`OUTPUT_ONLY_STATIC_KEYS`: ``LELF``, ``LAECHG``, ``LVTOT``, ...),
+  because a search runs thousands of calculations, so ``KPAR`` stays 4
+  (``LELF`` would force 1). Energies are unchanged. It keeps MP24's
+  tetrahedron method (``ISMEAR = -5``), which is set and checked
+  (:data:`RANKING_ISMEAR`).
+- **No step carries DFT+U, DFT-D3 or SOC.** The MP24 standard has no +U
+  and no dispersion; SOC reaches finalists only (lab decision of
+  16 Dec 2026). Finalists get the phase-diagram static of their structure.
 
-with step 4 using BMD Geometry Optimisation pass-1 INCAR settings and a
-ranking single point after it, and ``KPAR = 1`` on steps 1-3, ``KPAR = 4`` on
-steps 4-5 (``KPAR_BY_STEP``). On 6 Nov 2026 Lee Burton retained the ladder and
-the KPAR/NCORE settings provisionally (KPAR/NCORE subject to POWER
-validation), as screening only (``LAB_DECISIONS``), and set the validity
-criteria of each step (``STEP_VALIDITY``).
+Per candidate, the launch bridge adds what depends on the cell
+(:func:`per_candidate_record`):
 
-====  =================================  ====  ======  =====  ===  ==================  =====  ======  =================  ========
-step  source                             ISIF  IBRION  POTIM  NSW  ENCUT               EDIFF  EDIFFG  smearing           PREC
-====  =================================  ====  ======  =====  ===  ==================  =====  ======  =================  ========
-1     USPEX manual INCAR_1               4     2       0.02   65   early               1e-2   1e-1    MP, SIGMA 0.10     Low
-2     USPEX manual INCAR_2               4     1       0.30   55   early               1e-3   1e-2    MP, SIGMA 0.08     Normal
-3     USPEX manual INCAR_3               3     2       0.02   65   relaxation          1e-3   1e-2    MP, SIGMA 0.07     Normal
-4     screening, BMD pass-1 INCAR        3     2       -      99   relaxation          1e-6   -0.01   Gauss, SIGMA 0.2   Accurate
-5     BMD Static Energy (ranking)        2     -1      -      0    max(620, relax.)    1e-6   -       tetrahedron (-5)   Accurate
-====  =================================  ====  ======  =====  ===  ==================  =====  ======  =================  ========
+- ``MAGMOM``: MP24's start moment of each element (pymatgen's PBE64Base
+  table) for each of the candidate's atoms, on every step;
+- ``KSPACING`` on steps 3-5 (USPEX's KPOINTS file is set aside, because
+  VASP reads a KPOINTS file in preference to ``KSPACING``): 0.22 on step 3
+  (no previous job, as MP24's pre-relaxation), then from the previous
+  step's band gap by MP24's own rule (``MP24RelaxSet.kspacing_update``,
+  read through the MP24 generator with the previous step as ``prev_dir``,
+  exactly as atomate2 does between jobs);
+- Custodian's corrections on steps 3-5 (Q-D2, Q-D4): Custodian's own
+  ``VaspErrorHandler`` for the ``tet`` and ``dentet`` errors and its
+  ``KspacingMetalHandler``, run on the finished step, with the step rerun
+  in the same CalcFold after a correction (at most atomate2's
+  ``VASP_CUSTODIAN_MAX_ERRORS`` corrections). ``LargeSigmaHandler`` and the
+  other handlers of an ordinary run are not reproduced.
 
-- Steps 1-3 set only what the manual's example INCARs set, plus the
-  search-wide tags below: no ALGO, LREAL, LASPH, NELM or ADDGRID.
-- Step 4 is a screening relaxation that *uses the INCAR settings* of BMD
-  Geometry Optimisation pass 1: the INCAR BMD's own input generator writes
-  for that stage for the search's elements (:func:`bmd_stage_settings`), not
-  retyped here. It is not the BMD geometry relaxation: there is no pass 2, no
-  adaptive cutoff probe or refinement, no Custodian, and the k-point mesh is
-  USPEX's (``KresolStart``), not pymatgen's.
-- Step 5 gives the energy USPEX ranks candidates by (INCAR policy v4, lab
-  decision of 16 Dec 2026): BMD's Static Energy as BMD's generator writes it
-  after a relaxation, at BMD's static k-point standard. USPEX ranks on VASP's
-  free energy F, not E0 (Si8 pilot: individual 27 has F = -39.702683 eV and
-  E0 = -39.702789 eV, and ``Individuals_extended`` shows -39.7027). With the
-  tetrahedron method (``ISMEAR = -5``) there is no smearing-entropy term, so
-  F = E0. Differences from the ordinary BMD Static Energy:
+Gap-dependent meshes mean candidates of one composition can be ranked on
+different meshes (a metal at 0.22, an insulator at up to 0.5). MP24 does the
+same in the Materials Project's own data; it is the method Lee signed.
 
-  - the mesh is applied by USPEX: ``KresolStart`` 0.020 for step 5
-    (``MAX_KRESOL_BY_STEP``) is exactly BMD's static rule
-    N_i = ceil(|b_i| / 0.020 1/A) (``backend/calculations/static_kpoints.py``);
-  - ENCUT is ``max(620 eV, relaxation cutoff)``, the rule
-    ``docs/methodology.md`` section 3 gives for a static after a relaxation
-    without the adaptive geometry record. A search has no adaptive
-    refinement, so the managed workflow's ``max(620, E0 + 150)`` does not
-    apply;
-  - ``ISIF = 2`` and ``IBRION = -1`` are written explicitly;
-  - SOC is not applied (finalists receive it, below);
-  - output-only flags (``OUTPUT_ONLY_STATIC_KEYS``) are dropped: a search
-    runs thousands of calculations, and section 9 of the methodology
-    excludes output-writing flags from the declared methodology.
-
-  Versions 1-3 replaced the tetrahedron method by Gaussian ``SIGMA = 0.05``
-  on the relaxation mesh (KresolStart 0.04). In the Au pilot that single
-  point mis-ranked fcc by about 12 meV/atom; at spacing 0.020 with the
-  tetrahedron method, 1-atom and 2-atom fcc cells agree to 0.52 meV/atom.
-
-Cutoffs, from the search's POTCARs (:func:`search_cutoff_record`):
-
-- "relaxation" is BMD's species-dependent relaxation cutoff,
-  ``bmd_compute.plane_wave_cutoff/1``: ``ceil(1.3 x max ENMAX / 50 eV) x
-  50 eV`` (the manual's "+30-40 %"). It is resolved by the same function and
-  versioned ENMAX metadata as every BMD Geometry Optimisation.
-- "early" is ``ceil(EARLY_STEP_ENCUT_MULTIPLIER x max ENMAX / 50 eV) x 50 eV``
-  with multiplier 1.0 (the manual's "default cutoff"), so it is never below
-  a POTCAR's ENMAX.
-
-Examples: Si gives 250 / 350 / 620 eV (early / relaxation / ranking); Li2O
-(Li_sv, ENMAX 499.034 eV) gives 500 / 650 / 650 eV.
-
-Search-wide tags on every step (``search_wide_settings``): ``ISPIN = 1``
-(unless BMD's treatments set it, below), ``NCORE = 4``, ``KPAR`` from
-``KPAR_BY_STEP``, ``LWAVE`` and ``LCHARG`` off. No shared INCAR sets
-``PSTRESS`` (pressure comes from ``ExternalPressure`` in INPUT.txt, manual
-section 4.1), ``MAGMOM``, ``NBANDS`` or ``NPAR``; ``LDAU`` and ``LSORBIT``
-appear only where BMD's treatments set them, and ``IVDW`` never (it reaches
-a step only per candidate, below).
-
-BMD's automatic treatments (version 3). A search uses the same automatic
-treatments an ordinary BMD Desired Output calculation of its composition
-gets (``docs/methodology.md`` section 2), taken from BMD's own resolver
-(``default_treatments.resolve_composition_treatments``) and generators, never
-from a list here. Those that depend on the composition alone are carried by
-the ladder: spin polarisation, DFT+U and SOC. Each step receives what the
-treatments set in the BMD stage it corresponds to:
-
-- steps 1-4 (relaxations) receive what they set in BMD Geometry
-  Optimisation (for example ``ISPIN = 2``, the ``LDAU*`` tags and
-  ``LMAXMIX``; never SOC, which BMD does not apply to relaxations);
-- step 5 (ranking, from BMD's Static Energy) receives what they set in the
-  Static Energy, except SOC (lab decision of 16 Dec 2026): a SOC static at
-  the static k-point standard costs about 15-25 min and at least 64 GB per
-  small cell, and for Au SOC moved the ranking by only 0.15 meV/atom. Every
-  finalist gets its SOC static from the ordinary BMD calculation of its
-  structure (``backend.structure_search.finalists``).
-
-The composition is fixed, so every candidate of a search is ranked with the
-same Hamiltonian. Two parts of BMD's inputs depend on the candidate and are
-provided by the launch bridge (``treatments_record``): a non-collinear step
-runs ``vasp_ncl``, and the start moments BMD's generator gives each element
-are written as ``MAGMOM`` for each candidate's atoms.
-
-DFT-D3 per candidate (version 5, lab decision of 19 Dec 2026). The DFT-D3
-trigger depends on a structure's bonded connectivity, so it cannot be in the
-shared INCARs. The last relaxation (step :data:`DISPERSION_STEP`) of a
-candidate whose connectivity is zero- or two-dimensional runs DFT-D3(BJ)
-(``IVDW = 12``), decided by the same dimensionality observation and trigger
-rule as an ordinary Relaxed Structure (``dispersion.zero_dimensional_connectivity``,
-``dispersion.two_dimensional_connectivity``); 3D candidates never get it.
-The launch bridge observes the candidate's step-4 input structure and
-appends the tag (``per_candidate_dispersion_record``); an observation that
-fails refuses the step. Steps 1-3 and the ranking step 5 never carry DFT-D3,
-so the ranking Hamiltonian stays the same for every candidate. Finalists'
-final statics carry no DFT-D3 either (phase-diagram level: PBE single points
-on PBE-D3 geometries for 0D/2D candidates).
-A composition BMD applies no treatment to gets exactly the version-1 ladder
-apart from that per-candidate tag.
-
-No value of the ladder is awaiting a lab decision
-(:data:`VALUES_NEEDING_LAB_DECISION` is empty).
+History: INCAR policy 1-5 (v1.11.0 and earlier) ran PBE with the USPEX
+manual's INCAR_1-3, BMD's Geometry Optimisation pass-1 INCAR on step 4 and
+BMD's Static Energy on step 5, with BMD's composition-level treatments
+(spin screen, DFT+U, SOC) and per-candidate DFT-D3 (version 5); the
+module's history is in git and in the records of those searches.
 """
 
 from __future__ import annotations
@@ -154,32 +91,28 @@ from backend.calculations.geometry_relaxation import (
     CUTOFF_INCREMENT_EV,
     CUTOFF_RULE_ID,
     CUTOFF_RULE_VERSION,
-    PROTOCOL_ID,
-    PROTOCOL_VERSION,
     resolve_cutoff_record,
 )
 from backend.calculations.registry import CalculationValidationError
 from backend.calculations.resources import DEFAULT_NCORE
-from backend.calculations.static_kpoints import STATIC_KPOINT_SPACING
-from backend.calculations.bmd_standard import static_energy_cutoff
-from backend.structure_search.potcar import POTCAR_FUNCTIONAL, bmd_potcar_symbols
+from backend.structure_search.potcar import POTCAR_FUNCTIONAL, POTCAR_SYMBOL_SET, bmd_potcar_symbols
 from backend.structure_search.step_validity import STEP_VALIDITY, policy_record as step_validity_policy_record
 
 
 INCAR_POLICY_ID = "bmd_compute.structure_search_incar"
 # Version 2: the ranking step of a composition in BMD's SOC screen carries
 # BMD's SOC treatment. Version 3: every composition-level automatic
-# treatment BMD applies (spin polarisation, DFT+U, SOC) reaches the steps
-# as it reaches the corresponding BMD stages (see the module docstring).
-# Compositions BMD applies no treatment to get exactly the version-1 INCARs.
+# treatment BMD applies (spin polarisation, DFT+U, SOC) reaches the steps.
 # Version 4 (lab decision, 16 Dec 2026): step 5 is BMD's Static Energy as
-# generated, with tetrahedron smearing (no Gaussian SIGMA 0.05 override) and
-# BMD's static k-point standard (KresolStart 0.020), and without SOC, which
-# finalists receive from their ordinary BMD calculation.
-# Version 5 (lab decision, 19 Dec 2026): step 4, the last relaxation, runs
-# DFT-D3(BJ) for each candidate whose bonded connectivity is 0D or 2D, by the
-# Relaxed Structure rule (``per_candidate_dispersion_record``).
-INCAR_POLICY_VERSION = 5
+# generated, with tetrahedron smearing and BMD's static k-point standard,
+# without SOC. Version 5 (lab decision, 19 Dec 2026): per-candidate
+# DFT-D3(BJ) on step 4 for 0D/2D candidates.
+# Version 6 (BMD standard 3, r2SCAN spec PR 6; Lee Burton, 27 Dec 2026,
+# Q-D1 to Q-D4): steps 1-2 the manual's screening in PBEsol, steps 3-5 the
+# MP24 r2SCAN standard's three jobs with per-candidate KSPACING from the
+# previous step's gap and Custodian's tet/dentet/KspacingMetal corrections;
+# MP24 POTCARs; no DFT+U, DFT-D3 or SOC on any step.
+INCAR_POLICY_VERSION = 6
 
 LAB_DECISIONS = (
     {
@@ -264,18 +197,57 @@ LAB_DECISIONS = (
             "ranking by 0.15 meV/atom, well inside the finalist margin."
         ),
     },
+    {
+        "topic": "Search ladder under the MP24 r2SCAN standard (Q-D1)",
+        "date": "2026-12-27",
+        "decided_by": "Lee Burton",
+        "recorded_in": "r2SCAN standard spec section 11 (bmd-compute #120, commits 377bebc and d39eb79)",
+        "rule": (
+            "Cheap 1-2, MP24 3: steps 1-2 use the USPEX manual's screening settings in PBEsol; step 3 is "
+            "exactly MP24's PBEsol pre-relaxation; steps 4-5 are MP24's r2SCAN relaxation and static."
+        ),
+    },
+    {
+        "topic": "Custodian's mesh safeguards in a search (Q-D2)",
+        "date": "2026-12-27",
+        "decided_by": "Lee Burton",
+        "recorded_in": "r2SCAN standard spec section 11 (bmd-compute #120, commits 377bebc and d39eb79)",
+        "rule": (
+            "Reproduce both: the launcher reproduces tet and KspacingMetalHandler, each recorded in the "
+            "evidence; tet is reactive (detect VASP's error, rerun, both runs archived). LargeSigmaHandler "
+            "is not reproduced."
+        ),
+    },
+    {
+        "topic": "Output-only flags and KPAR in the ranking step (Q-D3)",
+        "date": "2026-12-27",
+        "decided_by": "Lee Burton",
+        "recorded_in": "r2SCAN standard spec section 11 (bmd-compute #120, commits 377bebc and d39eb79)",
+        "rule": "Drop them: the step-5 ranking drops MP24's output-only flags; KPAR stays 4.",
+    },
+    {
+        "topic": "Custodian's dentet correction in a search (Q-D4)",
+        "date": "2026-12-27",
+        "decided_by": "Lee Burton",
+        "recorded_in": "r2SCAN standard spec section 11 and section 2.7 (bmd-compute #120, commit d39eb79)",
+        "rule": (
+            "Reproduce Custodian's dentet correction exactly as in custodian 2025.12.14 (a denser KSPACING "
+            "first, at most twice for fewer than 50 sites, then Gaussian 0.05), on the same rerun path, "
+            "recorded in the evidence."
+        ),
+    },
 )
 
-
-# KPAR per step (lab decision, 5 Nov 2026). Evidence from POWER (#59):
+# KPAR per step (lab decision, 5 Nov 2026; Q-D3 keeps 4 on the ranking step).
+# Evidence from POWER (#59):
 # - Si8, 6x6x6 mesh (20 irreducible k-points), 48 ranks: KPAR 1 took 12.5 s,
 #   KPAR 4 took 5.1 s (job 23367291, one pass).
 # - KPAR 4 with fewer k-points than KPAR (Gamma only, NKPTS 1; also 2x2x2 and
 #   4x4x4) ran normally and gave the same energy as KPAR 1 (job 23373151).
 #   KPAR > NKPTS is therefore safe, but leaves ranks idle.
-# Steps 1-3 use coarse meshes and keep KPAR 1. Steps 4-5 must meet BMD's
-# k-point density (KresolStart <= 0.04), carry most of the compute, and use
-# KPAR 4. These measurements come from Si8 only.
+# Steps 1-3 keep KPAR 1; steps 4-5 carry most of the compute and use KPAR 4.
+# These measurements come from Si8 only (PBE, USPEX meshes); a check on a
+# gap-dependent r2SCAN mesh is proposed for V0.
 KPAR_BY_STEP: Mapping[int, int] = {1: 1, 2: 1, 3: 1, 4: 4, 5: 4}
 
 # No ladder value is awaiting a lab decision.
@@ -292,120 +264,96 @@ VALUES_NEEDING_LAB_DECISION: dict[str, Any] = {}
 EARLY_STEP_ENCUT_MULTIPLIER = 1.0
 
 # MPI ranks of one relaxation (docs/structure_search.md section 4: 4 x 48 on
-# a 192-core node; to be measured in Phase 0). The INCARs do not contain the
-# rank count, but KPAR and NCORE are checked against it.
+# a 192-core node). The INCARs do not contain the rank count, but KPAR and
+# NCORE are checked against it.
 DEFAULT_RANKS_PER_RELAXATION = 48
 
-# NCORE = 4 is BMD's fixed value (backend/calculations/resources.py). In the
-# lab's August 2026 leeburton-pool VASP notes it was the best measured value,
-# with moderate confidence. Those notes come from a single small cell
-# (3-atom Sc2C, 65 irreducible k-points), not from search candidates, so
-# they are not general results. NPAR is never set together with NCORE.
+# NCORE = 4 is BMD's fixed value (backend/calculations/resources.py), the
+# value every ordinary r2SCAN standard job also uses. NPAR is never set
+# together with NCORE.
+
 
 def search_wide_settings(step: int) -> dict[str, Any]:
-    """Tags every step sets, whatever its source; they override the BMD stage
-    values where both set a tag. Only KPAR differs between steps."""
+    """Tags every step sets, whatever its source; they override the step's own values.
+
+    Only KPAR differs between steps. ``ISPIN = 2`` is MP24's own value on
+    steps 3-5 and BMD's always-on spin rule; the start moments are written
+    per candidate (``MAGMOM``, :func:`per_candidate_record`).
+    """
 
     return {
-        "ISPIN": 1,
+        "ISPIN": 2,
         "NCORE": DEFAULT_NCORE,
         "KPAR": KPAR_BY_STEP[step],
         "LWAVE": False,
         "LCHARG": False,
     }
 
-# Steps 1-3: exactly the tags of the USPEX 25.0 manual's example INCAR_1..3
-# (section 3.1), as given in the lab decision. "early" and "relaxation" are
-# replaced by the search's cutoffs.
+
+# Steps 1-2: exactly the tags of the USPEX 25.0 manual's example INCAR_1 and
+# INCAR_2 (section 3.1), with the functional set to PBEsol (Q-D1). "early" is
+# replaced by the search's early cutoff.
+PBESOL_GGA = "PS"
 MANUAL_STEPS: tuple[Mapping[str, Any], ...] = (
     {"PREC": "Low", "ENCUT": "early", "EDIFF": 1e-2, "EDIFFG": 1e-1, "NSW": 65,
-     "IBRION": 2, "POTIM": 0.02, "ISIF": 4, "ISMEAR": 1, "SIGMA": 0.10},
+     "IBRION": 2, "POTIM": 0.02, "ISIF": 4, "ISMEAR": 1, "SIGMA": 0.10, "GGA": PBESOL_GGA},
     {"PREC": "Normal", "ENCUT": "early", "EDIFF": 1e-3, "EDIFFG": 1e-2, "NSW": 55,
-     "IBRION": 1, "POTIM": 0.30, "ISIF": 4, "ISMEAR": 1, "SIGMA": 0.08},
-    {"PREC": "Normal", "ENCUT": "relaxation", "EDIFF": 1e-3, "EDIFFG": 1e-2, "NSW": 65,
-     "IBRION": 2, "POTIM": 0.02, "ISIF": 3, "ISMEAR": 1, "SIGMA": 0.07},
+     "IBRION": 1, "POTIM": 0.30, "ISIF": 4, "ISMEAR": 1, "SIGMA": 0.08, "GGA": PBESOL_GGA},
 )
 
-# Step 5 overrides of BMD's static-after-relaxation INCAR. (INCAR policy
-# versions 1-3 also replaced its tetrahedron smearing by Gaussian SIGMA 0.05;
-# that override was the cause of the Au pilot's ranking error and is gone.)
-RANKING_IONIC: Mapping[str, Any] = {"ISIF": 2, "IBRION": -1, "NSW": 0}
-# The ranking step always uses the tetrahedron method (INCAR policy v4). The
-# BMD Static Energy it copies is generated for a placeholder cell of the
-# formula unit; pymatgen replaces ISMEAR -5 by 0 when that cell's mesh has
-# fewer than 4 k-points (large formula units, e.g. Al2(SO4)3), which would
-# silently bring back Gaussian SIGMA 0.05, the Au pilot's ranking error. The
-# candidate's own mesh (KresolStart 0.020) is not the placeholder's, so the
-# smearing method is set here and checked, never inherited.
+# Steps 3-5: the r2SCAN standard's jobs (backend.calculations.r2scan_standard).
+MP24_STEP_JOBS: Mapping[int, str] = {3: "pre_relax", 4: "relax", 5: "static"}
+# Where each MP24 step's KSPACING comes from: step 3 has no previous job
+# (0.22, as MP24's pre-relaxation); steps 4 and 5 take the previous step's
+# band gap through the next job's own input set (prev_dir).
+KSPACING_STEPS: tuple[int, ...] = (3, 4, 5)
+KSPACING_FIRST_STEP_VALUE = 0.22
+# The ranking step keeps MP24's tetrahedron method; set and checked, never inherited.
 RANKING_ISMEAR = -5
-# Output-writing flags of BMD's Static Energy that the ranking single point
-# drops (docs/methodology.md section 9: not part of the declared methodology).
+# MP24's output-writing flags the ranking step drops (Q-D3). LELF also forces
+# KPAR = 1 in MP24's static.
 OUTPUT_ONLY_STATIC_KEYS = frozenset({"NEDOS", "LORBIT", "LVTOT", "LAECHG", "LELF", "LVHAR"})
+# Written per candidate by the launch bridge, never in a shared INCAR.
+PER_CANDIDATE_KEYS = frozenset({"MAGMOM", "KSPACING"})
 
 # Keys that must never appear in a shared INCAR: pressure belongs in
-# INPUT.txt; MAGMOM and NBANDS depend on the structure (MAGMOM is written for
-# each candidate by the launch bridge); NPAR is forbidden because NCORE
-# already sets the band parallelisation. LDAU and LSORBIT appear only
-# when BMD's own automatic treatment of the composition sets them on that
-# step (``LadderStep.treatment_keys``); IVDW never does: DFT-D3 depends on a
-# structure's connectivity, so the launch bridge appends it per candidate on
-# step DISPERSION_STEP only (``per_candidate_dispersion_record``).
-FORBIDDEN_KEYS = frozenset({"PSTRESS", "MAGMOM", "NBANDS", "LDAU", "LSORBIT", "IVDW", "NPAR"})
+# INPUT.txt; MAGMOM, NBANDS and KSPACING depend on the candidate (MAGMOM and
+# KSPACING are written for each candidate by the launch bridge); NPAR because
+# NCORE already sets the band parallelisation; LDAU, LSORBIT, LNONCOLLINEAR
+# and IVDW because no step of the MP24 ladder carries DFT+U, SOC or DFT-D3.
+FORBIDDEN_KEYS = frozenset({
+    "PSTRESS", "MAGMOM", "NBANDS", "NPAR", "KSPACING", "LDAU", "LSORBIT", "LNONCOLLINEAR", "IVDW",
+})
 
-# The composition-level treatments a search carries: BMD's spin-polarisation
-# screen, DFT+U rule and heavy-element SOC screen (docs/methodology.md
-# section 2). They are taken from BMD's resolver, never listed per element here.
-COMPOSITION_TREATMENTS = ("spin.composition_screen", "dftu.mp_oxide_fluoride", "soc.heavy_elements")
-# Per-candidate DFT-D3 (version 5): the step, the method and the trigger rule.
-DISPERSION_STEP = 4
-DISPERSION_METHOD = "dftd3-bj"
-DISPERSION_TRIGGER_DIMENSIONALITIES = {0: "dispersion.zero_dimensional_connectivity",
-                                       2: "dispersion.two_dimensional_connectivity"}
-DISPERSION_CHECK_MODULE = "backend.structure_search.bridge.dispersion_check"
-TREATMENT_SOURCE = (
-    "backend.calculations.default_treatments.resolve_composition_treatments and BMD's input generators "
-    "(docs/methodology.md section 2)"
+# Custodian's corrections the launch bridge reproduces on steps 3-5 (Q-D2,
+# Q-D4): VaspErrorHandler restricted to these errors, then
+# KspacingMetalHandler, in atomate2's DEFAULT_HANDLERS order.
+CORRECTION_STEPS: tuple[int, ...] = (3, 4, 5)
+CORRECTED_VASP_ERRORS: tuple[str, ...] = ("tet", "dentet")
+CORRECTION_HANDLERS: tuple[str, ...] = (
+    "custodian.vasp.handlers.VaspErrorHandler",
+    "custodian.vasp.handlers.KspacingMetalHandler",
 )
-TREATMENT_UNSUPPORTED_CODE = "treatment_not_reproducible"
-# Executables (backend.workflows.VASP_STANDARD_EXECUTABLE / VASP_NCL_EXECUTABLE).
-STANDARD_EXECUTABLE = "vasp_std"
-NONCOLLINEAR_EXECUTABLE = "vasp_ncl"
-
-# BMD k-point policy: Gamma-centred meshes of reciprocal density 64 points per
-# reciprocal volume (pymatgen automatic_density_by_vol, which includes the 2 pi
-# factor). The equivalent spacing is 64**(-1/3) = 0.25 1/A, which in USPEX's
-# KresolStart units (2 pi / A) is 0.0398. Rounded meshes from pymatgen give
-# 0.040-0.042 in practice; the limit below is that value rounded to 0.04.
-# Steps 4 and 5 (the BMD-standard steps) must be at least this dense; steps
-# 1-3 use the user's spec values. How USPEX rounds a KresolStart value to a
-# mesh is not documented here; Phase 0 should compare the KPOINTS USPEX writes
-# with pymatgen's mesh for the same cell.
-BMD_RECIPROCAL_DENSITY = 64
-BMD_EQUIVALENT_KRESOL = BMD_RECIPROCAL_DENSITY ** (-1.0 / 3.0) / (2.0 * math.pi)
-BMD_STANDARD_MAX_KRESOL = 0.04
-# Step 5 is BMD's Static Energy, so its mesh is BMD's static k-point standard
-# (backend/calculations/static_kpoints.py): N_i = ceil(|b_i| / 0.020 1/A),
-# which is exactly USPEX's KresolStart rule at 0.020 (lab decision, 16 Dec 2026).
-BMD_STATIC_MAX_KRESOL = STATIC_KPOINT_SPACING
-
-# Steps (1-based) whose KresolStart must meet BMD's k-point policy, and the
-# coarsest value each step may use.
-BMD_STANDARD_STEPS = (4, 5)
-MAX_KRESOL_BY_STEP: Mapping[int, float] = {4: BMD_STANDARD_MAX_KRESOL, 5: BMD_STATIC_MAX_KRESOL}
+NOT_REPRODUCED_HANDLERS: tuple[str, ...] = (
+    "custodian.vasp.handlers.LargeSigmaHandler",
+    "every other handler of atomate2's DEFAULT_HANDLERS",
+)
+KSPACING_CHECK_MODULE = "backend.structure_search.bridge.kspacing_check"
+CUSTODIAN_CHECK_MODULE = "backend.structure_search.bridge.custodian_check"
 
 ENCUT_BELOW_ENMAX_CODE = "encut_below_potcar_enmax"
 POTCAR_ENMAX_MISMATCH_CODE = "potcar_enmax_differs_from_cutoff_record"
 INVALID_CUTOFF_RECORD_CODE = "invalid_plane_wave_cutoff_record"
 BMD_STAGE_MISMATCH_CODE = "bmd_stage_inputs_differ_from_search_record"
+MP24_START_MOMENTS_CODE = "mp24_start_moments_not_per_element"
 
 STEP_SOURCES = (
-    "USPEX manual INCAR_1 (section 3.1)",
-    "USPEX manual INCAR_2 (section 3.1)",
-    "USPEX manual INCAR_3 (section 3.1)",
-    f"BMD Geometry Optimisation pass-1 INCAR settings ({PROTOCOL_ID}/{PROTOCOL_VERSION}), "
-    "used for screening only",
-    "BMD Static Energy INCAR settings and static k-point standard (tetrahedron, "
-    "KresolStart 0.020), without SOC, used for search ranking",
+    "USPEX manual INCAR_1 (section 3.1), PBEsol",
+    "USPEX manual INCAR_2 (section 3.1), PBEsol",
+    "MP24 PBEsol pre-relaxation (atomate2 MP24PreRelaxMaker, the r2SCAN standard's job 1)",
+    "MP24 r2SCAN relaxation (atomate2 MP24RelaxMaker, the r2SCAN standard's job 2)",
+    "MP24 r2SCAN static (atomate2 MP24StaticMaker, the r2SCAN standard's job 3) without its "
+    "output-only flags, used for search ranking",
 )
 # What each step is for. Every step is search-grade; none is a BMD final result.
 STEP_ROLES = (
@@ -444,18 +392,12 @@ NUM_STEPS = len(STEP_SOURCES)
 
 @dataclass(frozen=True)
 class LadderStep:
-    """One relaxation step of the ladder: where it comes from and its INCAR settings."""
+    """One relaxation step of the ladder: where it comes from, its shared INCAR and start moments."""
 
     number: int
     source: str
     settings: Mapping[str, Any]
-    treatment_keys: frozenset = frozenset()
-    start_moments: Mapping[str, Any] | None = None
-    noncollinear: bool = False
-
-    @property
-    def spin_orbit(self) -> bool:
-        return bool(self.settings.get("LSORBIT"))
+    start_moments: Mapping[str, float]
 
 
 class IncarPolicyError(CalculationValidationError):
@@ -501,18 +443,21 @@ def validate_parallel_tags(kpar: int, ncore: int, ranks: int) -> None:
 
 
 def search_cutoff_record(elements: Iterable[str], *, functional: str = POTCAR_FUNCTIONAL) -> dict[str, Any]:
-    """BMD's plane-wave cutoff record for a search of ``elements``.
+    """The POTCAR identity and ENMAX record of a search of ``elements``.
 
-    The POTCAR symbols are BMD's choice for each element
-    (``potcar.bmd_potcar_symbols``), and the record is resolved by
-    ``geometry_relaxation.resolve_cutoff_record``, exactly as for a BMD
-    Geometry Optimisation: rule ``bmd_compute.plane_wave_cutoff/1``, ENMAX
-    from the versioned metadata. Raises that module's validation error if the
-    metadata has no ENMAX for a symbol.
+    The POTCAR symbols are MP24's (``potcar.bmd_potcar_symbols``) and the
+    ENMAX values come from the versioned MP24 metadata
+    (``potcar_enmax_PBE_64_mp24.json``), through the same resolver as every
+    BMD cutoff record (``geometry_relaxation.resolve_cutoff_record``). The
+    search uses it for the early-step cutoff, for the POTCAR identities it
+    checks on POWER, and to check that every step's cutoff covers ENMAX. Its
+    ``ENCUT`` field (BMD's species-dependent relaxation rule) is not a cutoff
+    of the MP24 ladder; steps 3-5 use MP24's fixed ENCUT. Raises that
+    module's validation error if the metadata has no ENMAX for a symbol.
     """
 
     symbols = list(bmd_potcar_symbols(elements).values())
-    return resolve_cutoff_record(symbols, functional=functional)
+    return resolve_cutoff_record(symbols, functional=functional, symbol_set=POTCAR_SYMBOL_SET)
 
 
 def _require_cutoff_record(record: Any) -> Mapping[str, Any]:
@@ -521,19 +466,18 @@ def _require_cutoff_record(record: Any) -> Mapping[str, Any]:
         isinstance(rule, Mapping)
         and rule.get("id") == CUTOFF_RULE_ID
         and rule.get("version") == CUTOFF_RULE_VERSION
-        and isinstance(record.get("ENCUT"), int)
-        and not isinstance(record.get("ENCUT"), bool)
         and isinstance(record.get("max_enmax_ev"), (int, float))
         and math.isfinite(float(record["max_enmax_ev"]))
         and float(record["max_enmax_ev"]) > 0
         and isinstance(record.get("potcars"), list)
         and bool(record["potcars"])
         and isinstance(record.get("functional"), str)
+        and (record.get("metadata") or {}).get("symbol_set") == POTCAR_SYMBOL_SET
     )
     if not valid:
         raise IncarPolicyError(
-            "The structure-search INCARs need a resolved BMD plane-wave cutoff record "
-            f"({CUTOFF_RULE_ID}/{CUTOFF_RULE_VERSION}); use search_cutoff_record().",
+            "The structure-search INCARs need the search's resolved POTCAR record "
+            f"(MP24 symbols, {CUTOFF_RULE_ID}/{CUTOFF_RULE_VERSION}); use search_cutoff_record().",
             code=INVALID_CUTOFF_RECORD_CODE,
         )
     return record
@@ -548,60 +492,27 @@ def early_step_encut(max_enmax_ev: float) -> int:
 
 
 def ladder_cutoffs(cutoff_record: Mapping[str, Any]) -> dict[str, int]:
-    """The three cutoffs of the ladder for one search (eV).
+    """The two cutoffs of the ladder for one search (eV).
 
-    ``early`` (steps 1-2), ``relaxation`` (steps 3-4, BMD's resolved
-    relaxation cutoff) and ``ranking`` (step 5, ``max(620, relaxation)``).
+    ``early`` (steps 1-2, from the MP24 POTCARs' ENMAX) and ``mp24``
+    (steps 3-5, MP24's fixed ENCUT, ``r2scan_standard.ENCUT_EV``).
     """
 
+    from backend.calculations import r2scan_standard
+
     record = _require_cutoff_record(cutoff_record)
-    relaxation = int(record["ENCUT"])
-    return {
-        "early": early_step_encut(record["max_enmax_ev"]),
-        "relaxation": relaxation,
-        "ranking": static_energy_cutoff(relaxation),
-    }
+    return {"early": early_step_encut(record["max_enmax_ev"]), "mp24": int(r2scan_standard.ENCUT_EV)}
 
 
 def _element_of(symbol: str) -> str:
     return str(symbol).split("_", 1)[0]
 
 
-def _cutoff_elements(cutoff_record: Mapping[str, Any]) -> list[str]:
-    return [_element_of(row["symbol"]) for row in _require_cutoff_record(cutoff_record)["potcars"]]
-
-
 def _plain(value):
-    # pymatgen returns ENCUT as a float (350.0); INCARs here write whole numbers.
+    # pymatgen returns ENCUT as a float (680.0); INCARs here write whole numbers.
     if isinstance(value, float) and value.is_integer() and abs(value) >= 1:
         return int(value)
     return value
-
-
-@dataclass(frozen=True)
-class BmdStageInputs:
-    """BMD's generated INCARs for one search composition, with and without its automatic treatments.
-
-    ``pass_1`` and ``static`` are the INCARs of BMD Geometry Optimisation
-    pass 1 and of the Static Energy after it, as an ordinary BMD calculation
-    of this composition gets them (automatic treatments applied).
-    ``plain_pass_1`` and ``plain_static`` are the same stages without
-    treatments; their difference is what the treatments set. ``MAGMOM`` is
-    taken out of every INCAR (it lists one value per atom) and kept per
-    element in ``pass_1_moments`` / ``static_moments`` (None when the stage
-    is neither spin-polarised nor non-collinear).
-    """
-
-    elements: tuple[str, ...]
-    applied: tuple[Mapping[str, Any], ...]
-    pass_1: Mapping[str, Any]
-    static: Mapping[str, Any]
-    plain_pass_1: Mapping[str, Any]
-    plain_static: Mapping[str, Any]
-    pass_1_moments: tuple | None
-    static_moments: tuple | None
-    ranking_static: Mapping[str, Any] = None  # type: ignore[assignment]
-    ranking_static_moments: tuple | None = None
 
 
 def _placeholder_structure(elements: tuple[str, ...], counts: tuple[int, ...]):
@@ -613,181 +524,107 @@ def _placeholder_structure(elements: tuple[str, ...], counts: tuple[int, ...]):
     return Structure(Lattice.cubic(4.0 * total), species, coords)
 
 
-def _moments_by_element(incar: Mapping[str, Any], structure, elements: tuple[str, ...]):
-    """``MAGMOM`` of a generated INCAR, one value per element, or None if the stage has no moments.
+def _moments_by_element(magmom, structure, elements: tuple[str, ...]) -> dict[str, float]:
+    """MP24's ``MAGMOM`` for the placeholder cell, one value per element.
 
     Refuses a MAGMOM that differs between atoms of one element: the launch
     bridge writes one value per element for every candidate.
     """
 
-    magmom = incar.get("MAGMOM")
-    noncollinear = bool(incar.get("LNONCOLLINEAR") or incar.get("LSORBIT"))
-    if not (noncollinear or incar.get("ISPIN") == 2):
-        return None  # VASP ignores MAGMOM in a non-spin-polarised collinear run
     if magmom is None or len(magmom) != len(structure):
-        raise IncarPolicyError(
-            f"BMD's generator wrote MAGMOM {magmom!r} for {len(structure)} atoms.",
-            code=TREATMENT_UNSUPPORTED_CODE,
-        )
-    per_element: dict[str, Any] = {}
+        raise IncarPolicyError(f"MP24's generator wrote MAGMOM {magmom!r} for {len(structure)} atoms.",
+                               code=MP24_START_MOMENTS_CODE)
+    per_element: dict[str, float] = {}
     for site, value in zip(structure, magmom):
-        value = [float(x) for x in value] if noncollinear else float(value)
-        if noncollinear and len(value) != 3:
-            raise IncarPolicyError(f"BMD's non-collinear MAGMOM {magmom!r} is not three per atom.",
-                                   code=TREATMENT_UNSUPPORTED_CODE)
         element = site.specie.symbol
-        if per_element.setdefault(element, value) != value:
+        if per_element.setdefault(element, float(value)) != float(value):
             raise IncarPolicyError(
-                f"BMD's generator gives the atoms of {element} different start moments ({magmom!r}); "
+                f"MP24's generator gives the atoms of {element} different start moments ({magmom!r}); "
                 "the launch bridge writes one moment per element.",
-                code=TREATMENT_UNSUPPORTED_CODE,
+                code=MP24_START_MOMENTS_CODE,
             )
-    return tuple(per_element[element] for element in elements)
+    return {element: per_element[element] for element in elements}
+
+
+def mp24_step_stage(step: int):
+    """The r2SCAN standard stage a ladder step 3-5 runs, spin-polarised as every MP24 job."""
+
+    from backend.calculations import r2scan_standard
+    from backend.calculations.models import Modifier
+
+    return r2scan_standard.standard_stage(MP24_STEP_JOBS[step], {Modifier.SPIN_POLARIZED})
+
+
+def mp24_input_set_generator(step: int):
+    """The input set generator of an MP24 step, as BMD's ordinary calculations build it.
+
+    ``r2scan_standard.input_set_generator`` with BMD's NCORE; the launch
+    bridge's KSPACING check uses the same generator with the previous step as
+    ``prev_dir``.
+    """
+
+    from backend.calculations import r2scan_standard
+
+    return r2scan_standard.input_set_generator(mp24_step_stage(step), ncore=DEFAULT_NCORE)
 
 
 @lru_cache(maxsize=64)
-def _bmd_stage_incars(
-    symbols: tuple[str, ...], counts: tuple[int, ...], functional: str, metadata_digest: str
-) -> BmdStageInputs:
-    """BMD's generated INCARs for pass 1 and the static after it, for this composition.
+def _mp24_step_incars(symbols: tuple[str, ...], counts: tuple[int, ...], metadata_digest: str):
+    """MP24's INCAR of steps 3-5 and the start moments, for this composition.
 
-    Builds a placeholder cell with the composition's formula unit and runs it
-    through BMD's own path for a Desired Output: the composition-level
-    automatic treatments (``default_treatments.resolve_composition_treatments``:
-    element-screen spin, DFT+U, SOC; never always-on spin or the
-    connectivity DFT-D3, which a placeholder cell would misjudge), the frozen cutoffs
-    and BMD's input generators (POTCAR.spec mode, no POTCAR file is read).
-    Only composition-level settings are used: the treatments that depend on
-    composition alone (spin polarisation, DFT+U, SOC) and the INCARs. A
-    treatment that depends on the structure (DFT-D3, from bonded
-    connectivity) is refused here; finalists get it from the ordinary BMD
-    calculation (``finalists``). ``metadata_digest`` only keys the cache.
+    Built from the MP24 input set generators on a placeholder cell of the
+    formula unit (POTCAR.spec mode, no POTCAR file is read). The INCAR keys
+    of these sets do not depend on the cell; ``MAGMOM`` (one value per atom)
+    and ``KSPACING`` (from the previous job's gap) are taken out and written
+    per candidate. ``metadata_digest`` only keys the cache.
     """
 
-    from backend.calculations.default_treatments import resolve_composition_treatments
-    from backend.calculations.geometry_relaxation import (
-        freeze_plane_wave_cutoffs,
-        protocol_relaxation_stages,
-    )
-    from dataclasses import replace
+    import warnings
 
-    from backend.calculations.models import Modifier, StageSpec, StageType, Theory, WorkflowSpec
     from backend.calculations.potcar_record import input_set_potcar_symbols
-    from backend.generated_inputs import generated_input_stage_previews
 
     elements = tuple(_element_of(symbol) for symbol in symbols)
     structure = _placeholder_structure(elements, counts)
-    base = WorkflowSpec(stages=(
-        *protocol_relaxation_stages(),
-        StageSpec(stage_type=StageType.STATIC, theory=Theory.PBE),
-    ))
-    resolution = resolve_composition_treatments(structure, base)
-    applied = tuple(
-        {"consideration_id": t.consideration_id, "name": t.display_name, "stages": list(t.stage_indices)}
-        for t in resolution.applied_treatments
-    )
-    unexpected = sorted({t["consideration_id"] for t in applied} - set(COMPOSITION_TREATMENTS))
-    if unexpected or resolution.omitted_treatments:
-        raise IncarPolicyError(
-            "BMD applies a treatment to this composition that a search's shared INCARs cannot carry: "
-            f"{', '.join(unexpected) or 'an omitted treatment'}.",
-            code=TREATMENT_UNSUPPORTED_CODE,
-        )
-
-    def previews(workflow):
-        frozen = freeze_plane_wave_cutoffs(structure, workflow, potcar_functional=functional)
-        return generated_input_stage_previews(structure, frozen, potcar_functional=functional)
-
-    treated = previews(resolution.resolved_workflow)
-    plain = previews(base) if applied else treated
-    generated_symbols = tuple(input_set_potcar_symbols(treated[0]["input_set"]))
-    if generated_symbols != symbols:
-        raise IncarPolicyError(
-            f"BMD's generator selected POTCARs {list(generated_symbols)}, but the search's "
-            f"cutoff record has {list(symbols)}.",
-            code=BMD_STAGE_MISMATCH_CODE,
-        )
-
-    def incar(preview):
-        return {key: _plain(value) for key, value in dict(preview["input_set"].incar).items()}
-
-    # The ranking step's Static Energy: every treatment BMD applies except SOC,
-    # which finalists receive from their ordinary BMD calculation (lab
-    # decision of 16 Dec 2026).
-    resolved = resolution.resolved_workflow
-    if any(Modifier.SOC in stage.modifiers for stage in resolved.stages):
-        without_soc = replace(resolved, stages=tuple(
-            replace(stage, modifiers=frozenset(m for m in stage.modifiers if m is not Modifier.SOC))
-            for stage in resolved.stages
-        ))
-        ranking_preview = previews(without_soc)[2]
-    else:
-        ranking_preview = treated[2]
-
-    pass_1, static, ranking_static = incar(treated[0]), incar(treated[2]), incar(ranking_preview)
-    pass_1_moments = _moments_by_element(pass_1, structure, elements)
-    static_moments = _moments_by_element(static, structure, elements)
-    ranking_static_moments = _moments_by_element(ranking_static, structure, elements)
-    stripped = [
-        {key: value for key, value in settings.items() if key != "MAGMOM"}
-        for settings in (pass_1, static, incar(plain[0]), incar(plain[2]), ranking_static)
-    ]
-    return BmdStageInputs(
-        elements=elements, applied=applied,
-        pass_1=stripped[0], static=stripped[1], plain_pass_1=stripped[2], plain_static=stripped[3],
-        pass_1_moments=pass_1_moments, static_moments=static_moments,
-        ranking_static=stripped[4], ranking_static_moments=ranking_static_moments,
-    )
+    incars: dict[int, dict[str, Any]] = {}
+    moments: dict[str, float] | None = None
+    for step in MP24_STEP_JOBS:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            input_set = mp24_input_set_generator(step).get_input_set(structure, potcar_spec=True)
+        generated = tuple(input_set_potcar_symbols(input_set))
+        if generated != symbols:
+            raise IncarPolicyError(
+                f"MP24's generator selected POTCARs {list(generated)}, but the search's POTCAR record "
+                f"has {list(symbols)}.",
+                code=BMD_STAGE_MISMATCH_CODE,
+            )
+        incar = {key: _plain(value) for key, value in dict(input_set.incar).items()}
+        step_moments = _moments_by_element(incar.pop("MAGMOM", None), structure, elements)
+        if moments is not None and step_moments != moments:
+            raise IncarPolicyError("MP24's jobs give this composition different start moments.",
+                                   code=MP24_START_MOMENTS_CODE)
+        moments = step_moments
+        incar.pop("KSPACING", None)
+        incars[step] = incar
+    return incars, moments
 
 
-def bmd_stage_inputs(cutoff_record: Mapping[str, Any], *, counts: Iterable[int] | None = None) -> BmdStageInputs:
-    """BMD's stage INCARs for this search's POTCARs and composition (:class:`BmdStageInputs`).
+def mp24_step_incars(cutoff_record: Mapping[str, Any], *, counts: Iterable[int] | None = None):
+    """``({3: INCAR, 4: INCAR, 5: INCAR}, start moments per element)`` from MP24's generators.
 
     ``counts`` are the atoms of each element in one formula unit, in the
-    cutoff record's element order (default: one of each). Compositional
-    treatments such as DFT+U depend on them, so a search plan always passes
-    them. The pass-1 INCAR must use exactly the search's resolved relaxation
-    cutoff; otherwise the two were resolved from different metadata and the
-    search is refused (``BMD_STAGE_MISMATCH_CODE``).
+    record's element order (default: one of each). The INCARs are MP24's
+    without ``MAGMOM`` and ``KSPACING`` and without the search-wide tags.
     """
 
     record = _require_cutoff_record(cutoff_record)
     symbols = tuple(str(row["symbol"]) for row in record["potcars"])
     counts = tuple(int(n) for n in counts) if counts is not None else (1,) * len(symbols)
     if len(counts) != len(symbols) or any(n < 1 for n in counts):
-        raise ValueError(f"counts {counts} do not match the elements of the cutoff record")
+        raise ValueError(f"counts {counts} do not match the elements of the POTCAR record")
     digest = str((record.get("metadata") or {}).get("digest", ""))
-    inputs = _bmd_stage_incars(symbols, counts, str(record["functional"]), digest)
-    if int(inputs.pass_1.get("ENCUT", -1)) != int(record["ENCUT"]):
-        raise IncarPolicyError(
-            f"BMD's Geometry Optimisation resolved ENCUT {inputs.pass_1.get('ENCUT')} eV for these "
-            f"POTCARs, but the search's cutoff record has {record['ENCUT']} eV.",
-            code=BMD_STAGE_MISMATCH_CODE,
-        )
-    return inputs
-
-
-def bmd_stage_settings(cutoff_record: Mapping[str, Any], *, counts: Iterable[int] | None = None) -> tuple[dict, dict]:
-    """(pass-1 INCAR, static-after-relaxation INCAR) BMD writes for this search (without MAGMOM)."""
-
-    inputs = bmd_stage_inputs(cutoff_record, counts=counts)
-    return dict(inputs.pass_1), dict(inputs.static)
-
-
-def _treatment_settings(treated: Mapping[str, Any], plain: Mapping[str, Any]) -> dict[str, Any]:
-    """What BMD's treatments set in one stage: keys added or changed relative to the plain stage."""
-
-    # ISPIN: BMD's SOC stages omit it (handled per step); output-only flags are not part of the ladder.
-    removed = sorted(set(plain) - set(treated) - {"ISPIN"} - OUTPUT_ONLY_STATIC_KEYS)
-    if removed:
-        raise IncarPolicyError(
-            f"BMD's treatments remove {', '.join(removed)} from a stage; the ladder cannot follow that.",
-            code=TREATMENT_UNSUPPORTED_CODE,
-        )
-    return {key: value for key, value in treated.items() if plain.get(key, _MISSING) != value}
-
-
-_MISSING = object()
+    incars, moments = _mp24_step_incars(symbols, counts, digest)
+    return {step: dict(incar) for step, incar in incars.items()}, dict(moments)
 
 
 def _sorted(settings: Mapping[str, Any]) -> dict[str, Any]:
@@ -802,70 +639,39 @@ def incar_ladder(
 ) -> tuple[LadderStep, ...]:
     """The five-step INCAR ladder for one search (see the module docstring).
 
-    ``cutoff_record`` is the search's resolved cutoff record
+    ``cutoff_record`` is the search's POTCAR record
     (:func:`search_cutoff_record`); ``counts`` the atoms per element of one
-    formula unit (:func:`bmd_stage_inputs`). ``ranks`` is the MPI rank count
-    of one relaxation; it does not change the INCARs and only checks that
-    every step's KPAR and NCORE are valid for it.
-
-    BMD's automatic treatments of the composition reach every step as they
-    reach the BMD stage the step corresponds to: the relaxation steps 1-4
-    get what BMD's treatments set in Geometry Optimisation, the ranking step
-    5 what they set in the Static Energy.
+    formula unit. ``ranks`` is the MPI rank count of one relaxation; it does
+    not change the INCARs and only checks that every step's KPAR and NCORE
+    are valid for it.
     """
 
     for step in range(1, NUM_STEPS + 1):
         wide = search_wide_settings(step)
         validate_parallel_tags(wide["KPAR"], wide["NCORE"], ranks)
     cutoffs = ladder_cutoffs(cutoff_record)
-    inputs = bmd_stage_inputs(cutoff_record, counts=counts)
-    relaxation_treatment = _treatment_settings(inputs.pass_1, inputs.plain_pass_1)
-    ranking_treatment = _treatment_settings(inputs.ranking_static, inputs.plain_static)
+    mp24, moments = mp24_step_incars(cutoff_record, counts=counts)
 
-    manual = []
+    rows: list[dict[str, Any]] = []
     for step in MANUAL_STEPS:
-        settings = {key: (cutoffs[value] if key == "ENCUT" else value) for key, value in step.items()}
-        clash = sorted(key for key in relaxation_treatment if key in settings)
-        if clash:
+        rows.append({key: (cutoffs[value] if key == "ENCUT" else value) for key, value in step.items()})
+    for step, incar in sorted(mp24.items()):
+        if int(incar.get("ENCUT", -1)) != cutoffs["mp24"]:
             raise IncarPolicyError(
-                f"BMD's relaxation treatment sets {', '.join(clash)}, which the manual steps also set.",
-                code=TREATMENT_UNSUPPORTED_CODE,
+                f"MP24's generator wrote ENCUT {incar.get('ENCUT')} eV for step {step}, not "
+                f"{cutoffs['mp24']} eV.",
+                code=BMD_STAGE_MISMATCH_CODE,
             )
-        settings.update(_sorted(relaxation_treatment))
-        manual.append(settings)
-    # Step 5 is BMD's Static Energy as generated (tetrahedron smearing
-    # included), without SOC; its mesh is BMD's static k-point standard,
-    # applied by USPEX through KresolStart (require_spec_matches_ladder).
-    ranking = {
-        key: value for key, value in inputs.ranking_static.items() if key not in OUTPUT_ONLY_STATIC_KEYS
-    }
-    ranking.update(RANKING_IONIC)
-    ranking["ISMEAR"] = RANKING_ISMEAR
-    ranking["ENCUT"] = cutoffs["ranking"]
-    rows = (*manual, _sorted(inputs.pass_1), _sorted(ranking))
-    treatments = (*[relaxation_treatment] * 4, ranking_treatment)
-    moments = (*[inputs.pass_1_moments] * 4, inputs.ranking_static_moments)
+        if step == NUM_STEPS:
+            incar = {key: value for key, value in incar.items() if key not in OUTPUT_ONLY_STATIC_KEYS}
+        rows.append(_sorted(incar))
 
     steps = []
     for index, (source, settings) in enumerate(zip(STEP_SOURCES, rows), start=1):
-        noncollinear = bool(settings.get("LNONCOLLINEAR") or settings.get("LSORBIT"))
         wide = search_wide_settings(index)
-        if noncollinear:
-            wide.pop("ISPIN")  # BMD's SOC stages omit ISPIN (backend/workflows.py)
-        elif "ISPIN" in settings:
-            wide["ISPIN"] = settings["ISPIN"]  # BMD's spin treatment decides ISPIN
         merged = {key: value for key, value in settings.items() if key not in wide}
         merged.update(wide)
-        step_moments = moments[index - 1]
-        if (step_moments is not None) != (noncollinear or merged.get("ISPIN") == 2):
-            raise IncarPolicyError(f"Step {index} has no start moments for its spin treatment.",
-                                   code=TREATMENT_UNSUPPORTED_CODE)
-        steps.append(LadderStep(
-            number=index, source=source, settings=merged,
-            treatment_keys=frozenset(treatments[index - 1]),
-            start_moments=None if step_moments is None else dict(zip(inputs.elements, step_moments)),
-            noncollinear=noncollinear,
-        ))
+        steps.append(LadderStep(number=index, source=source, settings=merged, start_moments=dict(moments)))
     if steps[-1].settings.get("ISMEAR") != RANKING_ISMEAR:
         raise IncarPolicyError(
             f"Step {NUM_STEPS} must use the tetrahedron method (ISMEAR = {RANKING_ISMEAR}), "
@@ -876,13 +682,12 @@ def incar_ladder(
 
 
 def require_spec_matches_ladder(spec) -> None:
-    """Check a search's KresolStart values against the ladder and BMD k-point policy.
+    """Check that a search gives one KresolStart value per ladder step.
 
-    The spec must have one KresolStart value per ladder step, and the
-    BMD-standard steps must be at least as dense as BMD's k-point policy for
-    the stage they correspond to (``MAX_KRESOL_BY_STEP``): step 4 BMD's
-    relaxation mesh (0.04), step 5 BMD's static k-point standard (0.020).
-    Steps 1-3 use the user's values.
+    USPEX needs one value per step. Steps 1-2 use the value for their mesh;
+    on steps 3-5 the launch bridge sets USPEX's KPOINTS file aside and writes
+    ``KSPACING`` (:func:`per_candidate_record`), so their values do not reach
+    VASP.
     """
 
     kresol = tuple(spec.kresol_start)
@@ -893,19 +698,6 @@ def require_spec_matches_ladder(spec) -> None:
             code="step_count_mismatch",
             suggestion=f"Give exactly {NUM_STEPS} KresolStart values, one per step.",
             steps=len(kresol),
-        )
-    too_coarse = [
-        step for step in BMD_STANDARD_STEPS
-        if kresol[step - 1] > MAX_KRESOL_BY_STEP[step] + 1e-12
-    ]
-    if too_coarse:
-        limits = ", ".join(f"step {step}: {MAX_KRESOL_BY_STEP[step]}" for step in BMD_STANDARD_STEPS)
-        raise IncarPolicyError(
-            f"KresolStart for step(s) {', '.join(map(str, too_coarse))} is coarser than "
-            f"BMD's k-point policy allows ({limits}; x 2 pi / A).",
-            code="kresol_coarser_than_bmd_policy",
-            suggestion=f"Use KresolStart of at most {limits}.",
-            steps=too_coarse,
         )
 
 
@@ -919,9 +711,9 @@ def require_encut_covers_enmax(
     ``largest_enmax_ev`` is the largest ENMAX (eV) of the search's POTCARs,
     for example ``potcar.max_enmax(write_specific_potcars(...))``. Every
     step's ENCUT must be at least that value. With the current cutoff rules
-    this always holds; the check is a safety net. A failing search is
-    refused with code ``ENCUT_BELOW_ENMAX_CODE``; the cutoff is never raised
-    here.
+    this always holds (the largest MP24 ENMAX is 499 eV, below MP24's
+    680 eV); the check is a safety net. A failing search is refused with
+    code ``ENCUT_BELOW_ENMAX_CODE``; the cutoff is never raised here.
     """
 
     enmax = float(largest_enmax_ev)
@@ -948,13 +740,13 @@ def require_potcars_match_cutoff_record(
     potcar_records: Iterable[Mapping[str, Any]],
     cutoff_record: Mapping[str, Any],
 ) -> None:
-    """Check the copied POTCARs against the ENMAX values the cutoffs were resolved from.
+    """Check the copied POTCARs against the ENMAX values of the search's POTCAR record.
 
     ``potcar_records`` come from ``potcar.write_specific_potcars`` (ENMAX read
     from the files VASP will use); ``cutoff_record`` from
     :func:`search_cutoff_record` (ENMAX from the versioned metadata). They
     must name the same POTCAR symbols with the same ENMAX, otherwise the
-    cutoffs were computed for different POTCARs and the search is refused.
+    early cutoff was computed for different POTCARs and the search is refused.
     """
 
     record = _require_cutoff_record(cutoff_record)
@@ -977,16 +769,10 @@ def require_potcars_match_cutoff_record(
         )
 
 
-def render_incar(settings: Mapping[str, Any], *, treatment_keys: Iterable[str] = ()) -> str:
-    """INCAR text with one ``KEY = value`` line per setting, in the given order.
+def render_incar(settings: Mapping[str, Any]) -> str:
+    """INCAR text with one ``KEY = value`` line per setting, in the given order."""
 
-    ``treatment_keys`` admits otherwise forbidden keys that BMD's automatic
-    treatments set on this step (``LDAU``, ``LSORBIT``); ``MAGMOM`` is never
-    admitted (the launch bridge writes it per candidate).
-    """
-
-    allowed = frozenset(treatment_keys) - {"MAGMOM"}
-    forbidden = sorted((FORBIDDEN_KEYS - allowed) & set(settings))
+    forbidden = sorted(FORBIDDEN_KEYS & set(settings))
     if forbidden:
         raise ValueError(f"Structure-search INCARs must not set {', '.join(forbidden)}")
     return "".join(f"{key} = {_incar_value(value)}\n" for key, value in settings.items())
@@ -1001,7 +787,7 @@ def incar_texts(
     """``{"INCAR_1": text, ...}`` for every ladder step of one search."""
 
     return {
-        f"INCAR_{step.number}": render_incar(step.settings, treatment_keys=step.treatment_keys)
+        f"INCAR_{step.number}": render_incar(step.settings)
         for step in incar_ladder(cutoff_record, ranks, counts=counts)
     }
 
@@ -1023,83 +809,61 @@ def write_incar_files(
     return paths
 
 
-def treatments_record(
-    cutoff_record: Mapping[str, Any], *, counts: Iterable[int] | None = None
-) -> dict[str, Any] | None:
-    """BMD's automatic treatments of this search's composition and how each step carries them.
+def correction_policy_record() -> dict[str, Any]:
+    """Which of Custodian's corrections the launch bridge reproduces (Q-D2, Q-D4)."""
 
-    None when BMD applies none (the search's INCARs are then the plain
-    ladder). Per step: the INCAR keys the treatments set, the executable
-    (``vasp_ncl`` for a non-collinear step) and the start moments per element
-    that the launch bridge writes as ``MAGMOM`` for each candidate.
-    """
+    from atomate2 import SETTINGS
 
-    inputs = bmd_stage_inputs(cutoff_record, counts=counts)
-    if not inputs.applied:
-        return None
-    ladder = incar_ladder(cutoff_record, counts=counts)
     return {
-        "source": TREATMENT_SOURCE,
-        "applied": [dict(t) for t in inputs.applied],
-        "elements": list(inputs.elements),
-        "formula_unit_counts": None if counts is None else [int(n) for n in counts],
-        "rule": "steps 1-4 carry BMD's Geometry Optimisation treatments; step 5 BMD's Static Energy treatments except SOC (finalists receive SOC)",
-        "steps": [
-            {
-                "step": step.number,
-                "treatment_settings": {key: step.settings.get(key) for key in sorted(step.treatment_keys)},
-                "executable": NONCOLLINEAR_EXECUTABLE if step.noncollinear else STANDARD_EXECUTABLE,
-                "noncollinear": step.noncollinear,
-                "start_moments": None if step.start_moments is None else dict(step.start_moments),
-            }
-            for step in ladder
-        ],
-        "per_candidate_incar": "MAGMOM: each element's start moment for each of its atoms, in the "
-                               "candidate POSCAR's order, appended by the launch bridge",
-        "verified_on_power": False,
+        "steps": list(CORRECTION_STEPS),
+        "handlers": list(CORRECTION_HANDLERS),
+        "vasp_errors": list(CORRECTED_VASP_ERRORS),
+        "handler_source": "backend.calculations.custodian_policy.bmd_custodian_handlers (Custodian policy 2), "
+                          "filtered: Custodian's own handler objects are called, never retyped",
+        "max_corrections": int(SETTINGS.VASP_CUSTODIAN_MAX_ERRORS),
+        "checked_by": CUSTODIAN_CHECK_MODULE,
+        "when": "after the step's VASP run, on its CalcFold and its own output log; every firing handler is "
+                "corrected in one pass, then the step reruns in the same CalcFold (as Custodian._do_check)",
+        "not_reproduced": list(NOT_REPRODUCED_HANDLERS),
+        "difference_from_custodian": "Custodian stops a run when the DENTET warning appears; the bridge sees it "
+                                     "when VASP ends. The corrected settings are the same; one run's time is lost.",
     }
 
 
-def per_candidate_dispersion_record() -> dict[str, Any]:
-    """How the launch bridge decides DFT-D3 for each candidate's last relaxation (INCAR policy v5).
+def kspacing_policy_record() -> dict[str, Any]:
+    """Where each MP24 step's KSPACING comes from (the launch bridge writes it per candidate)."""
 
-    The trigger ids and the dimensionality method are BMD's own (the ones an
-    ordinary Relaxed Structure uses), so a candidate's verdict is the verdict
-    a direct calculation of that structure would get.
+    return {
+        "steps": {
+            str(step): (
+                {"source": "first job, no previous gap", "value": KSPACING_FIRST_STEP_VALUE}
+                if step == KSPACING_STEPS[0]
+                else {"source": "previous step's band gap", "from_step": step - 1,
+                      "rule": "MP24RelaxSet.kspacing_update through this step's MP24 input set with "
+                              "prev_dir = the CalcFold of the previous step (as atomate2 between jobs)"}
+            )
+            for step in KSPACING_STEPS
+        },
+        "checked_by": KSPACING_CHECK_MODULE,
+        "kpoints_file": "USPEX's KPOINTS is set aside (renamed) before VASP starts, because VASP reads a "
+                        "KPOINTS file in preference to KSPACING",
+        "on_missing_gap": "the step is refused (status 126); no default mesh is used",
+    }
+
+
+def per_candidate_record(cutoff_record: Mapping[str, Any], *, counts: Iterable[int] | None = None) -> dict[str, Any]:
+    """What the launch bridge adds to each candidate's INCAR, and the corrections it reproduces.
+
+    ``start_moments``: MP24's start moment of each element, written as
+    ``MAGMOM`` for each of the candidate's atoms on every step.
     """
 
-    from backend.calculations import dispersion, method_considerations
-    from backend.calculations.default_treatments import (
-        DISPERSION_CONSIDERATION_ID,
-        DISPERSION_ZERO_DIMENSIONAL_CONSIDERATION_ID,
-    )
-    from backend.structure_dimensionality import METHOD_ID
-
-    if set(DISPERSION_TRIGGER_DIMENSIONALITIES.values()) != {
-            DISPERSION_CONSIDERATION_ID, DISPERSION_ZERO_DIMENSIONAL_CONSIDERATION_ID}:
-        raise IncarPolicyError("the per-candidate DFT-D3 triggers are not BMD's dispersion triggers",
-                               code=BMD_STAGE_MISMATCH_CODE)
-    effect = next(dict(row["incar_effect"]) for row in dispersion.dispersion_method_options(include_incar_effect=True)
-                  if row["value"] == DISPERSION_METHOD)
+    _, moments = mp24_step_incars(cutoff_record, counts=counts)
     return {
-        "step": DISPERSION_STEP,
-        "method": DISPERSION_METHOD,
-        "incar_effect": effect,
-        "trigger_by_dimensionality": {str(d): trigger for d, trigger in sorted(DISPERSION_TRIGGER_DIMENSIONALITIES.items())},
-        "observation": {"method_id": METHOD_ID, "applied_to": "the candidate's step-4 input structure (POSCAR)",
-                        "checked_by": DISPERSION_CHECK_MODULE},
-        "on_analysis_failed": "the step is refused (status 126) and USPEX treats the candidate as failed",
-        "never_on_steps": [step for step in range(1, len(STEP_ROLES) + 1) if step != DISPERSION_STEP],
-        "rule_source": "method_considerations dispersion triggers, as in an ordinary Relaxed Structure",
-        "method_considerations_policy_version": method_considerations.POLICY_VERSION,
-        "lab_decision": {
-            "topic": "DFT-D3 in structure searches",
-            "date": "2026-12-19",
-            "decided_by": "Lee Burton",
-            "rule": "the last ladder relaxation runs DFT-D3(BJ) per candidate when the candidate is 0D or 2D "
-                    "(the Relaxed Structure rule); steps 1-3 and the ranking stay D3-free; the finalist's "
-                    "final static strips D3 (phase-diagram level)",
-        },
+        "start_moments": {str(step): dict(moments) for step in range(1, NUM_STEPS + 1)},
+        "start_moments_source": "pymatgen PBE64Base MAGMOM table, through MP24's input sets",
+        "kspacing": kspacing_policy_record(),
+        "corrections": correction_policy_record(),
     }
 
 
@@ -1111,22 +875,29 @@ def incar_policy_record(
 ) -> dict[str, Any]:
     """JSON-safe record of one search's ladder, for provenance.
 
-    ``plane_wave_cutoff`` is the resolved cutoff record unchanged, in the same
-    form BMD freezes into a Geometry Optimisation stage. ``step_4_incar_source``
-    records that step 4 uses that protocol's pass-1 INCAR settings for
-    screening only (it is not the protocol), and which search-wide tags the
-    search adds to or changes in BMD's generated pass-1 INCAR (KPAR).
-    ``energy_grade`` and ``equivalent_to_bmd_adaptive_relaxation`` mark every
-    energy of the ladder as search-grade; ``step_validity`` is the lab's
-    validity policy and whether it is enforced yet. ``bmd_treatments``
-    (only when BMD applies any) is :func:`treatments_record`.
+    ``plane_wave_cutoff`` is the search's POTCAR record unchanged.
+    ``mp24_steps`` names the r2SCAN standard job each of steps 3-5 runs and
+    which search-wide tags the search adds to or changes in that job's
+    INCAR. ``energy_grade`` and ``equivalent_to_bmd_adaptive_relaxation`` mark
+    every energy of the ladder as search-grade; ``step_validity`` is the
+    lab's validity policy. ``per_candidate`` is :func:`per_candidate_record`.
     """
 
+    from backend.calculations import r2scan_standard
+
     ladder = incar_ladder(cutoff_record, ranks, counts=counts)
-    pass_1, _ = bmd_stage_settings(cutoff_record, counts=counts)
-    step_4 = ladder[3].settings
-    additions = {key: value for key, value in step_4.items() if pass_1.get(key, object()) != value}
-    treatments = treatments_record(cutoff_record, counts=counts)
+    mp24, _ = mp24_step_incars(cutoff_record, counts=counts)
+    mp24_steps = []
+    for step, job in MP24_STEP_JOBS.items():
+        own = mp24[step]
+        shared = ladder[step - 1].settings
+        mp24_steps.append({
+            "step": step,
+            "job": job,
+            "maker": r2scan_standard.ATOMATE2_MAKERS[job],
+            "search_wide_changes": {key: value for key, value in shared.items() if own.get(key, object()) != value},
+            "dropped": sorted(set(own) - set(shared)),
+        })
     return {
         "policy_id": INCAR_POLICY_ID,
         "policy_version": INCAR_POLICY_VERSION,
@@ -1136,13 +907,8 @@ def incar_policy_record(
         "cutoffs": ladder_cutoffs(cutoff_record),
         "energy_grade": SEARCH_ENERGY_GRADE,
         "equivalent_to_bmd_adaptive_relaxation": EQUIVALENT_TO_BMD_ADAPTIVE_RELAXATION,
-        "step_4_incar_source": {
-            "id": PROTOCOL_ID,
-            "version": PROTOCOL_VERSION,
-            "pass": 1,
-            "use": "INCAR settings only; screening relaxation, not the BMD protocol",
-            "search_wide_additions": additions,
-        },
+        "standard": r2scan_standard.protocol_payload(),
+        "mp24_steps": mp24_steps,
         "step_validity": {
             **step_validity_policy_record(),
             "enforced": STEP_VALIDITY_ENFORCED,
@@ -1159,12 +925,14 @@ def incar_policy_record(
             }
             for step in ladder
         ],
-        "bmd_standard_steps": list(BMD_STANDARD_STEPS),
-        "bmd_standard_max_kresol": BMD_STANDARD_MAX_KRESOL,
-        "max_kresol_by_step": {str(step): value for step, value in MAX_KRESOL_BY_STEP.items()},
+        "treatments": {
+            "dft_u": False,
+            "dispersion": False,
+            "spin_orbit": "finalists only (lab decision of 16 Dec 2026)",
+            "spin": "ISPIN 2 on every step, MP24's start moments",
+        },
         "values_needing_lab_decision": dict(VALUES_NEEDING_LAB_DECISION),
-        "per_candidate_dispersion": per_candidate_dispersion_record(),
-        **({"bmd_treatments": treatments} if treatments else {}),
+        "per_candidate": per_candidate_record(cutoff_record, counts=counts),
     }
 
 
@@ -1180,41 +948,36 @@ def _incar_value(value) -> str:
 
 
 __all__ = [
-    "DISPERSION_METHOD",
-    "DISPERSION_STEP",
-    "DISPERSION_TRIGGER_DIMENSIONALITIES",
-    "per_candidate_dispersion_record",
-    "BMD_EQUIVALENT_KRESOL",
     "BMD_STAGE_MISMATCH_CODE",
-    "BMD_STANDARD_MAX_KRESOL",
-    "BMD_STATIC_MAX_KRESOL",
-    "MAX_KRESOL_BY_STEP",
-    "BMD_STANDARD_STEPS",
+    "CORRECTED_VASP_ERRORS",
+    "CORRECTION_HANDLERS",
+    "CORRECTION_STEPS",
+    "CUSTODIAN_CHECK_MODULE",
     "DEFAULT_RANKS_PER_RELAXATION",
     "EARLY_STEP_ENCUT_MULTIPLIER",
     "ENCUT_BELOW_ENMAX_CODE",
-    "KPAR_BY_STEP",
+    "EQUIVALENT_TO_BMD_ADAPTIVE_RELAXATION",
     "FORBIDDEN_KEYS",
     "INCAR_POLICY_ID",
     "INCAR_POLICY_VERSION",
     "INVALID_CUTOFF_RECORD_CODE",
     "IncarPolicyError",
+    "KPAR_BY_STEP",
+    "KSPACING_CHECK_MODULE",
+    "KSPACING_FIRST_STEP_VALUE",
+    "KSPACING_STEPS",
     "LAB_DECISIONS",
     "LadderStep",
     "MANUAL_STEPS",
-    "NONCOLLINEAR_EXECUTABLE",
+    "MP24_START_MOMENTS_CODE",
+    "MP24_STEP_JOBS",
+    "NOT_REPRODUCED_HANDLERS",
     "NUM_STEPS",
     "OUTPUT_ONLY_STATIC_KEYS",
+    "PER_CANDIDATE_KEYS",
     "POTCAR_ENMAX_MISMATCH_CODE",
-    "RANKING_IONIC",
     "RANKING_ISMEAR",
-    "EQUIVALENT_TO_BMD_ADAPTIVE_RELAXATION",
     "SEARCH_ENERGY_GRADE",
-    "COMPOSITION_TREATMENTS",
-    "STANDARD_EXECUTABLE",
-    "TREATMENT_UNSUPPORTED_CODE",
-    "BmdStageInputs",
-    "bmd_stage_inputs",
     "STEP_ROLES",
     "STEP_SOURCES",
     "STEP_VALIDITY",
@@ -1222,19 +985,23 @@ __all__ = [
     "STEP_VALIDITY_ENFORCED_BY",
     "STEP_VALIDITY_VERIFIED_ON_POWER",
     "VALUES_NEEDING_LAB_DECISION",
-    "bmd_stage_settings",
+    "correction_policy_record",
     "early_step_encut",
     "incar_ladder",
     "incar_policy_record",
     "incar_texts",
+    "kspacing_policy_record",
     "ladder_cutoffs",
+    "mp24_input_set_generator",
+    "mp24_step_incars",
+    "mp24_step_stage",
+    "per_candidate_record",
     "render_incar",
     "require_encut_covers_enmax",
     "require_potcars_match_cutoff_record",
     "require_spec_matches_ladder",
     "search_cutoff_record",
     "search_wide_settings",
-    "treatments_record",
     "validate_parallel_tags",
     "write_incar_files",
 ]

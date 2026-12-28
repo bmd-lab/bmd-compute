@@ -218,36 +218,6 @@ def resolve_default_treatments(
     )
 
 
-def resolve_composition_treatments(
-    structure,
-    base_workflow: WorkflowSpec,
-    *,
-    desired_output: str | None = None,
-) -> ResolvedDefaultWorkflow:
-    """
-    Resolve only the composition-level automatic treatments (structure search).
-
-    A structure search shares one INCAR set across every candidate, so it may
-    carry only what depends on the composition alone: spin polarisation from
-    the element screen (``spin.composition_screen``, applied to every stage
-    when the composition contains a screen element), DFT+U and SOC, by the
-    same rules and generators as :func:`resolve_default_treatments`. No
-    structure-dependent rule is evaluated: no bonded-connectivity DFT-D3 (so
-    the cell passed in, for example a placeholder of the formula unit, cannot
-    trigger it) and no always-on spin, which a finalist receives from the
-    ordinary calculation of its structure. Lab decision (Lee Burton, Dec 2026):
-    searches keep the element-screen spin; finalists are always spin-polarised.
-    """
-
-    from backend.calculations.method_considerations import (
-        composition_method_consideration_payload,
-    )
-
-    normalized_base = validate_workflow_spec(base_workflow)
-    payload = composition_method_consideration_payload(structure, workflow=normalized_base)
-    return _resolve_from_payload(normalized_base, payload, desired_output=desired_output)
-
-
 def _resolve_from_payload(
     normalized_base: WorkflowSpec,
     payload: Mapping[str, Any],
@@ -315,15 +285,6 @@ def _resolve_from_payload(
             stages, treatment = _apply_spin_polarisation(stages)
             if treatment is not None:
                 applied.append(treatment)
-    elif SPIN_COMPOSITION_SCREEN_CONSIDERATION_ID in consideration_ids:
-        # Composition-level resolution (structure search): the element screen
-        # applies spin to every stage, as policy v1-v7 did.
-        stages, treatment = _apply_spin_polarisation(
-            stages,
-            consideration_id=SPIN_COMPOSITION_SCREEN_CONSIDERATION_ID,
-        )
-        if treatment is not None:
-            applied.append(treatment)
 
     dispersion_consideration_id = next(
         (
@@ -579,8 +540,6 @@ def automatic_default_treatment_policy() -> dict[str, Any]:
 
 def _apply_spin_polarisation(
     stages: Iterable[StageSpec],
-    *,
-    consideration_id: str = SPIN_CONSIDERATION_ID,
 ) -> tuple[tuple[StageSpec, ...], AppliedDefaultTreatment | None]:
     resolved_stages: list[StageSpec] = []
     stage_applications: list[dict[str, Any]] = []
@@ -589,7 +548,7 @@ def _apply_spin_polarisation(
         _validate_automatic_stage(
             resolved,
             modifier=Modifier.SPIN_POLARIZED,
-            consideration_id=consideration_id,
+            consideration_id=SPIN_CONSIDERATION_ID,
         )
         resolved_stages.append(resolved)
         stage_applications.append(_stage_application(index, resolved))
@@ -597,7 +556,7 @@ def _apply_spin_polarisation(
     if not stage_applications:
         return tuple(resolved_stages), None
     return tuple(resolved_stages), AppliedDefaultTreatment(
-        consideration_id=consideration_id,
+        consideration_id=SPIN_CONSIDERATION_ID,
         modifier=Modifier.SPIN_POLARIZED,
         display_name=modifier_display_name(Modifier.SPIN_POLARIZED),
         stage_indices=tuple(application["stage_index"] for application in stage_applications),
@@ -727,8 +686,6 @@ def _spin_screen_elements(payload: Mapping[str, Any]) -> tuple[str, ...]:
         if consideration.get("id") == SPIN_CONSIDERATION_ID:
             evidence = consideration.get("observed_evidence") or {}
             return tuple(str(element) for element in evidence.get("spin_screen_elements") or ())
-        if consideration.get("id") == SPIN_COMPOSITION_SCREEN_CONSIDERATION_ID:
-            return tuple(str(element) for element in consideration.get("trigger_elements") or ())
     return ()
 
 
@@ -947,6 +904,5 @@ __all__ = [
     "SPIN_PHONONS_NOT_APPLIED_CODE",
     "SPIN_PHONONS_NOT_APPLIED_REASON",
     "automatic_default_treatment_policy",
-    "resolve_composition_treatments",
     "resolve_default_treatments",
 ]

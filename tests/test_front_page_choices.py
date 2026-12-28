@@ -170,9 +170,12 @@ def test_out_of_scope_compositions_are_refused_by_the_spec(client, formula, code
 
 @pytest.mark.parametrize("formula", ["Au", "Fe2O3", "WO2", "Bi2Se3"])
 def test_compositions_bmd_treats_automatically_are_planned(client, formula):
+    # Admission v5 / INCAR policy 6: these compositions are searched with the MP24 standard
+    # (v1.11.0, feb3628: "BMD's automatic treatments" of the composition).
     response = client.post("/predict", data={"formula": formula})
     assert response.status_code == 200
-    assert "BMD's automatic treatments" in response.context["prediction"]["plan"]["search"]["theory"]
+    theory = response.context["prediction"]["plan"]["search"]["theory"]
+    assert "BMD r2SCAN standard (MP24)" in theory and "no DFT+U or DFT-D3" in theory
 
 
 def test_preview_offers_no_pressure_and_ignores_a_posted_one(client):
@@ -295,12 +298,29 @@ def test_preview_plan_is_built_from_the_spec_defaults(formula):
     assert plan["scope"] == admission.admission_scope_record()
     assert [row["kresol"] for row in plan["search"]["ladder"]] == list(spec.kresol_start)
     assert [row["role"] for row in plan["search"]["ladder"]] == list(incar_policy.STEP_ROLES)
+    # INCAR policy 6: steps 1-2 at the early cutoff, steps 3-5 at MP24's 680 eV with per-candidate KSPACING
+    # (v1.11.0, feb3628: BMD's relaxation and ranking cutoffs, KresolStart meshes on every step).
     cutoffs = incar_policy.ladder_cutoffs(incar_policy.search_cutoff_record(spec.elements))
     assert [row["encut_ev"] for row in plan["search"]["ladder"]] == [
-        cutoffs["early"], cutoffs["early"], cutoffs["relaxation"], cutoffs["relaxation"], cutoffs["ranking"],
+        cutoffs["early"], cutoffs["early"], cutoffs["mp24"], cutoffs["mp24"], cutoffs["mp24"],
+    ]
+    assert [row["kspacing"] for row in plan["search"]["ladder"]] == [
+        None, None, {"source": "first job, no previous gap", "value": 0.22},
+        *({"source": "previous step's band gap", "from_step": n,
+           "rule": incar_policy.kspacing_policy_record()["steps"][str(n + 1)]["rule"]} for n in (3, 4)),
     ]
     assert (plan["refinement"]["selection"]["energy_margin_mev_per_atom"]
             == search_defaults_record()["finalist_energy_margin_mev_per_atom"])
+
+
+def test_the_ladder_shows_kspacing_on_the_mp24_steps(client):
+    # INCAR policy 6: the page must not show USPEX's KresolStart for steps whose mesh it does not set.
+    text = client.post("/predict", data={"formula": "Si"}).text
+    assert "KSPACING 0.22 /&Aring;" in text
+    assert "KSPACING from step 3&#39;s band gap (per candidate)" in text or \
+        "KSPACING from step 3's band gap (per candidate)" in text
+    assert "k-point resolution 0.12 &times; 2&pi;/&Aring;" in text
+    assert "k-point resolution 0.08" not in text
 
 
 def test_preview_module_defines_no_scientific_defaults_of_its_own():

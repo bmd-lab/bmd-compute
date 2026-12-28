@@ -13,8 +13,14 @@ Environment:
                                    "fail": {"CalcFold2:2": exit_code},
                                    "hang": ["CalcFold1:1"],
                                    "ignore_term": ["CalcFold3:1"],
-                                   "variant": {"CalcFold1:4": "nsw"}}
+                                   "variant": {"CalcFold1:4": "nsw"},
+                                   "gap": {"CalcFold1:3": 1.0, "*": 0.0},
+                                   "messages": {"CalcFold1:5": [["DENTET"], []]}}
     FAKE_SRUN_FIXTURES directory holding fake_vasp_outputs.py
+"gap" (eV; "*" for every key) makes the outputs carry that band gap and
+record the INCAR's KSPACING in vasprun.xml (fake_vasp_outputs ``gap``).
+"messages" lists, for the 1st, 2nd, ... run of a key, the lines printed to
+stdout (VASP's messages that Custodian's VaspErrorHandler reads).
 "variant" picks the output written for a step that exits 0 (see
 fake_vasp_outputs.py; default "valid"). An INCAR line "NELM = 3" (the
 validity probe's injection) gives the "nelm" variant.
@@ -86,6 +92,13 @@ def main():
         while True:
             time.sleep(1)
     time.sleep(control.get("sleep", 0.2))
+    counter = Path(os.environ["FAKE_SRUN_RECORDS"]) / f"runs-{key.replace(':', '_')}"
+    run = int(counter.read_text()) + 1 if counter.exists() else 1
+    counter.write_text(str(run))
+    record["run"] = run
+    messages = control.get("messages", {}).get(key, [])
+    for line in (messages[run - 1] if run <= len(messages) else []):
+        print(line, flush=True)
 
     code = int(control.get("fail", {}).get(key, 0))
     if code == 0:
@@ -97,7 +110,14 @@ def main():
         incar = (cwd / "INCAR").read_text()
         if any(line.replace(" ", "") == "NELM=3" for line in incar.splitlines()):
             variant = "nelm"  # like VASP, the SCF loop stops at the injected NELM
-        write_outputs(cwd, step, energy, variant, label=f"relaxed-step-{step}")
+        gaps = control.get("gap", {})
+        gap = gaps.get(key, gaps.get("*"))
+        kspacing = None
+        for line in incar.splitlines():
+            name, _, value = line.partition("=")
+            if name.strip().upper() == "KSPACING":
+                kspacing = float(value.split("#")[0].split("!")[0])
+        write_outputs(cwd, step, energy, variant, label=f"relaxed-step-{step}", gap=gap, kspacing=kspacing)
     record["end"] = time.time()
     record["exit"] = code
     save()

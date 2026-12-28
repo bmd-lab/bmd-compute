@@ -3,33 +3,25 @@
 ``spec.StructureSearchSpec`` checks that a search request is well formed.
 This module decides the narrower question of whether bmd-compute *supports*
 it. The scope is the lab decision of 6 Nov 2026: fixed-composition,
-ambient-pressure PBE searches. Version 4 accepts only:
+ambient-pressure searches. Version 5 accepts only:
 
 - ``calculationType = 300`` (fixed-composition 3D bulk crystal search);
-- PBE, without a user-requested spin setting (``spin_polarized`` stays
-  false: spin is BMD's automatic decision, as in a Desired Output);
+- the search specification's ``PBE`` theory (the PBE_64 POTCAR family,
+  MP24 symbols), without a user-requested spin setting (``spin_polarized``
+  stays false: every step is spin-polarised by the standard itself);
 - zero external pressure (``ExternalPressure = 0``);
 - at most ``MAX_ELEMENTS`` elements, ``MAX_CELL_ATOMS`` atoms per cell and
   ``MAX_GENERATIONS`` generations (provisional v1 support limits);
-- exactly one ``KresolStart`` value per step of the screening ladder, with
-  steps 4 and 5 at BMD's k-point density (``incar_policy.require_spec_matches_ladder``);
+- exactly one ``KresolStart`` value per step of the screening ladder
+  (``incar_policy.require_spec_matches_ladder``);
 - elements that have a BMD POTCAR mapping (``potcar.bmd_potcar_symbol``).
 
-No composition is refused for the automatic treatments BMD would apply to
-it. BMD's composition-level treatments (spin polarisation, DFT+U, SOC;
-``docs/methodology.md`` section 2) are carried by the search's INCARs and
-launch bridge exactly as BMD applies them (``incar_policy``, version 3);
-version 2 refused all three and version 3 refused spin and DFT+U. If BMD's
-treatment of a composition cannot be reproduced in shared INCARs, the plan
-is refused by ``incar_policy`` with code ``treatment_not_reproducible``
-instead of being searched with a different Hamiltonian.
-The treatments come from ``default_treatments.resolve_composition_treatments``
-(composition level only: element-screen spin, DFT+U, SOC; never always-on
-spin or the connectivity DFT-D3).
-
-The DFT-D3 dispersion trigger depends on a structure's bonded
-connectivity, which a search does not have in advance; it is not evaluated
-here (see ``docs/structure_search.md``).
+Every admitted search runs the BMD r2SCAN standard (``incar_policy``,
+version 6): PBEsol screening, then MP24's PBEsol pre-relaxation, r2SCAN
+relaxation and r2SCAN ranking static, spin-polarised, with no DFT+U and no
+DFT-D3; SOC reaches finalists only. No composition is refused for a
+treatment, because the standard applies none that depends on the
+composition.
 
 Every rejection raises :class:`StructureSearchAdmissionError` with a message
 that names the reason, and a ``diagnostic["code"]`` from this module.
@@ -54,7 +46,10 @@ ADMISSION_POLICY_ID = "bmd_compute.structure_search_admission"
 # SOC treatment (incar_policy version 2) instead of being rejected.
 # Version 4: compositions BMD spin-polarises or applies DFT+U to are accepted
 # too and carry those treatments (incar_policy version 3).
-ADMISSION_POLICY_VERSION = 4
+# Version 5 (BMD standard 3, r2SCAN spec PR 6): every search runs the MP24
+# r2SCAN standard (incar_policy version 6), with no composition-level
+# treatments; KresolStart is checked for its count only.
+ADMISSION_POLICY_VERSION = 5
 
 # Provisional v1 support limits (bmd-compute proposals, not lab decisions).
 MAX_ELEMENTS = 4
@@ -172,9 +167,6 @@ def require_admissible_search(spec: StructureSearchSpec) -> StructureSearchSpec:
             elements=unmapped,
         )
 
-    # Compositions BMD treats automatically (spin polarisation, DFT+U, SOC) are admitted:
-    # the INCAR ladder and the launch bridge apply BMD's treatments (incar_policy.treatments_record).
-
     return spec
 
 
@@ -201,12 +193,12 @@ def admission_scope_record() -> dict:
         "spin_polarized": False,
         "external_pressure_gpa": 0.0,
         "composition_screens": [],
-        "applied_treatments": [
-            "BMD's automatic treatments of the composition (spin polarisation, DFT+U, SOC), from "
-            "default_treatments.resolve_composition_treatments, on the steps BMD applies them to "
-            "(incar_policy.treatments_record); SOC reaches finalists only, not the search ranking",
-        ],
-        "not_screened": ["DFT-D3 dispersion (depends on a structure's bonded connectivity)"],
+        "method": (
+            "the BMD r2SCAN standard (MP24, incar_policy version 6): PBEsol screening, then MP24's PBEsol "
+            "pre-relaxation, r2SCAN relaxation and r2SCAN ranking static; spin-polarised on every step"
+        ),
+        "applied_treatments": [],
+        "not_applied": ["DFT+U", "DFT-D3 dispersion", "SOC (finalists only)"],
         "limits": {
             "max_elements": MAX_ELEMENTS,
             "max_cell_atoms": MAX_CELL_ATOMS,

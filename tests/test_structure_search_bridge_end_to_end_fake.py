@@ -661,6 +661,29 @@ def test_concurrent_bridges_get_distinct_request_ids(rig):
     assert len(ids) == len(set(ids)) == 12
 
 
+def test_the_heartbeat_stays_fresh_while_several_steps_finish_together(rig, monkeypatch):
+    # Each step's evidence commit is slowed to 1.5 s (fsyncs on a busy disk). Four steps end together and are
+    # finished in one pass of the loop: 6 s in all, longer than the bridges' 3 s heartbeat limit. Before the
+    # loop beat between steps, a waiting bridge took the launcher as lost (121) and its step's result was lost.
+    from backend.structure_search.bridge import evidence_archive
+
+    commit = evidence_archive.commit
+
+    def slow_commit(*args, **kwargs):
+        time.sleep(1.5)
+        return commit(*args, **kwargs)
+
+    monkeypatch.setattr(evidence_archive, "commit", slow_commit)
+    rig.set_control({"sleep": 0.05})
+    event = rig.start_launcher_thread(rig.settings(max_parallel=4))
+    bridges = [rig.start_bridge(rig.calcfold(f"CalcFold{i}"), heartbeat=3) for i in range(1, 5)]
+    for bridge in bridges:
+        bridge.communicate(timeout=60)
+    rig.join(event)
+    assert [bridge.returncode for bridge in bridges] == [0] * 4
+    assert sorted(done["status"] for done in rig.done_files()) == ["0"] * 4
+
+
 # -- step validity through the bridge (USPEX integration step 2) ------------------
 
 

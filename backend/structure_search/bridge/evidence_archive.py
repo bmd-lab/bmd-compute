@@ -149,15 +149,21 @@ def build_record(*, request_id: str, step: int, calcfold: Path, created: int | N
                  popen: float | None = None, popen_monotonic: float | None = None,
                  returned: Mapping[str, Any] | None = None, input_incar: Mapping[str, Any] | None = None,
                  incar_appended: str | None = None,
-                 dispersion_decision: Mapping[str, Any] | None = None) -> dict[str, Any]:
+                 kspacing_decision: Mapping[str, Any] | None = None,
+                 corrections: list[Mapping[str, Any]] | None = None,
+                 next_kspacing: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """The record of one step. Pure: everything it holds is passed in.
 
     ``launch.popen`` and ``launch.popen_monotonic`` are the wall-clock and monotonic times just before the
     step's process was started, and ``launch.returned`` the launcher's ``srun_returned`` observation (None if
     the process never exited). ``input_incar`` (the INCAR's facts) and ``launch.incar_appended`` (the
     per-candidate lines the launcher appended, if any: MAGMOM, and IVDW under INCAR policy v5) were added the
-    same way, and so was ``launch.dispersion_decision`` (the per-candidate DFT-D3 decision of the last
-    relaxation: observation, trigger, applied, INCAR effect). These keys are additive
+    same way, and so was ``launch.dispersion_decision`` (INCAR policy v5 only, no longer written: the
+    per-candidate DFT-D3 decision of the last relaxation: observation, trigger, applied, INCAR effect;
+    the search's Methods text still reads it from such records). INCAR policy 6 adds ``launch.kspacing_decision``
+    (where this step's KSPACING came from), ``launch.corrections`` (each Custodian check of the step's runs:
+    corrections, backups, logs; the record's ``step_log`` is then the final run's) and ``launch.next_kspacing``
+    (the next step's KSPACING computed from this step). These keys are additive
     within schema version 1: records written before them have none of them, and readers must accept both.
     """
 
@@ -181,8 +187,12 @@ def build_record(*, request_id: str, step: int, calcfold: Path, created: int | N
                    "popen_monotonic": None if popen_monotonic is None else round(popen_monotonic, 6),
                    "returned": None if returned is None else dict(returned),
                    **({"incar_appended": incar_appended} if incar_appended else {}),
-                   **({"dispersion_decision": json.loads(json.dumps(dispersion_decision))}
-                      if dispersion_decision else {})},
+                   **({"kspacing_decision": json.loads(json.dumps(kspacing_decision, default=str))}
+                      if kspacing_decision else {}),
+                   **({"corrections": json.loads(json.dumps(list(corrections), default=str))}
+                      if corrections else {}),
+                   **({"next_kspacing": json.loads(json.dumps(next_kspacing, default=str))}
+                      if next_kspacing else {})},
         "step_log": dict(step_log) if step_log is not None else None,
         "validity": None if validity is None else json.loads(json.dumps(validity, default=str)),
         "validity_record_line_sha256": (None if validity_record_line is None
@@ -191,6 +201,7 @@ def build_record(*, request_id: str, step: int, calcfold: Path, created: int | N
         "output_structure": dict(output_structure),
         **({"input_incar": dict(input_incar)} if input_incar is not None else {}),
         "final_relaxed_structure": bool(step == 5 and classification == "valid"
+                                        and not (validity or {}).get("corrections_failed")
                                         and output_structure.get("archived")),
     }
 

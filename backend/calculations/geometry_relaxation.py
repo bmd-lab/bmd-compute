@@ -74,6 +74,7 @@ from typing import Any, Mapping, Sequence
 
 from backend.calculations.models import Modifier, StageSpec, StageType, WorkflowSpec
 from backend.calculations.potcar_enmax_metadata import (
+    DEFAULT_SYMBOL_SET,
     METADATA_SCHEMA,
     METADATA_SCHEMA_VERSION,
     metadata_digest,
@@ -357,10 +358,15 @@ def resolved_encut(enmax_values: Sequence[float]) -> int:
     return int(steps) * CUTOFF_INCREMENT_EV
 
 
-def load_enmax_metadata(functional: str) -> dict[str, Any]:
-    """The committed ENMAX metadata for ``functional``; fails clearly if absent."""
+def load_enmax_metadata(functional: str, symbol_set: str = DEFAULT_SYMBOL_SET) -> dict[str, Any]:
+    """The committed ENMAX metadata for ``functional`` and ``symbol_set``; fails clearly if absent.
 
-    path = metadata_path(functional)
+    ``symbol_set`` selects the file (``potcar_enmax_metadata.metadata_path``):
+    the default is atomate2's generator symbols; structure searches use
+    ``"mp24"`` (``structure_search.potcar.POTCAR_SYMBOL_SET``).
+    """
+
+    path = metadata_path(functional, symbol_set)
     try:
         text = path.read_text(encoding="utf-8")
     except OSError:
@@ -394,10 +400,17 @@ def _parsed_metadata(text: str, functional: str) -> dict[str, Any]:
     return metadata
 
 
-def resolve_cutoff_record(symbols: Sequence[str], *, functional: str) -> dict[str, Any]:
-    """The frozen cutoff record for the POTCAR symbols a generator selected."""
+def resolve_cutoff_record(
+    symbols: Sequence[str], *, functional: str, symbol_set: str = DEFAULT_SYMBOL_SET
+) -> dict[str, Any]:
+    """The frozen cutoff record for the POTCAR symbols a generator selected.
 
-    metadata = load_enmax_metadata(functional)
+    The ENMAX values come from the metadata file of ``symbol_set`` (see
+    :func:`load_enmax_metadata`). The record names the set only when it is
+    not the default, so records of the default set are unchanged.
+    """
+
+    metadata = load_enmax_metadata(functional, symbol_set)
     entries = metadata["potcars"]
     missing = [symbol for symbol in symbols if symbol not in entries]
     if not symbols or missing:
@@ -433,6 +446,7 @@ def resolve_cutoff_record(symbols: Sequence[str], *, functional: str) -> dict[st
             "schema_version": METADATA_SCHEMA_VERSION,
             "digest": metadata_digest(metadata),
             "synthetic": bool(metadata.get("synthetic")),
+            **({"symbol_set": symbol_set} if symbol_set != DEFAULT_SYMBOL_SET else {}),
         },
     }
 

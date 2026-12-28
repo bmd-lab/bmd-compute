@@ -109,14 +109,17 @@ def test_plan_has_every_required_section():
     assert [row["step"] for row in ladder["steps"]] == [1, 2, 3, 4, 5]
     assert ladder["policy_id"] == incar_policy.INCAR_POLICY_ID
     assert sorted(record["incar_files"]) == [f"INCAR_{n}" for n in range(1, 6)]
-    assert [row["symbol"] for row in record["potcar"]["elements"]] == ["Mg", "Si", "O"]
+    # MP24 POTCARs (INCAR policy 6; v1.11.0, feb3628, used Mg).
+    assert [row["symbol"] for row in record["potcar"]["elements"]] == ["Mg_pv", "Si", "O"]
+    assert record["potcar"]["symbol_set"] == "mp24"
     for row in record["potcar"]["elements"]:
         assert {"TITEL", "ENMAX", "dataset_sha256", "staged_at_execution_as"} <= set(row)
     assert record["potcar"]["contains_potcar_contents"] is False
     assert record["potcar"]["functional"] == "PBE_64"
     assert [row["kresol"] for row in record["kpoints"]["steps"]] == [0.12, 0.10, 0.08, 0.04, 0.020]
-    assert record["kpoints"]["steps"][3]["bmd_policy_bound"]["max_kresol"] == incar_policy.BMD_STANDARD_MAX_KRESOL
-    assert record["kpoints"]["steps"][0]["bmd_policy_bound"] is None
+    # Policy 6: steps 3-5 are replaced by per-candidate KSPACING (v1.11.0 recorded a KresolStart bound on 4-5).
+    for row in record["kpoints"]["steps"]:
+        assert ("replaced_by" in row) == (row["step"] in incar_policy.KSPACING_STEPS)
     assert "structure_search_defaults" in record["kpoints"]["steps"][0]["source"]
     assert record["candidate_validity"]["policy_id"] == step_validity.STEP_VALIDITY_POLICY_ID
     assert record["candidate_validity"]["enforced"] is True
@@ -368,7 +371,8 @@ def test_no_potcar_contents_anywhere(tmp_path):
     prepare_search_directory(plan, tmp_path / "search", bridge_path=BRIDGE)
     tree = _tree(tmp_path / "search")
     assert not any(Path(name).name.startswith("POTCAR_") or Path(name).name == "POTCAR" for name in tree)
-    assert tree["POTCAR.spec"].decode().splitlines() == ["Mg", "Si", "O"]
+    # MP24 POTCARs (INCAR policy 6); v1.11.0 (feb3628) staged "Mg".
+    assert tree["POTCAR.spec"].decode().splitlines() == ["Mg_pv", "Si", "O"]
     for data in tree.values():
         for marker in (b"VRHFIN", b"PSCTR", b"POMASS", b"END of PSCTR", b"Description"):
             assert marker not in data

@@ -345,7 +345,8 @@ SEARCH_DEFAULTS_POLICY_ID = "bmd_compute.structure_search_defaults"
 # Version 2 (8 Dec 2026): numGenerations defaults to USPEX's documented 100
 # (version 1 proposed 50). No other default changed.
 # Version 3 (16 Dec 2026): step 5's KresolStart is 0.020, BMD's static k-point
-# standard (incar_policy.MAX_KRESOL_BY_STEP). No other default changed.
+# standard (the bound incar_policy enforced on steps 4-5 until INCAR policy 6).
+# No other default changed.
 SEARCH_DEFAULTS_POLICY_VERSION = 4
 SEARCH_DEFAULTS_STATUS = "provisional"
 
@@ -360,10 +361,12 @@ DEFAULT_MAX_CELL_ATOMS = 20
 # cell, the manual's fixed-composition rule ("the total number of atoms").
 DEFAULT_NUM_GENERATIONS = 100
 # One KresolStart value per step of the five-step screening ladder
-# (incar_policy.NUM_STEPS; units 2 pi / A). Step 4 meets BMD's relaxation
-# k-point density (0.04) and step 5 BMD's static k-point standard (0.020;
-# incar_policy.MAX_KRESOL_BY_STEP); steps 1-3 are coarser screening meshes
-# (the progression of the student's Mg2SiO4 example).
+# (incar_policy.NUM_STEPS; units 2 pi / A); USPEX requires one per step.
+# Steps 1-2 run on these meshes. From INCAR policy 6 steps 3-5 run on MP24's
+# KSPACING, written per candidate by the launch bridge, which sets USPEX's
+# KPOINTS aside, so their values here (unchanged: 0.08, 0.04, 0.020, the
+# progression of the student's Mg2SiO4 example up to BMD's former static
+# k-point standard) do not reach VASP.
 DEFAULT_KRESOL_START = (0.12, 0.10, 0.08, 0.04, 0.020)
 # Explicit walltime of the search allocation (7 days). There is no automatic
 # estimate for a search.

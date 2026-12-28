@@ -17,6 +17,16 @@ the test. ``variant`` produces the failure modes:
     "missing_contcar"  no CONTCAR
     "bad_contcar"      CONTCAR is not a structure
     "no_energy"        vasprun.xml final step without e_fr_energy
+
+``gap`` (eV, optional) adds two k-points' eigenvalues and occupations to
+the final ionic step and an ``E-fermi`` line to OUTCAR, so pymatgen reads
+that band gap. 0 gives a metal: a band crosses the Fermi level between the
+two k-points (``BandStructure.is_metal``), and the highest occupied and
+lowest empty levels coincide (``Vasprun.eigenvalue_band_properties``, read
+by Custodian's ``KspacingMetalHandler``). ``kspacing`` is written into the
+vasprun.xml INCAR record, as VASP records the KSPACING it ran with. Both
+are for INCAR policy 6's mesh and Custodian tests; without them the files
+are as before.
 """
 
 from pathlib import Path
@@ -24,7 +34,48 @@ from pathlib import Path
 STEP_LIMITS = {1: (65, 60), 2: (55, 60), 3: (65, 60), 4: (99, 200), 5: (0, 200)}
 
 
-def vasprun_xml(*, nsw, nelm, ionic_scsteps, energies, a=3.0, ibrion=2, isif=3, truncated=False):
+GAP_VBM = -1.0  # eV: the highest occupied level of an insulator of the ``gap`` option
+
+
+def _levels(gap):
+    """Per k-point (energy, occupation) of the ``gap`` option's four bands."""
+
+    if gap == 0:  # band 2 crosses the Fermi level (-1.0); its top meets band 3's bottom
+        return [[(-5.0, 1.0), (-1.2, 1.0), (-0.8, 0.0), (3.0, 0.0)],
+                [(-5.0, 1.0), (-0.8, 1.0), (1.0, 0.0), (3.0, 0.0)]]
+    return [[(-5.0, 1.0), (GAP_VBM - 0.2, 1.0), (GAP_VBM + gap + 0.5, 0.0), (GAP_VBM + gap + 4.0, 0.0)],
+            [(-5.0, 1.0), (GAP_VBM, 1.0), (GAP_VBM + gap, 0.0), (GAP_VBM + gap + 4.0, 0.0)]]
+
+
+def fermi_level(gap):
+    return -1.0 if gap == 0 else GAP_VBM + gap / 2
+
+
+def _eigenvalues(gap):
+    rows = "".join(
+        f"       <set comment=\"kpoint {index}\">\n"
+        + "".join(f"        <r> {energy:12.4f} {occupation:8.4f} </r>\n" for energy, occupation in levels)
+        + "       </set>\n"
+        for index, levels in enumerate(_levels(gap), start=1)
+    )
+    return f'''   <eigenvalues>
+    <array>
+     <dimension dim="1">band</dimension>
+     <dimension dim="2">kpoint</dimension>
+     <dimension dim="3">spin</dimension>
+     <field>eigene</field>
+     <field>occ</field>
+     <set>
+      <set comment="spin 1">
+{rows}      </set>
+     </set>
+    </array>
+   </eigenvalues>
+'''
+
+
+def vasprun_xml(*, nsw, nelm, ionic_scsteps, energies, a=3.0, ibrion=2, isif=3, truncated=False, gap=None,
+                kspacing=None):
     def structure(name):
         return f'''  <structure name="{name}">
    <crystal>
@@ -46,7 +97,8 @@ def vasprun_xml(*, nsw, nelm, ionic_scsteps, energies, a=3.0, ibrion=2, isif=3, 
   </structure>
 '''
     calcs = []
-    for n_sc, energy in zip(ionic_scsteps, energies):
+    for index, (n_sc, energy) in enumerate(zip(ionic_scsteps, energies)):
+        eigen = _eigenvalues(gap) if gap is not None and index == len(energies) - 1 else ""
         sc = "".join(f'''   <scstep>
     <energy>
      <i name="e_fr_energy">  {energy:.8f} </i>
@@ -69,7 +121,7 @@ def vasprun_xml(*, nsw, nelm, ionic_scsteps, energies, a=3.0, ibrion=2, isif=3, 
     <i name="e_wo_entrp">  {energy:.8f} </i>
     <i name="e_0_energy">  {energy:.8f} </i>
    </energy>
-  </calculation>
+{eigen}  </calculation>
 ''')
     text = f'''<?xml version="1.0" encoding="ISO-8859-1"?>
 <modeling>
@@ -86,16 +138,16 @@ def vasprun_xml(*, nsw, nelm, ionic_scsteps, energies, a=3.0, ibrion=2, isif=3, 
   <i type="int" name="NELM">    {nelm}</i>
   <i type="int" name="IBRION">     {ibrion}</i>
   <i type="int" name="ISIF">     {isif}</i>
- </incar>
+{"" if kspacing is None else f'  <i name="KSPACING">      {kspacing}</i>{chr(10)}'} </incar>
  <kpoints>
   <generation param="Gamma">
    <v type="int" name="divisions">       2        2        2 </v>
   </generation>
   <varray name="kpointlist" >
    <v>       0.00000000       0.00000000       0.00000000 </v>
-  </varray>
+{"" if gap is None else "   <v>       0.50000000       0.00000000       0.00000000 </v>" + chr(10)}  </varray>
   <varray name="weights" >
-   <v>       1.00000000 </v>
+{"   <v>       1.00000000 </v>" if gap is None else "   <v>       0.50000000 </v>" + chr(10) + "   <v>       0.50000000 </v>"}
   </varray>
  </kpoints>
  <parameters>
@@ -148,7 +200,8 @@ def _remove_e_fr(text: str) -> str:
     return head + tail[end:]
 
 
-def write_outputs(folder: Path, step: int, energy: float, variant: str = "valid", label: str = "") -> None:
+def write_outputs(folder: Path, step: int, energy: float, variant: str = "valid", label: str = "", *,
+                  gap: float | None = None, kspacing: float | None = None) -> None:
     folder = Path(folder)
     nsw, nelm = STEP_LIMITS.get(step, (10, 60))
     if variant == "nsw":
@@ -163,7 +216,7 @@ def write_outputs(folder: Path, step: int, energy: float, variant: str = "valid"
     energies = [energy + 0.1 * (ionic - 1 - i) for i in range(ionic)]
     if variant == "nan":
         energies[-1] = float("nan")
-    text = vasprun_xml(nsw=nsw, nelm=nelm, ionic_scsteps=scsteps, energies=energies)
+    text = vasprun_xml(nsw=nsw, nelm=nelm, ionic_scsteps=scsteps, energies=energies, gap=gap, kspacing=kspacing)
     if variant == "truncated":
         text = text[: len(text) // 2]
     if variant == "no_energy":
@@ -171,11 +224,22 @@ def write_outputs(folder: Path, step: int, energy: float, variant: str = "valid"
     if variant != "missing_vasprun":
         (folder / "vasprun.xml").write_text(text)
     outcar = [" vasp.6.4.2 fake OUTCAR"]
+    if gap is not None:  # the header lines pymatgen's Outcar parser requires
+        outcar += [" running on    4 total cores",
+                   "   k-points           NKPTS =      2   k-points in BZ     NKDIM =      2   "
+                   "number of bands    NBANDS=      4",
+                   "   total plane-waves  NPLWV =   1000", "   IBRION =      2    ionic relax",
+                   "", "", "", "-" * 104, "", "", "",
+                   " k-point   1 :   0.0000 0.0000 0.0000  plane waves:     500",
+                   " k-point   2 :   0.5000 0.0000 0.0000  plane waves:     500",
+                   "", " maximum and minimum number of plane-waves per node :       500      500"]
     if variant != "no_toten":
         for value in energies:
             shown = value + (1.0 if variant == "mismatch" and value is energies[-1] else 0.0)
             text_value = "NaN" if shown != shown else f"{shown:.8f}"
             outcar.append(f"  free  energy   TOTEN  =       {text_value} eV")
+    if gap is not None:
+        outcar.append(f" E-fermi :  {fermi_level(gap):8.4f}     XC(G=0):  -1.0000     alpha+bet : -1.0000")
     outcar.append(" General timing and accounting informations for this job:")
     if variant != "missing_outcar":
         (folder / "OUTCAR").write_text("\n".join(outcar) + "\n")
