@@ -1,4 +1,4 @@
-"""Publication Methods text for a completed BMD Compute result.
+"""Publication Methods text for a result an ended BMD Compute job returned.
 
 Built only from execution evidence (``publication_methods.evidence``: the settings VASP executed, the
 Phonopy record, recorded package versions) and the result already parsed (geometry convergence), with
@@ -550,7 +550,8 @@ def _bmd_standard_version(submission_spec: dict | None) -> int:
 
 def build_methods(evidence: dict | None, *, result: dict | None = None, submission_spec: dict | None = None,
                   cell_check: Callable | None = None) -> dict:
-    """The Methods section of one completed result.
+    """The Methods section of one result an ended job returned: the stages in ``evidence`` (those that
+    returned a VASP result) are described, then the job's state and the other stages' outcomes.
 
     ``cell_check``: the standard-cell comparison for band structures (``standard_cell``); injectable for tests.
     """
@@ -645,8 +646,81 @@ def build_methods(evidence: dict | None, *, result: dict | None = None, submissi
     if phonon_stage is not None:
         paragraphs.append(phonon_paragraph(phonon_stage, evidence, versions, citations, notes,
                                            relaxation=relaxation))
+    outcome = outcome_paragraph(result, notes)
+    if outcome:
+        paragraphs.append(outcome)
 
     return finish_methods("calculation", paragraphs, citations, notes)
+
+
+# How a job that did not complete ended, by its Slurm state (item 31, 28 Dec 2026).
+_JOB_ENDED_AS = {
+    "TIMEOUT": "reached its walltime",
+    "FAILED": "failed",
+    "CANCELLED": "was cancelled",
+    "OUT_OF_MEMORY": "ran out of memory",
+    "NODE_FAIL": "ended when its node failed",
+    "PREEMPTED": "was preempted",
+    "DEADLINE": "reached its deadline",
+    "BOOT_FAIL": "could not start on its node",
+}
+
+
+def stage_outcome_records(result: dict | None) -> dict[int, dict] | None:
+    """Each stage's record with its outcome, by 1-based stage, as the result records them; None when
+    the result records no stage outcomes."""
+
+    stages = (((result or {}).get("stage_execution") or {}).get("stages")) or []
+    records = {stage["stage"]: stage for stage in stages
+               if isinstance(stage, dict) and isinstance(stage.get("stage"), int)
+               and isinstance(stage.get("outcome"), dict)}
+    return records or None
+
+
+def described_stages(result: dict | None) -> set[int] | None:
+    """The stages Methods describe: those that returned a VASP result (converged, or returned with
+    convergence not assessed). None for every stage, when a successful result records no stage
+    outcomes; none when a result without values records none."""
+
+    from backend.remote_result_parser import STAGE_CONVERGED, STAGE_NOT_ASSESSED
+
+    records = stage_outcome_records(result)
+    if records is None:
+        return None if (result or {}).get("status") == "success" else set()
+    return {index for index, record in records.items()
+            if record["outcome"].get("status") in (STAGE_CONVERGED, STAGE_NOT_ASSESSED)}
+
+
+def outcome_paragraph(result: dict | None, notes: list[str]) -> str:
+    """The job's state, when it did not complete, and each stage that returned no result, in the
+    words the results use (item 31: the job's state in the text, finished stages only)."""
+
+    from backend.remote_result_parser import STAGE_NOT_ASSESSED, STAGE_NOT_CONVERGED, STAGE_NOT_FINISHED
+
+    result = result or {}
+    sentences = []
+    words = str(result.get("job_state") or "").strip().upper().split()
+    state = words[0] if words else ""
+    if state and state != "COMPLETED":
+        sentences.append(f"The job did not complete: it {_JOB_ENDED_AS.get(state, 'ended')} ({state}); "
+                         "only the stages that returned a VASP result are described.")
+    for index, record in sorted((stage_outcome_records(result) or {}).items()):
+        outcome = record["outcome"]
+        name = stage_name({"index": index, "stage_type": record.get("stage_type")})
+        title = name[:1].upper() + name[1:]
+        if outcome.get("status") == STAGE_NOT_CONVERGED:
+            statement = outcome.get("statement") or "VASP did not converge this stage; no result is provided"
+            sentences.append(f"{title}: {statement}.")
+        elif outcome.get("status") == STAGE_NOT_FINISHED:
+            reason = f" ({outcome['reason']})" if outcome.get("reason") else ""
+            sentences.append(f"{title} did not finish{reason} and is not described.")
+        elif outcome.get("status") == STAGE_NOT_ASSESSED:
+            reason = (outcome.get("convergence_assessment") or {}).get("reason") or outcome.get("reason") or ""
+            notes.append(f"{title}: Convergence not assessed (BMD defect): {reason}.")
+    assessment = result.get("convergence_assessment") or {}
+    if assessment.get("status") == STAGE_NOT_ASSESSED:
+        notes.append(f"Convergence not assessed (BMD defect): {assessment.get('reason') or ''}.")
+    return " ".join(sentences)
 
 
 def unavailable_methods(subject: str, reason: str) -> dict:

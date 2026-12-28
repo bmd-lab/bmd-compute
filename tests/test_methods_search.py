@@ -238,15 +238,22 @@ def test_the_collector_reads_the_archive_and_matches_the_plan(plan, tmp_path):
 def test_the_remote_script_runs_standalone(plan, tmp_path):
     search = tmp_path / "search"
     _archive(search, plan, step=5, request_id="z")
-    source = methods_context.remote_search_evidence_source(str(search), {})
+    static = str(tmp_path / "f0")
+    contexts = {"results1-1": {"run_dir": static, "stages": [
+        {"index": 1, "stage_type": "static", "theory": None, "modifiers": [], "dir": static}]}}
+    source = methods_context.remote_search_evidence_source(str(search), contexts)
     script = tmp_path / "remote.py"
     script.write_text(source, encoding="utf-8")
     completed = subprocess.run([sys.executable, "-I", str(script)], capture_output=True, text=True, timeout=120)
     assert completed.returncode == 0, completed.stderr
-    evidence = methods_context.evidence_from_stdout(completed.stdout)
-    assert evidence["search"]["steps"]["5"]["records"] == 1 and evidence["finalists"] == {}
+    # Sections: the search, then each finalist's run and stage (item 31: no cap on the output).
+    assert methods_context.search_section_names(contexts) == [
+        "search", "finalist:results1-1/run", "finalist:results1-1/stage:1"]
+    search_evidence, finalists = methods_context.search_evidence_from_stdout(completed.stdout, contexts, stopped="")
+    assert search_evidence["steps"]["5"]["records"] == 1
+    assert finalists["results1-1"]["stages"][0]["vasp"]["available"] is False
     assert hashlib.sha256(plan["incar_files"]["INCAR_5"]["text"].encode()).hexdigest() in \
-        evidence["search"]["steps"]["5"]["incar_sha256"]
+        search_evidence["steps"]["5"]["incar_sha256"]
 
 
 def test_finalist_contexts_cover_finished_statics_only():

@@ -505,7 +505,9 @@ def test_remote_evidence_script_runs_standalone_and_reads_the_run(tmp_path):
     # Isolated interpreter, no repository on the path: exactly what POWER receives.
     run = subprocess.run([sys.executable, "-I", str(script)], capture_output=True, text=True, cwd=tmp_path, timeout=60)
     assert run.returncode == 0, run.stderr
-    evidence = evidence_from_stdout(run.stdout)
+    # One section for the run and one for each stage (item 31: no cap on the collector's output).
+    assert run.stdout.count("__BMD_RESULTS_SECTION__ ") == 1 + len(context["stages"])
+    evidence = evidence_from_stdout(run.stdout, context)
     assert evidence["phonopy"]["version"] == "4.8.1"
     assert evidence == json.loads(json.dumps(ev.collect_methods_evidence(context)))
 
@@ -524,6 +526,11 @@ def test_methods_context_for_the_recorded_stage_directories():
     assert [s["dir"] for s in context["stages"]] == ["/elsewhere/stage_01", "/bmd/run/stage_02", "/bmd/run/stage_03"]
     assert [s["stage_type"] for s in context["stages"]] == ["relax", "relax", "phonon_forces"]
     assert context["phonopy_yaml"] == "/bmd/run/stage_03/g/phonopy.yaml"
+    # Only the stages that returned a VASP result are read (item 31); Phonopy outputs only with
+    # the phonon stage.
+    described = methods_context(location, None, {1, 2})
+    assert [s["index"] for s in described["stages"]] == [1, 2] and "phonopy_yaml" not in described
+    assert methods_context(location, None, set()) is None
 
 
 def test_with_methods_never_breaks_a_result(monkeypatch):
@@ -540,6 +547,84 @@ def test_with_methods_never_breaks_a_result(monkeypatch):
     monkeypatch.setattr(context_module, "collect_evidence", broken)
     result = {"status": "success", "run_dir": "/r", "final_energy_ev": -1.0}
     assert with_methods(result, {"job_id": "1"}) == {"status": "success", "run_dir": "/r", "final_energy_ev": -1.0}
+
+
+def test_an_ended_job_gets_methods_for_the_stages_that_returned_a_result(tmp_path, monkeypatch):
+    """Item 31 (28 Dec 2026): Methods for every result an ended job returned, the job's state in the
+    text, finished stages only; up to v1.11.0 (feb3628), successful results only."""
+
+    import publication_methods.context as context_module
+
+    context = write_si_phonon_run(tmp_path)
+    evidence = ev.collect_methods_evidence({**context, "stages": context["stages"][:1]})
+    asked = []
+
+    def collect(monitoring, spec, **kwargs):
+        asked.append(kwargs["described"])
+        return evidence
+
+    monkeypatch.setattr(context_module, "collect_evidence", collect)
+    clear_methods_cache()
+    statement = "VASP did not converge this stage (electronic: NELM reached); no result is provided"
+    result = {"status": "no_result", "run_dir": "/r", "job_state": "TIMEOUT", "stage_execution": {"stages": [
+        {"stage": 1, "stage_type": "relax", "outcome": {"status": "converged"}},
+        {"stage": 2, "stage_type": "static", "outcome": {"status": "not_converged", "statement": statement}},
+        {"stage": 3, "stage_type": "phonon_forces",
+         "outcome": {"status": "not_finished", "reason": "vasprun.xml not written"}}]}}
+    methods = with_methods(result, {"job_id": "7"})["methods"]
+    assert asked == [{1}]
+    assert methods["paragraphs"][-1] == (
+        "The job did not complete: it reached its walltime (TIMEOUT); only the stages that returned a VASP "
+        f"result are described. Stage 2 (static): {statement}. Stage 3 (phonon force) did not finish "
+        "(vasprun.xml not written) and is not described.")
+    assert "Phonopy" not in methods["text"]
+
+
+def test_a_stage_returned_without_a_convergence_assessment_is_flagged_for_review(tmp_path):
+    context = write_si_phonon_run(tmp_path)
+    evidence = ev.collect_methods_evidence({**context, "stages": context["stages"][:1]})
+    result = {"status": "success", "job_state": "COMPLETED", "stage_execution": {"stages": [
+        {"stage": 1, "stage_type": "relax", "outcome": {"status": "not_assessed", "convergence_assessment": {
+            "status": "not_assessed", "defect": True, "reason": "converged_ionic not reported"}}}]}}
+    methods = build_methods(evidence, result=result)
+    assert methods["status"] == "review"
+    assert "Stage 1 (geometry optimisation): Convergence not assessed (BMD defect): converged_ionic not reported." \
+        in methods["notes"]
+    assert "did not complete" not in methods["text"]
+
+
+def test_described_stages_follow_each_stage_outcome():
+    from publication_methods.render import described_stages
+
+    assert described_stages({"status": "success"}) is None
+    assert described_stages({"status": "no_result", "outcome": {"status": "not_converged"}}) == set()
+    stages = [{"stage": i, "outcome": {"status": status}} for i, status in
+              enumerate(("converged", "not_assessed", "not_converged", "not_finished"), start=1)]
+    assert described_stages({"status": "no_result", "stage_execution": {"stages": stages}}) == {1, 2}
+
+
+def test_a_result_still_being_read_gets_no_methods_yet(monkeypatch):
+    import publication_methods.context as context_module
+
+    monkeypatch.setattr(context_module, "collect_evidence", lambda *a, **k: pytest.fail("read"))
+    partial = {"status": "no_result", "run_dir": "/r", "not_parsed": [{"section": "stage:2"}]}
+    assert with_methods(partial, {"job_id": "1"}) is partial
+
+
+def test_the_evidence_reader_names_the_sections_that_did_not_arrive(tmp_path):
+    from backend.remote import RemoteCommandResult
+    from publication_methods.context import EVIDENCE_SILENCE_S, _stopped, received_sections
+
+    context = write_si_phonon_run(tmp_path)
+    full = ""
+    for name in ev.methods_evidence_section_names(context):
+        full += f"__BMD_RESULTS_SECTION__ {name}\n{{}}\n__BMD_RESULTS_SECTION_END__\n"
+    cut = full[:full.index("__BMD_RESULTS_SECTION__ stage:2")]
+    silent = RemoteCommandResult(command="evidence", returncode=-1, stdout=cut, metadata={"silence_timeout": True})
+    with pytest.raises(RuntimeError, match=rf"did not return stage:2, stage:3 \(no output for {EVIDENCE_SILENCE_S} s\)"):
+        received_sections(cut, ev.methods_evidence_section_names(context), stopped=_stopped(silent))
+    assert set(received_sections(full, ev.methods_evidence_section_names(context), stopped="")) == \
+        {"run", "stage:1", "stage:2", "stage:3"}
 
 
 def test_completed_phonon_result_carries_its_methods_section(tmp_path):

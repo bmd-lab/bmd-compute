@@ -5,7 +5,10 @@ to POWER, so its digest and every prepared attempt are unaffected. The results t
 exactly as before (``backend.results.load_results_for_ended_job``). Afterwards, one read-only
 remote command runs the standard-library evidence collector (``evidence.py``) against the run
 directory that the results service resolved (``backend.results.resolve_results_location``), and the
-Methods section is built locally from that evidence. Any failure leaves the result as it was.
+Methods section is built locally from that evidence. The collector prints its evidence in sections, one
+for the run and one for each stage, and the reader waits only while sections keep arriving
+(``EVIDENCE_SILENCE_S``); there is no limit on its output (item 31, 28 Dec 2026). Any failure leaves the
+result as it was.
 """
 
 from __future__ import annotations
@@ -22,11 +25,14 @@ from typing import Callable
 LOGGER = logging.getLogger(__name__)
 EVIDENCE_SOURCE = Path(__file__).with_name("evidence.py")
 SEARCH_EVIDENCE_SOURCE = Path(__file__).with_name("search_evidence.py")
-EVIDENCE_JSON_START = "__BMD_METHODS_EVIDENCE_START__"
-EVIDENCE_JSON_END = "__BMD_METHODS_EVIDENCE_END__"
-EVIDENCE_TIMEOUT_S = 120
-EVIDENCE_STDOUT_MAX_BYTES = 4 * 1024 * 1024
+# The longest wait for the collector's next section; not a limit on the whole read. Up to v1.11.0
+# (feb3628) the collector printed one JSON object, read with a 120 s limit on the whole command and
+# refused above 4 MiB (item 31, 28 Dec 2026: no cap on the evidence collector).
+EVIDENCE_SILENCE_S = 300
 CACHE_MAX_ENTRIES = 16
+# What an ended job's results service returns: values ("success") or, for a stage VASP did not
+# converge or that did not finish, the outcome without values ("no_result").
+RETURNED_STATUSES = ("success", "no_result")
 _CACHE: OrderedDict[str, dict] = OrderedDict()
 _CACHE_LOCK = threading.Lock()
 
@@ -35,11 +41,13 @@ def methods_evidence_source() -> str:
     return EVIDENCE_SOURCE.read_text(encoding="utf-8")
 
 
-def methods_context(location: dict, submission_spec: dict | None) -> dict | None:
+def methods_context(location: dict, submission_spec: dict | None, described: set[int] | None = None) -> dict | None:
     """Run directory, stage directories and Phonopy outputs of a run, as the collector reads them.
 
-    ``location`` is the results service's own resolution (``resolve_results_location``). None when the
-    run has no workflow to describe. Paths only; nothing is read here.
+    ``location`` is the results service's own resolution (``resolve_results_location``). ``described``:
+    the stages (1-based) that returned a VASP result, the only ones described (item 31: finished stages
+    only); None for every stage. None when the run has no workflow to describe or no stage to describe.
+    Paths only; nothing is read here.
     """
 
     workflow_spec = location.get("workflow_spec")
@@ -68,45 +76,73 @@ def methods_context(location: dict, submission_spec: dict | None) -> dict | None
                 "dir": directory,
             }
             for index, (stage, directory) in enumerate(zip(stages, directories), start=1)
+            if described is None or index in described
         ],
     }
+    if not context["stages"]:
+        return None
     optional = location.get("optional_result_file_paths") or {}
-    for key in ("phonopy_yaml", "phonon_dos"):
-        if optional.get(key):
-            context[key] = optional[key]
+    if any(stage["stage_type"] == "phonon_forces" for stage in context["stages"]):
+        for key in ("phonopy_yaml", "phonon_dos"):
+            if optional.get(key):
+                context[key] = optional[key]
     return context
 
 
 def remote_evidence_source(context: dict) -> str:
-    """A self-contained script that prints the evidence of ``context`` between markers."""
+    """A self-contained script that prints the evidence of ``context`` in sections."""
+
+    from backend.remote_result_parser import RESULT_SECTION_END, RESULT_SECTION_START
 
     context_json = json.dumps(context, sort_keys=True, allow_nan=False)
     return (
         methods_evidence_source()
         + "\n\nif __name__ == '__main__':\n"
-        + f"    _methods_evidence = collect_methods_evidence(_methods_json.loads({context_json!r}))\n"
-        + f"    print({EVIDENCE_JSON_START!r})\n"
-        + "    print(_methods_json.dumps(_methods_evidence, separators=(',', ':'), allow_nan=False))\n"
-        + f"    print({EVIDENCE_JSON_END!r})\n"
+        + f"    methods_emit_evidence_sections(_methods_json.loads({context_json!r}), "
+        + f"{RESULT_SECTION_START!r}, {RESULT_SECTION_END!r})\n"
     )
 
 
-def evidence_from_stdout(stdout: str) -> dict:
-    text = stdout or ""
-    if len(text.encode("utf-8")) > EVIDENCE_STDOUT_MAX_BYTES:
-        raise RuntimeError("the evidence collector returned an unexpectedly large payload")
-    start = text.index(EVIDENCE_JSON_START) + len(EVIDENCE_JSON_START)
-    end = text.index(EVIDENCE_JSON_END, start)
-    evidence = json.loads(text[start:end].strip())
-    if not isinstance(evidence, dict):
-        raise RuntimeError("the evidence collector returned a non-object payload")
+def received_sections(stdout: str, expected: list[str], *, stopped: str) -> dict[str, dict]:
+    """The sections the collector printed, by name; raises naming those it did not print."""
+
+    from backend.results import remote_result_sections
+
+    received = dict(remote_result_sections(stdout or ""))
+    missing = [name for name in expected if name not in received]
+    if missing:
+        raise RuntimeError(f"the evidence collector did not return {', '.join(missing)} ({stopped})")
+    return received
+
+
+def run_evidence(received: dict[str, dict], context: dict, prefix: str = "") -> dict:
+    """The evidence of one run, assembled from its sections."""
+
+    evidence = dict(received[prefix + "run"])
+    evidence["stages"] = [received[f"{prefix}stage:{stage['index']}"] for stage in context.get("stages") or []]
     return evidence
+
+
+def evidence_from_stdout(stdout: str, context: dict) -> dict:
+    """The evidence of ``context`` from the collector's complete output."""
+
+    from publication_methods.evidence import methods_evidence_section_names
+
+    return run_evidence(received_sections(stdout, methods_evidence_section_names(context),
+                                          stopped="the output ended"), context)
+
+
+def _stopped(command) -> str:
+    if (command.metadata or {}).get("silence_timeout"):
+        return f"no output for {EVIDENCE_SILENCE_S} s"
+    return f"the collector exited with code {command.returncode}"
 
 
 def _cache_key(result: dict, monitoring_result: dict | None) -> str | None:
     job_id = str((monitoring_result or {}).get("job_id") or result.get("job_id") or "").strip()
     run_dir = str(result.get("run_dir") or "").strip()
-    return "|".join((job_id, run_dir, str(result.get("workdir") or ""))) if job_id and run_dir else None
+    return "|".join((job_id, run_dir, str(result.get("workdir") or ""), str(result.get("job_state") or ""),
+                     str(result.get("status") or ""))) if job_id and run_dir else None
 
 
 def collect_evidence(
@@ -115,8 +151,12 @@ def collect_evidence(
     *,
     recorded_spec: dict | None = None,
     runner_factory: Callable | None = None,
+    described: set[int] | None = None,
 ) -> dict | None:
-    """Read the Methods evidence of a completed run with one read-only remote command."""
+    """Read the Methods evidence of an ended run with one read-only remote command.
+
+    ``described``: the stages to read (those that returned a VASP result); None for every stage.
+    """
 
     from backend.config import DEFAULT_REMOTE_PYTHON
     from backend.remote_runtime import (
@@ -133,18 +173,18 @@ def collect_evidence(
     )
     with connected_remote_runner(profile=profile, runner_factory=runner_factory) as runner:
         location = resolve_results_location(runner, monitoring_result, submission_spec)
-        context = methods_context(location, submission_spec or recorded_spec)
+        context = methods_context(location, submission_spec or recorded_spec, described)
         if context is None:
             return None
-        command = runner.run_python(
+        command = runner.run_python_sections(
             remote_evidence_source(context),
             python=location.get("remote_python") or DEFAULT_REMOTE_PYTHON,
-            check=False,
-            timeout_s=EVIDENCE_TIMEOUT_S,
+            silence_timeout_s=EVIDENCE_SILENCE_S,
         )
-    if not command.ok:
-        raise RuntimeError(f"the evidence collector exited with code {command.returncode}")
-    return evidence_from_stdout(command.stdout)
+    from publication_methods.evidence import methods_evidence_section_names
+
+    received = received_sections(command.stdout, methods_evidence_section_names(context), stopped=_stopped(command))
+    return run_evidence(received, context)
 
 
 def with_methods(
@@ -155,14 +195,20 @@ def with_methods(
     recorded_spec: dict | None = None,
     runner_factory: Callable | None = None,
 ) -> dict | None:
-    """``result`` with its ``methods`` section added when it is a successful result. Never raises.
+    """``result`` with its ``methods`` section added. Never raises.
+
+    Every result an ended job returned gets Methods, whatever the job's state: the stages that returned
+    a VASP result are described, and the job's state and the other stages' outcomes are written into
+    the text (item 31, 28 Dec 2026; up to v1.11.0, feb3628, successful results only). A result still
+    being read (``not_parsed``) gets none until it is read in full.
 
     ``submission_spec`` is what the results were loaded with (it selects the connection and location
     exactly as for the results); ``recorded_spec`` is the job record's specification read by
     monitoring, used only for stage directories and prepared package versions.
     """
 
-    if not isinstance(result, dict) or result.get("status") != "success" or "methods" in result:
+    if not isinstance(result, dict) or result.get("status") not in RETURNED_STATUSES or "methods" in result \
+            or result.get("not_parsed"):
         return result
     key = _cache_key(result, monitoring_result)
     if key is not None:
@@ -171,10 +217,10 @@ def with_methods(
                 _CACHE.move_to_end(key)
                 return {**result, "methods": deepcopy(_CACHE[key])}
     try:
-        from publication_methods.render import build_methods
+        from publication_methods.render import build_methods, described_stages
 
         evidence = collect_evidence(monitoring_result or {}, submission_spec, recorded_spec=recorded_spec,
-                                    runner_factory=runner_factory)
+                                    runner_factory=runner_factory, described=described_stages(result))
         if evidence is None:
             return result
         methods = build_methods(evidence, result=result, submission_spec=submission_spec or recorded_spec)
@@ -201,23 +247,43 @@ _SEARCH_CACHE: OrderedDict[str, dict] = OrderedDict()
 
 
 def remote_search_evidence_source(search_dir: str, finalist_contexts: dict[str, dict]) -> str:
-    """One self-contained script: the search's evidence and every finished finalist static's evidence."""
+    """One self-contained script: the search's evidence and every finished finalist static's evidence,
+    in sections (the search, then each finalist's run and stage)."""
+
+    from backend.remote_result_parser import RESULT_SECTION_END, RESULT_SECTION_START
 
     search_json = json.dumps({"search_dir": search_dir}, sort_keys=True, allow_nan=False)
     finalists_json = json.dumps(finalist_contexts, sort_keys=True, allow_nan=False)
+    markers = f"{RESULT_SECTION_START!r}, {RESULT_SECTION_END!r}"
     return (
         methods_evidence_source()
         + "\n\n" + SEARCH_EVIDENCE_SOURCE.read_text(encoding="utf-8")
         + "\n\nif __name__ == '__main__':\n"
-        + "    _methods_evidence = {\n"
-        + f"        'search': collect_search_evidence(_methods_json.loads({search_json!r})),\n"
-        + "        'finalists': {key: collect_methods_evidence(value) for key, value in\n"
-        + f"                      _methods_json.loads({finalists_json!r}).items()}},\n"
-        + "    }\n"
-        + f"    print({EVIDENCE_JSON_START!r})\n"
-        + "    print(_methods_json.dumps(_methods_evidence, separators=(',', ':'), allow_nan=False))\n"
-        + f"    print({EVIDENCE_JSON_END!r})\n"
+        + f"    methods_emit_section('search', collect_search_evidence(_methods_json.loads({search_json!r})), {markers})\n"
+        + f"    for _key, _value in sorted(_methods_json.loads({finalists_json!r}).items()):\n"
+        + f"        methods_emit_evidence_sections(_value, {markers}, prefix='finalist:' + _key + '/')\n"
     )
+
+
+def _finalist_prefix(key: str) -> str:
+    return f"finalist:{key}/"
+
+
+def search_section_names(finalist_contexts: dict[str, dict]) -> list[str]:
+    from publication_methods.evidence import methods_evidence_section_names
+
+    names = ["search"]
+    for key, context in sorted(finalist_contexts.items()):
+        names.extend(methods_evidence_section_names(context, _finalist_prefix(key)))
+    return names
+
+
+def search_evidence_from_stdout(stdout: str, finalist_contexts: dict[str, dict], *, stopped: str) -> tuple[dict, dict]:
+    """The search evidence and each finalist's evidence, from the collector's sections."""
+
+    received = received_sections(stdout, search_section_names(finalist_contexts), stopped=stopped)
+    return received["search"], {key: run_evidence(received, context, _finalist_prefix(key))
+                                for key, context in finalist_contexts.items()}
 
 
 def finalist_contexts(finalists: dict | None) -> dict[str, dict]:
@@ -274,14 +340,13 @@ def collect_search_evidence(attempt_id: str, finalists: dict | None, *,
     from compute_api import execution
 
     plan, cluster, search_dir = search_plan_and_location(attempt_id)
+    contexts = finalist_contexts(finalists)
     with connected_remote_runner(profile=connection_profile_from_cluster(cluster),
                                  runner_factory=runner_factory or execution.RUNNER_FACTORY) as runner:
-        command = runner.run_python(remote_search_evidence_source(search_dir, finalist_contexts(finalists)),
-                                    python=DEFAULT_REMOTE_PYTHON, check=False, timeout_s=EVIDENCE_TIMEOUT_S)
-    if not command.ok:
-        raise RuntimeError(f"the search evidence collector exited with code {command.returncode}")
-    evidence = evidence_from_stdout(command.stdout)
-    return plan, evidence.get("search") or {}, evidence.get("finalists") or {}
+        command = runner.run_python_sections(remote_search_evidence_source(search_dir, contexts),
+                                             python=DEFAULT_REMOTE_PYTHON, silence_timeout_s=EVIDENCE_SILENCE_S)
+    search, finalist_evidence = search_evidence_from_stdout(command.stdout, contexts, stopped=_stopped(command))
+    return plan, search, finalist_evidence
 
 
 def with_search_methods(view_context: dict, attempt_id: str, *, collect: Callable | None = None) -> dict:
