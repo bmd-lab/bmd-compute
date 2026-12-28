@@ -371,8 +371,8 @@ DEFAULT_KRESOL_START = (0.12, 0.10, 0.08, 0.04, 0.020)
 # Explicit walltime of the search allocation (7 days). There is no automatic
 # estimate for a search.
 DEFAULT_SEARCH_WALLTIME = "168:00:00"
-# Finalists: every distinct structure within 5 meV/atom of the lowest search
-# energy, each given the ordinary BMD Static Energy (lab decision, 16 Dec 2026;
+# Finalists: every candidate within 5 meV/atom of the lowest search energy
+# (none grouped by BMD; finalist selection policy 2, 28 Dec 2026), each given the ordinary BMD Static Energy (lab decision, 16 Dec 2026;
 # backend/structure_search/finalists.py). The fixed count of five (6 Nov 2026)
 # is withdrawn; the margin is recorded in the defaults from that module.
 

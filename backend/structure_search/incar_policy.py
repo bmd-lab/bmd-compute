@@ -2,8 +2,8 @@
 
 Role (lab decision of 6 Nov 2026): this five-step ladder is the *screening
 and ranking* methodology of the USPEX search. Its energies are search-grade.
-Every distinct candidate within 5 meV/atom of the lowest is a finalist and
-receives the ordinary BMD Compute calculation of its structure at the search
+Every candidate within 5 meV/atom of the lowest is a finalist (BMD groups
+none; finalist selection policy 2, 28 Dec 2026) and receives the ordinary BMD Compute calculation of its structure at the search
 geometry (``backend.structure_search.finalists``), SOC included where BMD
 applies it.
 

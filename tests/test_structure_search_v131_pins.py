@@ -62,6 +62,9 @@ are unchanged. Computed on Linux. "BMD returns results; only VASP decides" (28 D
 fallback when a gap check does not complete) moved
 the four formula digests and the Si8 spec digest only (before: 1ce5126d…, cf7de9b3…, 2ef52fa7…, dcef2084…,
 2cf97f1c…). ``INPUT.txt``, every INCAR and the resource acknowledgements are unchanged. Computed on Linux.
+Finalist selection policy 2 (28 Dec 2026, Lee Burton: BMD groups no finalists; the plan's selection record
+states no BMD deduplication and the grouping decision) moved the same five digests only (before: 18cc623d…,
+fc48b6fa…, dc03b327…, e0fb0275…, ed0f3e62…). Computed on Linux.
 """
 
 from __future__ import annotations
@@ -87,19 +90,19 @@ SI_LADDER_SHA256 = {
 
 PINS = [
     ("exclusive", "Si", {},
-     "sha256:18cc623d446b4cb83fd768432cb087d4d7f4b293e78277b27a2904467e97933a",
+     "sha256:0e91b6beff0d9810d18f29ebec2ce24f4f44791894f7bc5d6842c418b0e82fb7",
      "sha256:3a4d25afc55bc485543b3561567795e13add6a5e81f9319ff08d239a28b6ecaf",
      "59c8bb094c98879d0042a96d03c4839b05f61935be6997d0ad5038f825ca2d5a"),
     ("exclusive", "SiO2", {"max_atoms": 12, "num_generations": 30},
-     "sha256:fc48b6fa484e87680c3b70f9f0c96f03e144d9077e9516e724cf6d820b4c6b8c",
+     "sha256:b750856cb50a415459100773c28b399c895d1c25c5945398d51165945e3ff16a",
      "sha256:3a4d25afc55bc485543b3561567795e13add6a5e81f9319ff08d239a28b6ecaf",
      "745a0cba699f169f7e71b020bca5a4071afb3b7e9c6ed1ecf8e77c5b97ae9ceb"),
     ("shared", "Si", {"min_atoms": 8, "max_atoms": 8, "num_generations": 30, "walltime": "168:00:00"},
-     "sha256:dc03b327e2fb64384c4ec19bf2a3bb71d7978a82fef427f026eb4be3ddce18a2",
+     "sha256:7c2010757b62d45d05248095dae90217ab4a1f1dc9a7c59cbd29b313e938e457",
      "sha256:b2f9585aab7a4588b207f4c0c92e310dea890c55f2c9b993375b09cdc0cf2f28",
      "b86f66e4c430d43e1f4b594ef21f9f60a630935b8afcb6f0883e6a488d6ccac1"),
     ("shared", "Mg2SiO4", {},
-     "sha256:e0fb0275de3ad805aeb09a12fe56852d9229b958b008a02d558a02b9ca067537",
+     "sha256:1175123d364f22282e740eca9fbb236aeb067d42c9b574df8a2dc830263bc33f",
      "sha256:b2f9585aab7a4588b207f4c0c92e310dea890c55f2c9b993375b09cdc0cf2f28",
      "9ba7de89c3f6cf7dd0e6531ec54b10d90e480e645d2a49b030f06e4bbde47950"),
 ]
@@ -160,7 +163,7 @@ def test_v131_plans_are_unchanged_when_the_new_fields_are_omitted_or_blank():
             expected.append([digest, acknowledgement, input_sha256])
     for extra in ({}, {"excluded_nodes": None}, {"excluded_nodes": ""}):
         plans.append({"kind": "spec", "profile": "exclusive", "spec": SI8_SPEC, "extra": extra})
-        expected.append(["sha256:ed0f3e62f1bf990fac693d30e7f8bb4fc01943123f078856bd79918c9c085274",
+        expected.append(["sha256:25ace6bc7145b7a6b61b0469248a37d302448e8fedd3bd1fd403c30bbdfbc0aa",
                          "sha256:c40c7fc1c020845b26997a7a85a2a5fa1d012e48b0ca394ea2d47ef34cc63086",
                          "5c0debcaf188ae2a2d6fe4692c20c1e652188015448dfc20dccb77bcb3af21bb"])
     found = _clean_process(plans)

@@ -1069,7 +1069,9 @@ def test_the_runtime_package_is_the_reviewed_one():
     recorded 0.22 KSPACING fallback and ``not_completed`` Custodian records (``launcher``), the plain SOC
     moments (``finalists``), every keptBest member ranked (``results``), and
     the never-called ``phonons/task_set.py`` and ``phonons/working_structure.py`` removed: 85 files,
-    ``5b3b2c4b…`` (computed on Linux; before it 87 files, ``214900dd…``).
+    ``5b3b2c4b…`` (computed on Linux; before it 87 files, ``214900dd…``). Then finalist selection policy 2
+    (28 Dec 2026, Lee Burton: BMD groups no finalists; ``finalists`` without StructureMatcher): 85 files,
+    ``ae89a222…`` (computed on Linux).
     Attempts staged with an earlier
     package are refused with ``runtime_package_changed`` and need a new attempt ID.
     """
@@ -1079,7 +1081,7 @@ def test_the_runtime_package_is_the_reviewed_one():
     manifest = build_runtime_package_manifest()
     assert len(manifest) == 85
     assert runtime_package_manifest_digest(manifest) == (
-        "5b3b2c4b29a05289f881fe8e483001a227da668cc9ccb86ce50162e316fb5f71")
+        "ae89a2229b227fbe99b23d59117521127835442465a376d1b8cba87f95945c63")
 
 
 def test_scancel_command_takes_only_a_numeric_job_id():

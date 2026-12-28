@@ -2,7 +2,7 @@
 
 When a website search has completed and its results have been fetched, the
 finalists are selected locally (``finalists.select_finalists_from_search``:
-every distinct structure within 5 meV/atom of the lowest) and each is planned
+every candidate within 5 meV/atom of the lowest, none grouped by BMD) and each is planned
 as a phase-diagram static (``finalists.FINAL_EVALUATION_DESIRED_OUTPUT``):
 BMD's ordinary Static Energy with every dispersion correction removed, SOC
 and the other treatments as BMD applies them. The page shows the finalists,
@@ -218,7 +218,6 @@ def select(attempt_id: str, *, member_planner: Callable | None = None, soc_kept:
             "individual_id": individual,
             "relative_search_mev_per_atom": entry["relative_mev_per_atom"],
             "search_energy_ev_per_atom": entry["energy_ev_per_atom"],
-            "group_size": len(entry["members"]),
             "attempt_id": finalist_attempt_id(attempt_id, key),
             "plan": {
                 "structure_text": planned.structure_text,
@@ -244,7 +243,8 @@ def select(attempt_id: str, *, member_planner: Callable | None = None, soc_kept:
         "selection": {key: value for key, value in selection.items() if key != "finalists"},
         "members": members, "status": STATUS_REVIEW,
         "planned_with": planned_with(attempt_id, search, store),
-        # The packages that ran the selection (StructureMatcher), for the search's Methods section.
+        # The pymatgen that read the search's structures (selection policy 1 also grouped with its
+        # StructureMatcher), for the search's Methods section.
         "analysis_versions": _analysis_versions(),
         "total_core_hours": round(sum(m["plan"]["core_hours"] or 0 for m in members), 2),
         "created_at": now, "updated_at": now, "confirmed_at": None,

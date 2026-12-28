@@ -517,8 +517,8 @@ authoritative search specification, not from its own copies:
 - ladder roles, cutoffs and validity criteria: `incar_policy`.
 
 It distinguishes the USPEX search (search-grade screening and ranking) from
-the finalists: every structurally distinct candidate within 5 meV/atom of the
-lowest (no fixed count; a warning above 10, never truncated), each given the
+the finalists: every candidate within 5 meV/atom of the lowest, none grouped
+by BMD (finalist selection policy 2, 28 Dec 2026; no fixed count; a warning above 10, never truncated), each given the
 ordinary BMD Compute Static Energy of its structure at the search geometry, SOC
 included and dispersion removed (`finalists.select_finalists_from_search`;
 on the website the user confirms their submission, step 5 above).

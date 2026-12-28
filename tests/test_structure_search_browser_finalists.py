@@ -113,6 +113,9 @@ def test_finalists_within_the_margin_are_selected_and_planned_without_submitting
         assert member["attempt_id"] == finalists_browser.finalist_attempt_id(attempt_id, member["key"])
         assert member["origin"]["search_plan_digest"] == PLAN_DIGEST
         assert member["origin"]["search_energy_grade"].startswith("search-grade")
+        # Selection policy 2 (28 Dec 2026): no groups, so no group size (v1.11.0 recorded one).
+        assert "group_size" not in member
+    assert record["selection"]["policy_version"] == 2
     assert finalists_browser.read(attempt_id) == record
 
 
@@ -369,6 +372,22 @@ def test_a_finalist_record_of_soc_moment_check_1_shows_its_moments_without_the_l
     row = re.search(r'<tr data-finalist="results1-2">(.*?)</tr>', page, re.S).group(1)
     assert "SOC final moments: |M| 0.0000 &mu;B/atom, largest site 0.0000 &mu;B" in row
     assert "collapsed" not in row
+
+
+def test_a_finalist_record_of_selection_policy_1_still_shows_its_group_size(site, state_dir):
+    # Records written up to v1.11.0 (feb3628) carry each finalist's StructureMatcher group size.
+    attempt_id = running(state_dir)
+
+    def old_record(record):
+        for member in record["members"]:
+            member["group_size"] = 3 if member["key"] == "results1-2" else 1
+
+    finalists_browser._update(browser.BrowserSearchStore.from_environment(), attempt_id, old_record)
+    page = site.get(f"/structure-searches/{attempt_id}").text
+    assert "results1-2 (+2 equivalent)" in page
+    assert "results1-1 (+" not in page
+    current = running(state_dir)
+    assert "equivalent)" not in site.get(f"/structure-searches/{current}").text
 
 
 # --- searches from an earlier BMD Compute (upgrade while a search runs) ------------------------

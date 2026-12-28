@@ -773,17 +773,20 @@ the Relaxed Energy finalist calculation of 9 Dec 2026).
 The search geometry is already relaxed at BMD geometry settings by the USPEX ladder, so no
 further relaxation is made.
 
-Finalist selection (`bmd_compute.structure_search_finalist_selection` v1, lab decision,
-16 Dec 2026): every structurally distinct candidate whose ranking energy per atom is within
-**5 meV/atom** of the lowest is a finalist. There is no fixed count: more than 10 finalists
-are recorded with a warning and never truncated. Distinct means not matched by pymatgen's
-`StructureMatcher` with `ltol 0.1`, `stol 0.2`, `angle_tol 3°` (tighter than pymatgen's
-defaults, so distinct structures are not merged); each group is represented by its lowest
-member.
+Finalist selection (`bmd_compute.structure_search_finalist_selection` v2, lab decisions of
+16 and 28 Dec 2026): every candidate whose ranking energy per atom is within **5 meV/atom**
+of the lowest is a finalist and gets its own final static. There is no fixed count: more
+than 10 finalists are recorded with a warning and never truncated. BMD groups no candidates;
+USPEX's own fingerprint tolerance (`toleranceFing`, USPEX 25.0 manual §4.9) is the only
+duplicate removal. Lee Burton, 28 Dec 2026: "yes remove the bmd grouping. its also implicit
+when you report that uspex found a structure that its internal mechanisms were being used,
+warts and all". History: policy 1 (v1.11.0, feb3628, and earlier) grouped the candidates
+with pymatgen's `StructureMatcher` (`ltol 0.1`, `stol 0.2`, `angle_tol 3°`) and gave each
+group one finalist, its lowest member.
 
 Role of the ladder: **search-grade screening and ranking only.** It is not
 the BMD Standard Geometry Relaxation of section 3 and its energies are never
-reported as BMD final energies. The finalists (every distinct candidate within
+reported as BMD final energies. The finalists (every candidate within
 5 meV/atom of the lowest) are ranked by their BMD Static Energies, with SOC where
 BMD applies it. On the website the finalists are selected and planned when the search's
 results are fetched, and submitted only after the user confirms them and their total
