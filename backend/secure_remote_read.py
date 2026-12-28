@@ -13,8 +13,9 @@ The whole absolute path is walked from ``/``: every directory component (of
 ``O_NOFOLLOW | O_DIRECTORY``, and the file with ``O_NOFOLLOW``, so a symbolic
 link anywhere in the path - an ancestor of ``root``, ``root`` itself, a
 directory below it or the file - is refused. Only safe component names are
-accepted. The file must be a regular file of at most ``max_bytes`` bytes, and
-the content is read from the descriptor that was checked - a path replaced
+accepted. The file must be a regular file, of at most ``max_bytes`` bytes
+when a limit is given (``None``: read whole, used for USPEX's result tables,
+which BMD must not cap), and the content is read from the descriptor that was checked - a path replaced
 after it was opened cannot substitute its content, and growth during the read
 is refused. Without the Linux flags the read fails closed.
 """
@@ -39,7 +40,7 @@ def _valid_component(name: str) -> bool:
     return bool(name) and name not in (".", "..") and set(name) <= SAFE_COMPONENT_CHARACTERS
 
 
-def read_contained_regular_file(root: str, parts, max_bytes: int, _after_open=None) -> bytes:
+def read_contained_regular_file(root: str, parts, max_bytes: int | None, _after_open=None) -> bytes:
     """``root/parts...`` as bytes, or raise :class:`ContainedReadError`.
 
     ``_after_open`` is a test hook called with the checked path after the
@@ -93,18 +94,18 @@ def read_contained_regular_file(root: str, parts, max_bytes: int, _after_open=No
         info = os.fstat(handle)
         if not stat.S_ISREG(info.st_mode):
             raise ContainedReadError("not_regular")
-        if info.st_size > max_bytes:
+        if max_bytes is not None and info.st_size > max_bytes:
             raise ContainedReadError("too_large")
         if _after_open is not None:
             _after_open(os.path.join(root, *parts))
         chunks, total = [], 0
         while True:
-            chunk = os.read(handle, min(65536, max_bytes + 1 - total))
+            chunk = os.read(handle, 65536 if max_bytes is None else min(65536, max_bytes + 1 - total))
             if not chunk:
                 break
             chunks.append(chunk)
             total += len(chunk)
-            if total > max_bytes:
+            if max_bytes is not None and total > max_bytes:
                 # Grew after the size check: reject rather than truncate.
                 raise ContainedReadError("too_large")
         return b"".join(chunks)
@@ -116,7 +117,7 @@ def read_contained_regular_file(root: str, parts, max_bytes: int, _after_open=No
                 pass
 
 
-def remote_source(root: str, parts, max_bytes: int) -> str:
+def remote_source(root: str, parts, max_bytes: int | None) -> str:
     """Python source that performs the read remotely and prints one JSON line."""
 
     import inspect
@@ -124,7 +125,8 @@ def remote_source(root: str, parts, max_bytes: int) -> str:
     import sys
 
     module_source = inspect.getsource(sys.modules[__name__])
-    call = json.dumps({"root": root, "parts": list(parts), "max_bytes": int(max_bytes)})
+    call = json.dumps({"root": root, "parts": list(parts),
+                       "max_bytes": None if max_bytes is None else int(max_bytes)})
     return (
         module_source
         + "\n\nif __name__ == '__main__':\n"
@@ -138,7 +140,7 @@ def remote_source(root: str, parts, max_bytes: int) -> str:
     )
 
 
-def parse_remote_output(stdout: str, max_bytes: int) -> bytes:
+def parse_remote_output(stdout: str, max_bytes: int | None) -> bytes:
     """Bytes from :func:`remote_source` output, or raise :class:`ContainedReadError`."""
 
     import base64
@@ -156,7 +158,7 @@ def parse_remote_output(stdout: str, max_bytes: int) -> bytes:
         data = base64.b64decode(str(payload.get("data") or ""), validate=True)
     except ValueError:
         raise ContainedReadError("remote_failure") from None
-    if len(data) > max_bytes:
+    if max_bytes is not None and len(data) > max_bytes:
         raise ContainedReadError("too_large")
     return data
 

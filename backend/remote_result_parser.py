@@ -57,7 +57,6 @@ EXECUTED_INCAR_KEYS = ("ENCUT", "KSPACING", "ISMEAR", "SIGMA")
 CUSTODIAN_LOG_FILENAME = "custodian.json"
 # Stages whose directory holds no single VASP run (Phonopy task sets).
 _STAGE_TYPES_WITHOUT_SINGLE_RUN = ("phonon_forces",)
-_STAGE_EXECUTION_MAX_CORRECTIONS = 50
 # VASP prints the irreducible k-point count once, in OUTCAR's "Dimension of
 # arrays" block, after the POTCAR headers; reading this much covers any
 # number of species.
@@ -316,10 +315,10 @@ def _custodian_corrections(directory: str) -> dict:
         "file": os.path.basename(path),
         "runs": len(log),
         "correction_count": len(corrections),
-        "corrections": corrections[:_STAGE_EXECUTION_MAX_CORRECTIONS],
+        # Every correction (audit item 16, 28 Dec 2026). Up to v1.11.0 (feb3628) the
+        # first 50 were kept with ``truncated``; the page still reads such records.
+        "corrections": corrections,
     }
-    if len(corrections) > _STAGE_EXECUTION_MAX_CORRECTIONS:
-        payload["truncated"] = True
     return payload
 
 

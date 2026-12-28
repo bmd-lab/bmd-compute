@@ -1071,7 +1071,7 @@ def test_the_runtime_package_is_the_reviewed_one():
     the never-called ``phonons/task_set.py`` and ``phonons/working_structure.py`` removed: 85 files,
     ``5b3b2c4b…`` (computed on Linux; before it 87 files, ``214900dd…``). Then finalist selection policy 2
     (28 Dec 2026, Lee Burton: BMD groups no finalists; ``finalists`` without StructureMatcher): 85 files,
-    ``ae89a222…`` (computed on Linux).
+    ``ae89a222…`` (computed on Linux). Then no caps on USPEX tables or Custodian corrections (audit items 16 and 21, 28 Dec 2026; ``structure_search.results``, ``remote_result_parser``): 85 files, ``79b8ea7f…`` (computed on Linux).
     Attempts staged with an earlier
     package are refused with ``runtime_package_changed`` and need a new attempt ID.
     """
@@ -1081,7 +1081,7 @@ def test_the_runtime_package_is_the_reviewed_one():
     manifest = build_runtime_package_manifest()
     assert len(manifest) == 85
     assert runtime_package_manifest_digest(manifest) == (
-        "ae89a2229b227fbe99b23d59117521127835442465a376d1b8cba87f95945c63")
+        "79b8ea7f3c9ae22574247617a2286da7150f93635c4afada606f9d36b6892e9b")
 
 
 def test_scancel_command_takes_only_a_numeric_job_id():

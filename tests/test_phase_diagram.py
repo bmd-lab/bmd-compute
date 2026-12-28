@@ -795,6 +795,15 @@ def test_static_output_reader_feeds_the_compatibility_check(tmp_path, monkeypatc
     (tmp_path / "KPOINTS").write_text("Automatic\n0\nGamma\n4 4 4\n", encoding="utf-8")
     outputs_kpoints, (_on_hull, excluded) = read(r2scan)
     assert outputs_kpoints["kpoints_file"] is True and excluded[0].reasons == [REASON_KPOINTS]
+    assert outputs_kpoints["kpoints_text"] == "Automatic\n0\nGamma\n4 4 4\n"
+    # An explicit k-point list over 64 KiB is read whole (v1.11.0: left out of the record above 64 KiB).
+    points = "".join(f"{i / 5000:.6f} 0.000000 0.000000 1\n" for i in range(5000))
+    large = f"Explicit list\n5000\nReciprocal\n{points}"
+    assert len(large.encode("utf-8")) > 64 * 1024
+    (tmp_path / "KPOINTS").write_text(large, encoding="utf-8")
+    outputs_large, (_on_hull, excluded) = read(r2scan)
+    assert outputs_large["kpoints_text"] == large and excluded[0].reasons == [REASON_KPOINTS]
+    assert not hasattr(remote_read, "MAX_KPOINTS_BYTES")
 
 
 # --- pages and routes ----------------------------------------------------------------------------

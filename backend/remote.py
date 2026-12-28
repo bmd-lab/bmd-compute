@@ -380,8 +380,8 @@ class RemoteRunner(ABC):
         """Read text from a remote path."""
         raise NotImplementedError
 
-    def read_contained_file(self, root: str, parts, *, max_bytes: int, python: str | None = None) -> bytes:
-        """One regular, non-symlinked file under ``root`` of at most ``max_bytes``.
+    def read_contained_file(self, root: str, parts, *, max_bytes: int | None, python: str | None = None) -> bytes:
+        """One regular, non-symlinked file under ``root``, of at most ``max_bytes`` when given.
 
         A narrow helper for diagnostics (``backend.secure_remote_read``);
         transports that cannot guarantee it refuse.

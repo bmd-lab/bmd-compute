@@ -866,8 +866,8 @@ class ParamikoRemoteRunner(RemoteRunner):
         data = self.read_bytes(remote_path, max_bytes=max_bytes)
         return data.decode("utf-8", "ignore")
 
-    def read_contained_file(self, root: str, parts, *, max_bytes: int, python: str | None = None) -> bytes:
-        """One regular file under ``root``: no symbolic link, at most ``max_bytes`` (narrow helper).
+    def read_contained_file(self, root: str, parts, *, max_bytes: int | None, python: str | None = None) -> bytes:
+        """One regular file under ``root``: no symbolic link, at most ``max_bytes`` if given (narrow helper).
 
         The checks and the read happen in one remote process on one file
         descriptor (``backend.secure_remote_read``); nothing is followed or

@@ -310,14 +310,18 @@ def test_the_results_page_shows_the_irreducible_count():
     assert "every correction Custodian recorded" in html
 
 
-def test_a_truncated_correction_list_says_how_many_are_shown(tmp_path):
+def test_every_correction_is_returned_and_an_old_truncated_record_still_says_so(tmp_path):
+    # Audit item 16 (28 Dec 2026): no truncation (v1.11.0, feb3628: the first 50, with ``truncated``).
     many = [TET_CORRECTION] * 51
     stage = _stage(tmp_path, "stage_01", incar="ENCUT = 680\n", custodian=_custodian_log(many))
     payload = parser.stage_execution_payload([{"stage": 1, "name": "stage_01", "stage_type": "static",
                                                "directory": str(stage)}])
     custodian = payload["stages"][0]["custodian"]
-    assert custodian["truncated"] is True and custodian["correction_count"] == 51
-    assert len(custodian["corrections"]) == 50
+    assert "truncated" not in custodian and custodian["correction_count"] == 51
+    assert len(custodian["corrections"]) == 51
+    # A record written by v1.11.0 keeps its note on the page (below).
+    custodian = {**custodian, "corrections": custodian["corrections"][:50], "truncated": True}
+    payload["stages"][0]["custodian"] = custodian
 
     from tests.test_geometry_convergence_records import _render_results
 

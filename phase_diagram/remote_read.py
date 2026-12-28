@@ -10,16 +10,15 @@ static's ``vasprun.xml`` and ``KPOINTS`` and returns the energy, the
 composition, the parameters needed for the hull compatibility check, whether a
 KPOINTS file exists and its text, and the INCAR's own ``KSPACING`` (read from the
 INCAR only: vasprun's merged parameters report VASP's default 0.5 even when a
-KPOINTS file set the mesh).
+KPOINTS file set the mesh). KPOINTS is read whole: it is VASP's own input, and
+an explicit k-point list can be long. (Up to v1.11.0, feb3628, a KPOINTS file
+over 64 KiB was silently left out of the record.)
 """
 
 from __future__ import annotations
 
 import math
 import os
-
-MAX_KPOINTS_BYTES = 64 * 1024
-
 
 def _finite(value):
     try:
@@ -38,11 +37,11 @@ def _read_one(output_dir):
         return record
     record["kpoints_file"] = os.path.isfile(kpoints_path)
     try:
-        if os.path.isfile(kpoints_path) and os.path.getsize(kpoints_path) <= MAX_KPOINTS_BYTES:
+        if os.path.isfile(kpoints_path):
             with open(kpoints_path, encoding="utf-8", errors="replace") as handle:
                 record["kpoints_text"] = handle.read()
-    except OSError:
-        pass
+    except OSError as exc:
+        record["kpoints_read_error"] = "KPOINTS could not be read: " + type(exc).__name__
     try:
         from pymatgen.io.vasp import Vasprun
 
