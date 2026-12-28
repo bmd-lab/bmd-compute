@@ -373,10 +373,6 @@ def final_relaxation_vasprun_path(run_dir: str, workflow_spec, output_dir: str) 
     ]
     if not relax_indices or len(stages) < 2:
         return None
-    # Only calculations planned with the BMD Standard Geometry Relaxation
-    # (plane-wave cutoff record) carry the diagnostic; older runs are unchanged.
-    if "plane_wave_cutoff" not in dict(getattr(stages[relax_indices[-1]], "options", None) or {}):
-        return None
     from backend.calculations.registry import workflow_stage_directories
 
     directories = workflow_stage_directories(workflow_spec)

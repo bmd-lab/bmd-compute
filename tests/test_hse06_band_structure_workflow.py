@@ -382,7 +382,10 @@ assert band_incar["ALGO"] == "Normal"
 assert band_incar["AEXX"] == 0.25
 assert band_incar["HFSCREEN"] == 0.2
 assert band_incar["GGA"] == static_incar["GGA"] == "PE"
-assert band_incar["ENCUT"] == static_incar["ENCUT"] == 620
+# History: up to v1.11.0 (feb3628) the HSE06 static and band ran at 620 eV; since the common settings (28 Dec 2026)
+# every stage runs at ENCUT 680, ENAUG 1360, LORBIT 11.
+assert band_incar["ENCUT"] == static_incar["ENCUT"] == 680
+assert band_incar["ENAUG"] == static_incar["ENAUG"] == 1360
 assert band_incar["ADDGRID"] == static_incar["ADDGRID"] is True
 assert static_incar["NCORE"] == 4
 assert "NCORE" not in band_incar

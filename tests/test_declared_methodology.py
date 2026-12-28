@@ -40,13 +40,17 @@ TIO2 = Structure.from_spacegroup(
     "P4_2/mnm", Lattice.tetragonal(4.594, 2.959), ["Ti", "O"], [[0, 0, 0], [0.305, 0.305, 0]]
 )
 
-COMMON = {"EDIFF": 1e-6, "PREC": "Accurate", "LREAL": False, "LASPH": True, "ADDGRID": True, "NELM": 200}
+# The BMD standard's common settings on every stage (bmd_compute.common_vasp_settings/1,
+# Lee Burton, 28 Dec 2026). History: up to v1.11.0 (feb3628) ENCUT was
+# species-dependent on relaxations (550 eV with the SYNTHETIC ENMAX = 400 eV),
+# 620 eV on PBE statics, DOS, band structures and HSE06 stages, and 700 eV on
+# the HSE06 static after the adaptive geometry convergence; ENAUG was unset and
+# LORBIT unset on relaxations.
+COMMON_SETTINGS = {"ENCUT": 680, "ENAUG": 1360, "LORBIT": 11}
+COMMON = {"EDIFF": 1e-6, "PREC": "Accurate", "LREAL": False, "LASPH": True, "ADDGRID": True, "NELM": 200, **COMMON_SETTINGS}
 # BMD Standard Geometry Relaxation v1 (bmd_compute.geometry_relaxation/1).
-# ENCUT is species-dependent (1.3 x max ENMAX, rounded up to 50 eV); the tests
-# plan against SYNTHETIC metadata with ENMAX = 400 eV, so ENCUT = 550 eV.
 RELAX_COMMON = {**COMMON, "ADDGRID": None}
 PBE_RELAX = {
-    "ENCUT": 550,
     "IBRION": 2,
     "ISIF": 3,
     "NSW": 99,
@@ -56,7 +60,7 @@ PBE_RELAX = {
 }
 RELAX_PASS_1 = {"EDIFF": 1e-6, "EDIFFG": -0.01}
 RELAX_PASS_2 = {"EDIFF": 1e-7, "EDIFFG": -0.001}
-PBE_STATIC = {"ENCUT": 620, "ALGO": "Normal", "ISMEAR": -5, "SIGMA": 0.05, "NEDOS": 4001, "LORBIT": 11}
+PBE_STATIC = {"ALGO": "Normal", "ISMEAR": -5, "SIGMA": 0.05, "NEDOS": 4001, "LORBIT": 11}
 HSE06 = {"LHFCALC": True, "AEXX": 0.25, "HFSCREEN": 0.2}
 # The r2SCAN standard (BMD standard 3; methodology.md section 3): the MP24 sets' values.
 MP24_COMMON = {
@@ -65,9 +69,9 @@ MP24_COMMON = {
 }
 MP24_RELAX = {**MP24_COMMON, "IBRION": 2, "ISIF": 3, "EDIFFG": -0.02, "NSW": 99, "ISMEAR": 0}
 MP24_STATIC = {**MP24_COMMON, "NSW": 0, "ISMEAR": -5, "LELF": True, "KPAR": 1}
-HSE06_STATIC = {**HSE06, "ENCUT": 620, "ALGO": "Damped", "TIME": 0.4, "PRECFOCK": "Accurate", "ISMEAR": 0, "SIGMA": 0.05}
-HSE06_DOS = {**HSE06, "ENCUT": 620, "ALGO": "Normal", "PRECFOCK": "Fast", "ISMEAR": -5, "NEDOS": 4001, "NELMIN": 5}
-HSE06_BAND = {**HSE06, "ENCUT": 620, "ALGO": "Normal", "PRECFOCK": "Fast", "ISMEAR": 0, "SIGMA": 0.01, "NELMIN": 5}
+HSE06_STATIC = {**HSE06, "ALGO": "Damped", "TIME": 0.4, "PRECFOCK": "Accurate", "ISMEAR": 0, "SIGMA": 0.05}
+HSE06_DOS = {**HSE06, "ALGO": "Normal", "PRECFOCK": "Fast", "ISMEAR": -5, "NEDOS": 4001, "NELMIN": 5}
+HSE06_BAND = {**HSE06, "ALGO": "Normal", "PRECFOCK": "Fast", "ISMEAR": 0, "SIGMA": 0.01, "NELMIN": 5}
 
 DECLARED_SPIN_SCREEN = {
     "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni", "Mo", "Tc", "Ru", "Rh", "Re", "Os", "Ir",
@@ -85,9 +89,9 @@ DECLARED_SOC_SCREEN = (
 
 def stages(structure, workflow):
     # As planning does: the species-dependent cutoff is resolved first.
-    from backend.calculations.geometry_relaxation import freeze_plane_wave_cutoffs
+    from backend.calculations.geometry_relaxation import freeze_potcar_records
 
-    workflow = freeze_plane_wave_cutoffs(structure, workflow, potcar_functional="PBE_64")
+    workflow = freeze_potcar_records(structure, workflow, potcar_functional="PBE_64")
     return generated_input_stage_previews(structure, workflow, resources={"ntasks": 24})
 
 
@@ -228,19 +232,19 @@ def test_ions_only_relaxation_uses_isif_2():
 
 def test_pbe_dos_and_band_structure_are_non_self_consistent():
     _, dos = stages(SI, custom(StageSpec(StageType.STATIC, Theory.PBE), StageSpec(StageType.DOS, Theory.PBE)))
-    assert_incar(dos["input_set"].incar, {**COMMON, "ENCUT": 620, "ICHARG": 11, "ISMEAR": -5})
+    assert_incar(dos["input_set"].incar, {**COMMON, "ICHARG": 11, "ISMEAR": -5})
     _, band = stages(
         SI, custom(StageSpec(StageType.STATIC, Theory.PBE), StageSpec(StageType.BAND_STRUCTURE, Theory.PBE))
     )
-    assert_incar(band["input_set"].incar, {**COMMON, "ENCUT": 620, "ICHARG": 11, "ISMEAR": 0, "SIGMA": 0.05, "ISYM": 0})
+    assert_incar(band["input_set"].incar, {**COMMON, "ICHARG": 11, "ISMEAR": 0, "SIGMA": 0.05, "ISYM": 0})
 
 
 def test_hse06_stages():
     _, relax, static, dos = stages(SI, desired_output_workflow_spec("electronic_dos"))
     assert "LHFCALC" not in relax["input_set"].incar
-    # The static's ENCUT floor is the highest relaxation cutoff the adaptive
-    # geometry convergence may accept (550 + 150 eV with the SYNTHETIC metadata).
-    assert_incar(static["input_set"].incar, {**COMMON, **HSE06_STATIC, "ENCUT": 700})
+    # v1.11.0: the static's ENCUT floor was the highest relaxation cutoff the
+    # adaptive geometry convergence could accept (700 eV with the SYNTHETIC metadata).
+    assert_incar(static["input_set"].incar, {**COMMON, **HSE06_STATIC})
     assert_incar(dos["input_set"].incar, {**COMMON, **HSE06_DOS})
     assert "ICHARG" not in dos["input_set"].incar
     _, _, _, band = stages(SI, desired_output_workflow_spec("electronic_band_structure"))

@@ -53,7 +53,11 @@ digests and INCAR hashes before it are r2SCAN spec PR 5's (in git history); v1.1
 values. Computed on Linux (WSL, the local gate's runtime). In PR D's review the finalists' record text, part of
 every plan, stopped naming the removed ``step4_dispersion`` origin; that moved the four formula digests and the
 Si8 spec digest again (before: 0c93a078…, 6f4ce75f…, 3e27f47c…, 800f4bc8…, 7d634088…; v1.11.0 (feb3628)
-reproduces its own values).
+reproduces its own values). The geometry-convergence removal and the common VASP settings (v2.0.0, 28 Dec
+2026) replaced the search's plane-wave cutoff record with the POTCAR identity record (``incar_policy_record``
+key ``potcar_record``), which moved the four formula digests and the Si8 spec digest only (before: ea53e860…,
+d8f88be8…, 2326a5f9…, 9297597a…, 5449ec01…). ``INPUT.txt``, every INCAR and the resource acknowledgements
+are unchanged. Computed on Linux.
 """
 
 from __future__ import annotations
@@ -79,19 +83,19 @@ SI_LADDER_SHA256 = {
 
 PINS = [
     ("exclusive", "Si", {},
-     "sha256:ea53e86004374aea1795796d1ab7279c342a47ea57ddd7f8f6e948eef0abdf20",
+     "sha256:1ce5126de4165ce446d7e03408143b67b9337f80aacecd0f5462c72d38a5f0bb",
      "sha256:3a4d25afc55bc485543b3561567795e13add6a5e81f9319ff08d239a28b6ecaf",
      "59c8bb094c98879d0042a96d03c4839b05f61935be6997d0ad5038f825ca2d5a"),
     ("exclusive", "SiO2", {"max_atoms": 12, "num_generations": 30},
-     "sha256:d8f88be8e685459b657bd768190322cfbaffc04e7cba5cab9796a525a46abf25",
+     "sha256:cf7de9b36fbfbe41729fd68de8215f004e100a979136708ca6b785eb20997cb9",
      "sha256:3a4d25afc55bc485543b3561567795e13add6a5e81f9319ff08d239a28b6ecaf",
      "745a0cba699f169f7e71b020bca5a4071afb3b7e9c6ed1ecf8e77c5b97ae9ceb"),
     ("shared", "Si", {"min_atoms": 8, "max_atoms": 8, "num_generations": 30, "walltime": "168:00:00"},
-     "sha256:2326a5f98e0af316bab6bf82ab5c1bcbba81babde63cfaea8ec442b75c9d709b",
+     "sha256:2ef52fa7e998ce5031a2cce653b53781f572de14e741a451fc1e41c3edc051b5",
      "sha256:b2f9585aab7a4588b207f4c0c92e310dea890c55f2c9b993375b09cdc0cf2f28",
      "b86f66e4c430d43e1f4b594ef21f9f60a630935b8afcb6f0883e6a488d6ccac1"),
     ("shared", "Mg2SiO4", {},
-     "sha256:9297597a3e3ca48762310aeb25863e069d96fc463c429562588161f9e2698c35",
+     "sha256:dcef2084dcd1e201f6fdf85fca73e1de6c8392edf2b1b2dc641dab8629f3a9d6",
      "sha256:b2f9585aab7a4588b207f4c0c92e310dea890c55f2c9b993375b09cdc0cf2f28",
      "9ba7de89c3f6cf7dd0e6531ec54b10d90e480e645d2a49b030f06e4bbde47950"),
 ]
@@ -152,7 +156,7 @@ def test_v131_plans_are_unchanged_when_the_new_fields_are_omitted_or_blank():
             expected.append([digest, acknowledgement, input_sha256])
     for extra in ({}, {"excluded_nodes": None}, {"excluded_nodes": ""}):
         plans.append({"kind": "spec", "profile": "exclusive", "spec": SI8_SPEC, "extra": extra})
-        expected.append(["sha256:5449ec015651c4dea5ad6c99b60198f307401665fc4894267b822ac3c9bb6c6b",
+        expected.append(["sha256:2cf97f1c40a896eb2f63bdf1671fc9271a7d60f6a3bedde0efbeffc6c3ec7872",
                          "sha256:c40c7fc1c020845b26997a7a85a2a5fa1d012e48b0ca394ea2d47ef34cc63086",
                          "5c0debcaf188ae2a2d6fe4692c20c1e652188015448dfc20dccb77bcb3af21bb"])
     found = _clean_process(plans)

@@ -107,8 +107,8 @@ def pytest_unconfigure(config):
 
 
 def planned(structure, workflow, potcar_functional="PBE_64"):
-    """``workflow`` with its plane-wave cutoffs resolved, as planning does."""
+    """``workflow`` with its POTCAR records resolved, as planning does."""
 
-    from backend.calculations.geometry_relaxation import freeze_plane_wave_cutoffs
+    from backend.calculations.geometry_relaxation import freeze_potcar_records
 
-    return freeze_plane_wave_cutoffs(structure, workflow, potcar_functional=potcar_functional)
+    return freeze_potcar_records(structure, workflow, potcar_functional=potcar_functional)

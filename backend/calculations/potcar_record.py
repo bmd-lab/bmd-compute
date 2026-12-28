@@ -62,21 +62,19 @@ def stage_potcar_entry(preview: Mapping[str, Any]) -> dict[str, Any]:
         ],
         "symbols": list(symbols),
     }
-    cutoff = dict(getattr(stage, "options", None) or {}).get("plane_wave_cutoff")
-    if isinstance(cutoff, Mapping):
-        # The species-dependent plane-wave cutoff was resolved from exactly
-        # these POTCARs (backend.calculations.geometry_relaxation).
-        recorded = [item.get("symbol") for item in cutoff.get("potcars") or ()]
+    from backend.calculations.geometry_relaxation import stage_potcar_record
+
+    record = stage_potcar_record(stage) if hasattr(stage, "options") else None
+    if record is not None:
+        # The POTCAR identity record was resolved from exactly these POTCARs
+        # at planning (backend.calculations.geometry_relaxation).
+        recorded = [item.get("symbol") for item in record.get("potcars") or ()]
         if recorded != list(symbols):
             raise PotcarRecordError(
-                f"Stage {preview['index']} plane-wave cutoff was resolved for POTCARs "
+                f"Stage {preview['index']} POTCAR record was resolved for POTCARs "
                 f"{recorded!r}, but the stage generator selects {symbols!r}."
             )
-        entry["plane_wave_cutoff"] = {
-            "rule": dict(cutoff.get("rule") or {}),
-            "enmax_ev": {item["symbol"]: item["ENMAX"] for item in cutoff["potcars"]},
-            "ENCUT": cutoff.get("ENCUT"),
-        }
+        entry["recorded_enmax_ev"] = {item["symbol"]: item["ENMAX"] for item in record["potcars"]}
     return entry
 
 

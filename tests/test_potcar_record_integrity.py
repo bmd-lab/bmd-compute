@@ -223,15 +223,15 @@ def test_multi_stage_record_lists_every_stage():
         (4, "band_structure", "hse06"),
     ]
     assert all(stage["symbols"] == ["Ni", "O"] for stage in potcar["stages"])
-    # The relaxation stages record the ENMAX values their cutoff was resolved
-    # from (SYNTHETIC test metadata: 400 eV, so ENCUT = 550 eV).
-    for stage in potcar["stages"][:2]:
-        assert stage["plane_wave_cutoff"]["enmax_ev"] == {"Ni": 400.0, "O": 400.0}
-        assert stage["plane_wave_cutoff"]["ENCUT"] == 550
-        assert stage["plane_wave_cutoff"]["rule"] == {"id": "bmd_compute.plane_wave_cutoff", "version": 1}
-    # The Static Energy records its own cutoff (BMD standard static cutoff).
-    assert potcar["stages"][2]["plane_wave_cutoff"]["ENCUT"] == 550
-    assert "plane_wave_cutoff" not in potcar["stages"][3]
+    # The relaxation and Static Energy stages record the ENMAX values of their
+    # POTCAR identity record (SYNTHETIC test metadata: 400 eV). History: up
+    # to v1.11.0 (feb3628) the entry was ``plane_wave_cutoff`` with the
+    # resolved ENCUT (550 eV) and rule; every stage now runs at the common
+    # 680 eV, so the record holds no cutoff.
+    for stage in potcar["stages"][:3]:
+        assert stage["recorded_enmax_ev"] == {"Ni": 400.0, "O": 400.0}
+        assert "plane_wave_cutoff" not in stage
+    assert "recorded_enmax_ev" not in potcar["stages"][3]
     assert potcar["consistent_across_stages"] is True
     assert potcar["symbols"] == ["Ni", "O"]
 

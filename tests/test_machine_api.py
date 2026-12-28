@@ -1016,10 +1016,13 @@ def test_phonons_desired_output_plan_includes_the_phonopy_plan(client, tokens):
     phonon_plan = stages[2]["phonon_plan"]
     assert phonon_plan["supercell_atom_count"] == stages[2]["poscar"]["num_sites"] == 64
     assert phonon_plan["displacement_count"] == 1
-    # The forces use the adaptive geometry convergence's probe cutoff
-    # (max(700, 550 + 300) eV with the SYNTHETIC test metadata).
-    assert stages[1]["incar"]["settings"]["ENCUT"] == 550
-    assert stages[2]["incar"]["settings"]["ENCUT"] == 850
+    # Relaxation and forces run at the common settings (Lee Burton, 28 Dec
+    # 2026). History: up to v1.11.0 (feb3628) the forces used the adaptive
+    # geometry convergence's probe cutoff (max(700, 550 + 300) eV with the
+    # SYNTHETIC test metadata) and the relaxation 550 eV.
+    for index in (1, 2):
+        settings = stages[index]["incar"]["settings"]
+        assert (settings["ENCUT"], settings["ENAUG"], settings["LORBIT"]) == (680, 1360, 11)
     assert "NCORE" not in stages[2]["incar"]["settings"]
     force = stages[2]["incar"]["settings"]
     assert (force["ISMEAR"], force["SIGMA"], force["IBRION"], force["NSW"]) == (0, 0.2, -1, 0)
@@ -1059,9 +1062,12 @@ _PHONON_SETTING_MUTATIONS = {
     "PHONON_SUPERCELL_PREFER_90_DEGREES": False,
     "PHONON_KPATH_SCHEME": "setyawan_curtarolo",
     "PHONON_USE_SYMMETRIZED_STRUCTURE": "primitive",
-    "PHONON_WORKFLOW_VERSION": 3,
-    "PHONON_PRECURSOR_RELAX_INCAR": {"ENCUT": 700, "EDIFF": 1e-6, "EDIFFG": -1e-3},
-    "PHONON_FORCE_BMD_INCAR_AMENDMENTS": {"GGA": None, "ENAUG": None, "LMIXTAU": None, "ISPIN": 2},
+    # Phonon workflow v3 (the common settings; v1.11.0: v2, and the mutated
+    # value was 3). PHONON_PRECURSOR_RELAX_INCAR, mutated here up to v1.11.0
+    # (feb3628), is removed: the relaxation before phonons runs at the common
+    # settings like every relaxation.
+    "PHONON_WORKFLOW_VERSION": 4,
+    "PHONON_FORCE_BMD_INCAR_AMENDMENTS": {"GGA": None, "LMIXTAU": None, "ISPIN": 2},
     "PHONON_FORCE_AUTO_ISPIN": True,
     "PHONON_STORE_FORCE_CONSTANTS": False,
     "PHONON_ANALYSIS_KWARGS": {

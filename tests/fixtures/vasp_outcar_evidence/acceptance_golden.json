@@ -21,6 +21,69 @@
    },
    "final_energy_ev": -1.9246,
    "final_formula": "Li",
+   "geometry_relaxation": {
+    "cell_change": {
+     "angle_change_degrees": {
+      "alpha": 0.0,
+      "beta": 0.0,
+      "gamma": 0.0
+     },
+     "change_percent": {
+      "a": -1.9246,
+      "b": -1.9246,
+      "c": -1.9246,
+      "volume": -5.6635
+     },
+     "final": {
+      "a": 2.978697,
+      "alpha": 90.0,
+      "b": 3.439503,
+      "beta": 54.73561,
+      "c": 3.439503,
+      "gamma": 54.73561,
+      "volume": 20.344965
+     },
+     "initial": {
+      "a": 3.037151,
+      "alpha": 90.0,
+      "b": 3.507,
+      "beta": 54.73561,
+      "c": 3.507,
+      "gamma": 54.73561,
+      "volume": 21.566382
+     }
+    },
+    "ionic_steps": 3,
+    "residual_stress": {
+     "hydrostatic_pressure_kbar": -1.1505,
+     "max_abs_component_kbar": 1.1505,
+     "sign_convention": "vasprun.xml stress (VASP convention; positive pressure means the cell would expand)",
+     "stress_tensor_kbar": [
+      [
+       -1.1505,
+       0.0,
+       0.0
+      ],
+      [
+       0.0,
+       -1.1505,
+       0.0
+      ],
+      [
+       0.0,
+       -0.0,
+       -1.1505
+      ]
+     ]
+    },
+    "stage_index": 1,
+    "status": "available",
+    "vasp_reported": {
+     "converged_electronic": true,
+     "converged_ionic": true,
+     "criterion": "VASP ionic convergence (EDIFFG force criterion), as reported in vasprun.xml"
+    }
+   },
    "ionic_convergence": true,
    "ionic_steps": 3,
    "natoms": 1,
@@ -49,6 +112,69 @@
    },
    "final_energy_ev": -6.820784,
    "final_formula": "LiH",
+   "geometry_relaxation": {
+    "cell_change": {
+     "angle_change_degrees": {
+      "alpha": 0.0,
+      "beta": 0.0,
+      "gamma": 0.0
+     },
+     "change_percent": {
+      "a": 0.0,
+      "b": 0.0,
+      "c": 0.0,
+      "volume": 0.0
+     },
+     "final": {
+      "a": 2.82855,
+      "alpha": 60.0,
+      "b": 2.82855,
+      "beta": 60.0,
+      "c": 2.82855,
+      "gamma": 60.0,
+      "volume": 16.002088
+     },
+     "initial": {
+      "a": 2.82855,
+      "alpha": 60.0,
+      "b": 2.82855,
+      "beta": 60.0,
+      "c": 2.82855,
+      "gamma": 60.0,
+      "volume": 16.002088
+     }
+    },
+    "ionic_steps": 1,
+    "residual_stress": {
+     "hydrostatic_pressure_kbar": -1.7531,
+     "max_abs_component_kbar": 1.7531,
+     "sign_convention": "vasprun.xml stress (VASP convention; positive pressure means the cell would expand)",
+     "stress_tensor_kbar": [
+      [
+       -1.7531,
+       -0.0,
+       -0.0
+      ],
+      [
+       0.0,
+       -1.7531,
+       0.0
+      ],
+      [
+       0.0,
+       -0.0,
+       -1.7531
+      ]
+     ]
+    },
+    "stage_index": 1,
+    "status": "available",
+    "vasp_reported": {
+     "converged_electronic": true,
+     "converged_ionic": true,
+     "criterion": "VASP ionic convergence (EDIFFG force criterion), as reported in vasprun.xml"
+    }
+   },
    "ionic_convergence": true,
    "ionic_steps": 1,
    "natoms": 2,

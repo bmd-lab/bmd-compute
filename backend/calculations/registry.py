@@ -20,8 +20,9 @@ from backend.calculations.dft_u_policy import FROZEN_OPTION_KEY as DFT_U_OPTION_
 from backend.calculations import geometry_relaxation
 from backend.calculations import r2scan_standard
 from backend.calculations.geometry_relaxation import (
-    CUTOFF_OPTION_KEY as PLANE_WAVE_CUTOFF_OPTION_KEY,
+    POTCAR_RECORD_OPTION_KEY,
     PROTOCOL_OPTION_KEY as GEOMETRY_RELAXATION_OPTION_KEY,
+    V111_CUTOFF_OPTION_KEY,
     protocol_relaxation_stages,
 )
 from backend.calculations.geometry_convergence import OPTION_KEY as GEOMETRY_CONVERGENCE_OPTION_KEY
@@ -809,13 +810,14 @@ def calculation_spec_from_workflow_spec(workflow: WorkflowSpec) -> CalculationSp
     normalized = validate_workflow_spec(workflow)
     stages = normalized.stages
     stage_types = tuple(stage.stage_type for stage in stages)
-    # A frozen plane-wave cutoff record is derived data (resolved again from
-    # the structure for every plan), not a methodology choice, so it does not
-    # stop a stage sequence from matching its legacy calculation; any other
-    # option (dispersion, frozen DFT+U, the relaxation protocol) does. Builds
-    # always use the recorded workflow, never a workflow rebuilt from this.
+    # A frozen POTCAR record (or a stored v1.11.0 cutoff record) is derived
+    # data (resolved again from the structure for every plan), not a
+    # methodology choice, so it does not stop a stage sequence from matching
+    # its legacy calculation; any other option (dispersion, frozen DFT+U, the
+    # relaxation protocol) does. Builds always use the recorded workflow,
+    # never a workflow rebuilt from this.
     if any(
-        key != PLANE_WAVE_CUTOFF_OPTION_KEY
+        key not in POTCAR_RECORD_OPTION_KEYS
         for stage in stages
         for key in dict(stage.options or {})
     ):
@@ -944,22 +946,29 @@ def workflow_stage_directories(workflow: WorkflowSpec) -> tuple[str, ...]:
 # resolution writes. Anything else - including ``incar`` and ``kpoints`` - is
 # rejected, so a workflow spec cannot inject INCAR or KPOINTS values.
 # ``geometry_relaxation`` marks the passes of the BMD Standard Geometry
-# Relaxation and ``plane_wave_cutoff`` holds the species-dependent cutoff record
-# frozen at planning (``backend.calculations.geometry_relaxation``);
-# ``geometry_convergence`` holds the frozen adaptive geometry-convergence policy
-# of the final pass (``backend.calculations.geometry_convergence``).
+# Relaxation and ``potcar_identity`` holds the POTCAR identity record frozen
+# at planning (``backend.calculations.geometry_relaxation``).
+# ``plane_wave_cutoff`` and ``geometry_convergence`` are accepted only so that
+# stored v1.11.0-and-earlier workflows, which carry them, still validate when
+# their results are read (``workflow_spec_from_flow_spec``); BMD Compute no
+# longer plans, builds or accepts them from a client
+# (``backend.calculations.geometry_relaxation``,
+# ``backend.calculations.geometry_convergence``).
 SUPPORTED_STAGE_OPTION_KEYS = frozenset(
     {
         DISPERSION_OPTION_KEY,
         DFT_U_OPTION_KEY,
         GEOMETRY_RELAXATION_OPTION_KEY,
-        PLANE_WAVE_CUTOFF_OPTION_KEY,
+        POTCAR_RECORD_OPTION_KEY,
+        V111_CUTOFF_OPTION_KEY,
         GEOMETRY_CONVERGENCE_OPTION_KEY,
         r2scan_standard.OPTION_KEY,
     }
 )
+# The POTCAR record keys: BMD Compute's own records, never client input.
+POTCAR_RECORD_OPTION_KEYS = frozenset({POTCAR_RECORD_OPTION_KEY, V111_CUTOFF_OPTION_KEY})
 # Keys a client may supply in a Custom workflow. Frozen +U parameters and the
-# plane-wave cutoff record are only produced by BMD Compute itself.
+# POTCAR record are only produced by BMD Compute itself.
 USER_STAGE_OPTION_KEYS = frozenset({DISPERSION_OPTION_KEY, GEOMETRY_RELAXATION_OPTION_KEY})
 
 
@@ -987,6 +996,7 @@ def validate_user_workflow_spec(workflow: WorkflowSpec) -> WorkflowSpec:
     for stage in WorkflowSpec(stages=workflow.stages, label=workflow.label, recipe=workflow.recipe).stages:
         _validate_stage_option_keys(stage, USER_STAGE_OPTION_KEYS)
     validated = validate_workflow_spec(workflow)
+    geometry_relaxation.require_current_protocol_version(validated)
     _validate_custom_pbe_precursors(validated)
     return validated
 
@@ -1034,16 +1044,15 @@ def canonical_custom_workflow_spec(workflow: WorkflowSpec) -> WorkflowSpec:
     ``label`` and each stage's ``label``. Those name BMD Compute's managed
     Desired Outputs and their display; a Custom workflow has none, exactly as
     the browser (which posts ``null``) and the machine API (which has no such
-    fields) already send it. A frozen plane-wave cutoff record is dropped too:
+    fields) already send it. A frozen POTCAR record is dropped too:
     it is BMD-generated and resolved again for every request. Stage types, theories, modifiers and the
     user-selectable stage options are kept unchanged. Normalising instead of
     rejecting keeps stale browser pages working while ensuring a client cannot
     record a managed identity, or display name, on a Custom workflow.
     """
 
-    # A plane-wave cutoff record (and the geometry-convergence record that
-    # follows from it) is never user input: BMD Compute resolves it
-    # again for every request. A record echoed back by a browser form (the
+    # A POTCAR record is never user input: BMD Compute resolves it again for
+    # every request. A record echoed back by a browser form (the
     # Custom workflow is carried between Build, Prepare and Submit) is dropped
     # rather than rejected; any other BMD-generated option is still refused.
     workflow = WorkflowSpec(
@@ -1056,7 +1065,7 @@ def canonical_custom_workflow_spec(workflow: WorkflowSpec) -> WorkflowSpec:
                 options={
                     key: value
                     for key, value in dict(stage.options or {}).items()
-                    if key not in (PLANE_WAVE_CUTOFF_OPTION_KEY, GEOMETRY_CONVERGENCE_OPTION_KEY)
+                    if key not in POTCAR_RECORD_OPTION_KEYS
                 },
             )
             for stage in WorkflowSpec(stages=workflow.stages, label=workflow.label, recipe=workflow.recipe).stages

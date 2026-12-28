@@ -15,7 +15,7 @@ import pytest
 from conftest import synthetic_enmax_metadata, use_enmax_metadata
 
 from backend.calculations import r2scan_standard
-from backend.calculations.geometry_relaxation import CUTOFF_RULE_ID, resolve_cutoff_record
+from backend.calculations.geometry_relaxation import POTCAR_RECORD_SCHEMA, resolve_potcar_record
 from backend.calculations.models import Modifier
 from backend.calculations.resources import DEFAULT_NCORE
 from backend.structure_search import incar_policy
@@ -84,14 +84,16 @@ def test_cutoffs_follow_bmd_rules(folder, elements, early):
     assert r2scan_standard.ENCUT_EV == 680
     encuts = [_settings(record, n)["ENCUT"] for n in range(1, 6)]
     assert encuts == [early, early, 680, 680, 680]
-    assert record["rule"]["id"] == CUTOFF_RULE_ID == "bmd_compute.plane_wave_cutoff"
+    # History: up to v1.11.0 (feb3628) the record was BMD's plane_wave_cutoff/1
+    # rule record; it is now the POTCAR identity record (common settings, 28 Dec 2026).
+    assert record["schema"] == POTCAR_RECORD_SCHEMA == "bmd_compute.potcar_identity"
     assert early >= record["max_enmax_ev"]
 
 
 def test_search_record_uses_mp24_potcar_symbols_and_metadata():
     # Policy 6: MP24's POTCAR symbols and the MP24 metadata file (was: BMD's generator symbols).
     record = search_cutoff_record(["Li", "O"])
-    assert record == resolve_cutoff_record(["Li_sv", "O"], functional="PBE_64", symbol_set="mp24")
+    assert record == resolve_potcar_record(["Li_sv", "O"], functional="PBE_64", symbol_set="mp24")
     assert record["metadata"]["symbol_set"] == "mp24"
     assert record["max_enmax_ev"] == 499.034
 
@@ -333,7 +335,9 @@ def test_no_lab_decisions_are_open(si_record):
 def test_policy_record(si_record):
     record = incar_policy_record(si_record)
     assert record["policy_version"] == incar_policy.INCAR_POLICY_VERSION == 6
-    assert record["plane_wave_cutoff"] == si_record
+    # History: the key was "plane_wave_cutoff" up to v1.11.0 (feb3628).
+    assert record["potcar_record"] == si_record
+    assert "plane_wave_cutoff" not in record
     assert record["cutoffs"] == {"early": 250, "mp24": 680}
     assert record["standard"] == r2scan_standard.protocol_payload()
     decisions = {decision["topic"]: decision for decision in record["lab_decisions"]}

@@ -38,14 +38,17 @@ def test_relax_definition_preserves_current_executable_and_facade_defaults():
         {},
         explicit_user_settings={},
     )
-    assert relax_base["ENCUT"] == 580
+    # History: up to v1.11.0 (feb3628) the relax base had ENCUT 580 and LORBIT None; since the common settings
+    # (Lee Burton, 28 Dec 2026) every stage has ENCUT 680, ENAUG 1360, LORBIT 11.
+    assert relax_base["ENCUT"] == 680
+    assert relax_base["ENAUG"] == 1360
     assert relax_base["EDIFF"] == 1e-6
     assert relax_base["ADDGRID"] is True
     assert relax_base["EDIFFG"] == -0.01
     assert relax_base["ALGO"] == "Fast"
     assert relax_base["LCHARG"] is False
     assert relax_base["LWAVE"] is False
-    assert relax_base["LORBIT"] is None
+    assert relax_base["LORBIT"] == 11
 
     relax_compatibility = apply_relax_compatibility_incar_settings({})
     assert "ENCUT" not in relax_compatibility
@@ -56,7 +59,10 @@ def test_relax_definition_preserves_current_executable_and_facade_defaults():
 
 def test_static_definition_preserves_final_prep_and_facade_defaults():
     static_final = apply_stage_base_incar_settings(StageType.STATIC, {}, intent="final")
-    assert static_final["ENCUT"] == 620
+    # History: up to v1.11.0 (feb3628) the final static had 620 eV and the prep static 520 eV; since the common settings
+    # (Lee Burton, 28 Dec 2026) every stage has ENCUT 680, ENAUG 1360, LORBIT 11.
+    assert static_final["ENCUT"] == 680
+    assert static_final["ENAUG"] == 1360
     assert static_final["LWAVE"] is False
     assert static_final["LCHARG"] is True
     assert static_final["ISMEAR"] == -5
@@ -68,7 +74,7 @@ def test_static_definition_preserves_final_prep_and_facade_defaults():
     assert static_final["LELF"] is True
 
     static_prep = apply_stage_base_incar_settings(StageType.STATIC, {}, intent="prep")
-    assert static_prep["ENCUT"] == 520
+    assert static_prep["ENCUT"] == 680
     assert static_prep["LWAVE"] is True
     assert static_prep["LCHARG"] is True
     assert static_prep["LVTOT"] is False
@@ -145,7 +151,10 @@ def test_hse_descriptions_compose_stage_base_and_theory_policy_separately():
     ]
     assert hse_dos_stage_amendments["defaults"]["NEDOS"] == 4001
     assert hse_dos_stage_amendments["defaults"]["LORBIT"] == 11
-    assert hse_dos_stage_amendments["encut_floor"] == 620
+    # History: up to v1.11.0 (feb3628) the HSE06 DOS described an encut_floor of 620; since the common settings
+    # (Lee Burton, 28 Dec 2026) every stage has ENCUT 680, ENAUG 1360, LORBIT 11.
+    assert "encut_floor" not in hse_dos_stage_amendments
+    assert hse_dos_stage_amendments["common_settings"] == {"ENCUT": 680, "ENAUG": 1360, "LORBIT": 11}
     assert hse_dos_description["applicable_theory_amendments"]["LHFCALC"] is True
     assert hse_dos_description["applicable_theory_amendments"]["PRECFOCK"] == "Fast"
     assert hse_dos_description["applicable_theory_amendments"]["ISMEAR"] == -5
@@ -174,7 +183,8 @@ def test_hse_descriptions_compose_stage_base_and_theory_policy_separately():
         "theory_stage_bmd_incar_amendments"
     ]
     assert hse_band_stage_amendments["defaults"]["LORBIT"] == 11
-    assert hse_band_stage_amendments["encut_floor"] == 620
+    assert "encut_floor" not in hse_band_stage_amendments  # v1.11.0: 620
+    assert hse_band_stage_amendments["common_settings"] == {"ENCUT": 680, "ENAUG": 1360, "LORBIT": 11}
     assert "LHFCALC" not in hse_band_stage_amendments["defaults"]
     assert "LSORBIT" not in hse_band_stage_amendments["defaults"]
     assert "LDAU" not in hse_band_stage_amendments["defaults"]
@@ -187,7 +197,8 @@ def test_hse_descriptions_compose_stage_base_and_theory_policy_separately():
 
 def test_hse_dos_base_helper_does_not_duplicate_hse_functional_settings():
     hse_dos_base = apply_hse_dos_base_incar_settings({})
-    assert hse_dos_base["ENCUT"] == 620
+    assert hse_dos_base["ENCUT"] == 680  # v1.11.0: 620
+    assert hse_dos_base["ENAUG"] == 1360
     assert hse_dos_base["LORBIT"] == 11
     assert hse_dos_base["NEDOS"] == 4001
     assert hse_dos_base["PREC"] == "Accurate"
@@ -197,7 +208,8 @@ def test_hse_dos_base_helper_does_not_duplicate_hse_functional_settings():
 
 def test_hse_band_base_helper_does_not_duplicate_hse_functional_settings():
     hse_band_base = apply_hse_band_structure_base_incar_settings({})
-    assert hse_band_base["ENCUT"] == 620
+    assert hse_band_base["ENCUT"] == 680  # v1.11.0: 620
+    assert hse_band_base["ENAUG"] == 1360
     assert hse_band_base["LORBIT"] == 11
     assert hse_band_base["PREC"] == "Accurate"
     assert "LHFCALC" not in hse_band_base

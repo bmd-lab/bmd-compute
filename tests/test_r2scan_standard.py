@@ -15,8 +15,9 @@ from pymatgen.core import Lattice, Structure
 import main
 from backend.calculations import r2scan_standard
 from backend.calculations.geometry_relaxation import (
-    CUTOFF_OPTION_KEY,
+    POTCAR_RECORD_OPTION_KEY,
     PROTOCOL_OPTION_KEY,
+    V111_CUTOFF_OPTION_KEY,
     protocol_option,
 )
 from backend.calculations.models import Modifier, StageSpec, StageType, Theory, WorkflowSpec
@@ -159,17 +160,19 @@ def test_the_plan_record_carries_no_bmd_cutoff_record_on_the_standards_stages():
         assert set(stage["options"]) == {r2scan_standard.OPTION_KEY}
 
 
-def test_the_pbe_phonon_exception_still_gets_bmds_cutoff_record():
+def test_the_pbe_phonon_exception_still_gets_bmds_potcar_record():
+    # History: up to v1.11.0 (feb3628) this was
+    # test_the_pbe_phonon_exception_still_gets_bmds_cutoff_record (plane_wave_cutoff key).
     plan = main.plan_calculation_request(structure_text=SI_POSCAR, fmt="poscar", desired_output="phonons")
     stages = plan.submission_spec["flow_spec"]["workflow_spec"]["stages"]
     assert [stage["theory"] for stage in stages] == ["pbe", "pbe", "pbe"]
-    assert all(CUTOFF_OPTION_KEY in stage["options"] for stage in stages)
+    assert all(POTCAR_RECORD_OPTION_KEY in stage["options"] for stage in stages)
 
 
 @pytest.mark.parametrize(
     "option",
-    [protocol_option(1), {CUTOFF_OPTION_KEY: {"ENCUT": 520}}],
-    ids=["geometry_relaxation", "plane_wave_cutoff"],
+    [protocol_option(1), {POTCAR_RECORD_OPTION_KEY: {"potcars": []}}, {V111_CUTOFF_OPTION_KEY: {"ENCUT": 520}}],
+    ids=["geometry_relaxation", "potcar_identity", "plane_wave_cutoff"],
 )
 def test_bmds_pbe_relaxation_options_are_refused_on_the_standards_stages(option):
     stage = StageSpec(StageType.RELAX, Theory.R2SCAN, SPIN, options={**r2scan_standard.job_option("relax"), **option})

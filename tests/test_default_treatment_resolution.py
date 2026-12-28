@@ -317,12 +317,12 @@ def test_spin_and_dispersion_compose_without_overwriting_stage_modifiers():
         ("dos", "hse06", ("spin_polarized",)),
     ]
 
-    from backend.calculations.geometry_relaxation import freeze_plane_wave_cutoffs
+    from backend.calculations.geometry_relaxation import freeze_potcar_records
 
     structure = parse_structure(FES2_LAYERED_POSCAR)
     preview = preview_generated_inputs(
         structure,
-        freeze_plane_wave_cutoffs(structure, workflow, potcar_functional="PBE_64"),
+        freeze_potcar_records(structure, workflow, potcar_functional="PBE_64"),
         resources={"ntasks": 24},
     )
     sections = stage_sections(preview["incar"])
@@ -347,13 +347,13 @@ def test_automatic_resolution_changes_the_actual_generated_vasp_inputs():
     # BMD standard 3: D3 reaches the PBE relaxations of the electronic DOS;
     # the r2SCAN energy_only static never takes it (v1.11.0: energy_only, PBE
     # static with IVDW = 12).
-    from backend.calculations.geometry_relaxation import freeze_plane_wave_cutoffs
+    from backend.calculations.geometry_relaxation import freeze_potcar_records
 
     sns2 = parse_structure(SNS2_POSCAR)
     sns2_workflow = resolved_workflow("electronic_dos", SNS2_POSCAR)
     sns2_preview = preview_generated_inputs(
         sns2,
-        freeze_plane_wave_cutoffs(sns2, sns2_workflow, potcar_functional="PBE_64"),
+        freeze_potcar_records(sns2, sns2_workflow, potcar_functional="PBE_64"),
         resources={"ntasks": 24},
     )
     assert "IVDW = 12" in stage_sections(sns2_preview["incar"])[0]

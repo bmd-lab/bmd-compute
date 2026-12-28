@@ -65,10 +65,14 @@ def test_accepted_option_keys_are_exactly_the_supported_treatments():
     # geometry-convergence record. A client may choose dispersion and the BMD
     # Standard Geometry Relaxation passes. BMD standard 3 adds the BMD-generated
     # ``r2scan_standard`` record naming the MP24 maker of each r2SCAN-standard
-    # stage (v1.11.0: no such key); it is not a client choice.
+    # stage (v1.11.0: no such key); it is not a client choice. The common
+    # settings (28 Dec 2026) replace the cutoff record with the BMD-generated
+    # POTCAR identity record (``potcar_identity``); ``plane_wave_cutoff`` and
+    # ``geometry_convergence`` stay accepted only so stored v1.11.0 plans
+    # still validate when their results are read.
     assert SUPPORTED_STAGE_OPTION_KEYS == {
-        "dispersion", "dft_u", "geometry_relaxation", "plane_wave_cutoff", "geometry_convergence",
-        "r2scan_standard",
+        "dispersion", "dft_u", "geometry_relaxation", "potcar_identity", "plane_wave_cutoff",
+        "geometry_convergence", "r2scan_standard",
     }
     assert USER_STAGE_OPTION_KEYS == {"dispersion", "geometry_relaxation"}
 
@@ -338,15 +342,16 @@ def test_supported_custom_choices_still_build(workflow):
     assert response.status_code == 200
     assert response.context["generated_inputs"]["incar"]
     submitted = response.context["submission_spec"]["flow_spec"]["workflow_spec"]["stages"]
-    # The client's options are kept exactly; BMD adds only the resolved
-    # plane-wave cutoff record to Geometry Optimisation and Static Energy stages.
-    # BMD standard 3: r2SCAN / PBEsol stages use the MP24 ENCUT and carry no
-    # cutoff record (v1.11.0: every relax/static stage was PBE or HSE06).
+    # The client's options are kept exactly; BMD adds only the POTCAR identity
+    # record to Geometry Optimisation and Static Energy stages (v1.11.0: the
+    # resolved plane-wave cutoff record, ``plane_wave_cutoff``).
+    # BMD standard 3: r2SCAN / PBEsol stages are MP24's and carry no record
+    # (v1.11.0: every relax/static stage was PBE or HSE06).
     assert [
-        {key: value for key, value in stage["options"].items() if key != "plane_wave_cutoff"}
+        {key: value for key, value in stage["options"].items() if key != "potcar_identity"}
         for stage in submitted
     ] == [dict(stage.options) for stage in workflow.stages]
-    assert [("plane_wave_cutoff" in stage["options"]) for stage in submitted] == [
+    assert [("potcar_identity" in stage["options"]) for stage in submitted] == [
         stage.stage_type in (StageType.RELAX, StageType.STATIC)
         and stage.theory not in (Theory.R2SCAN, Theory.PBESOL)
         for stage in workflow.stages

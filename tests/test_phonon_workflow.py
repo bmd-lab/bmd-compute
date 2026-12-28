@@ -194,7 +194,11 @@ def test_si_phonon_workflow_uses_atomate2_phonon_maker_with_bmd_settings():
     force_maker = jobs["run_phonon_displacements"].function_kwargs["phonon_maker"]
     assert type(force_maker).__name__ == "PhononDisplacementMaker"
     force_incar = force_maker.input_set_generator.user_incar_settings
-    assert force_incar["ENCUT"] == 700
+    # Phonon workflow v3: the common settings (v1.11.0, v2: the relaxation's
+    # cutoff, 700 eV for this unrecorded workflow).
+    assert force_incar["ENCUT"] == 680
+    assert force_incar["ENAUG"] == 1360
+    assert force_incar["LORBIT"] == 11
     assert force_incar["EDIFF"] == 1e-7
     assert force_incar["ISPIN"] == 1
     assert force_incar["GGA"] is None  # PBE, not atomate2's PBEsol base set
@@ -211,7 +215,7 @@ def test_si_phonon_workflow_uses_atomate2_phonon_maker_with_bmd_settings():
     assert force_maker.stop_children_kwargs == relax.maker.stop_children_kwargs
 
     relax_incar = relax.maker.input_set_generator.user_incar_settings
-    assert relax_incar["ENCUT"] == 700  # same cutoff as the force calculations
+    assert relax_incar["ENCUT"] == 680  # same cutoff as the force calculations (v1.11.0: 700)
     assert relax_incar["EDIFF"] == 1e-7
     assert relax_incar["EDIFFG"] == -1e-3
     assert "NCORE" in relax_incar  # relax keeps the existing BMD resource policy
@@ -235,18 +239,23 @@ def test_relaxed_structure_feeds_every_phonon_job():
     assert run["supercell_matrix"].uuid == jobs["get_supercell_size"].uuid
 
 
-def test_historical_precursor_relax_settings_apply_only_to_the_relax_before_phonons():
-    # Workflows recorded before the BMD Standard Geometry Relaxation carry no
-    # plane-wave cutoff record and are rebuilt exactly as before.
+def test_a_workflow_without_records_rebuilds_at_the_common_cutoff_with_its_own_convergence():
+    # History: up to v1.11.0 (feb3628) this was
+    # test_historical_precursor_relax_settings_apply_only_to_the_relax_before_phonons:
+    # an unrecorded workflow rebuilt at ENCUT 580, and the relax before
+    # phonons at the precursor cutoff 700 (PHONON_PRECURSOR_RELAX_INCAR,
+    # removed). Every stage now rebuilds at the common settings (Lee Burton,
+    # 28 Dec 2026); a rebuild is a preview only, since stored submissions run
+    # the runtime package shipped with them.
     historical = WorkflowSpec([StageSpec(StageType.RELAX, Theory.PBE), StageSpec(StageType.RELAX, Theory.PBE)])
     flow = quiet(build_atomate2_flow_for_workflow_spec, si(), historical, label="si")
     for job in flow.jobs:
         settings = job.maker.input_set_generator.user_incar_settings
-        assert settings["ENCUT"] == 580
+        assert (settings["ENCUT"], settings["ENAUG"], settings["LORBIT"]) == (680, 1360, 11)
         assert settings["EDIFF"] == 1e-6
         assert settings["EDIFFG"] == -0.01
     flow = quiet(build_atomate2_flow_for_workflow_spec, si(), PBE_PHONONS, label="si")
-    assert flow.jobs[0].maker.input_set_generator.user_incar_settings["ENCUT"] == 700
+    assert flow.jobs[0].maker.input_set_generator.user_incar_settings["ENCUT"] == 680
 
 
 # --- 3. deterministic displacements ------------------------------------------------------
@@ -298,15 +307,16 @@ def test_non_magnetic_pbe_phonons_are_admitted_with_a_planning_preview():
     assert phonon_plan["settings"]["born_maker"] is None
     assert [item["name"] for item in phonon_plan["stages"]][1:] == list(PHONON_JOB_NAMES)
     incar = resolved.generated_inputs["incar"]
-    # The forces use the adaptive geometry convergence's probe cutoff
-    # (850 eV with the SYNTHETIC test metadata); the relaxation 550 eV.
+    # Forces and relaxation run at the common 680 eV (v1.11.0: the adaptive
+    # geometry convergence's probe cutoff, 850 eV with the SYNTHETIC test
+    # metadata, and 550 eV for the relaxation).
     assert "# Stage 3 - Phonon Force Calculations (PBE)" in incar
     forces = incar.split("# Stage 3")[1]
     final_pass = incar.split("# Stage 3")[0].split("# Stage 2")[1]
-    assert "ENCUT = 850.0" in forces
+    assert "ENCUT = 680.0" in forces
     assert "NCORE" not in forces
     assert "EDIFFG = -0.001" in final_pass
-    assert "ENCUT = 550" in final_pass
+    assert "ENCUT = 680" in final_pass
 
 
 def test_planned_force_incar_is_single_point_gaussian_for_the_64_atom_si_cell():
@@ -323,7 +333,7 @@ def test_planned_force_incar_is_single_point_gaussian_for_the_64_atom_si_cell():
     assert force["IBRION"] == -1
     assert force["NSW"] == 0
     assert "ISIF" not in force
-    assert force["ENCUT"] == 850  # the adaptive geometry convergence's probe cutoff
+    assert force["ENCUT"] == 680  # the common settings (v1.11.0: the probe cutoff, 850)
     assert force["EDIFF"] == 1e-7
     assert force["LREAL"] is False
     assert force["ISPIN"] == 1

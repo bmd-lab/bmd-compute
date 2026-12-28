@@ -1787,6 +1787,9 @@ button.hardware-custom-toggle[aria-expanded="true"] {
             {% if hull.plot_json %}
             <div class="plot-pane" id="phase-diagram-plot" data-phase-diagram-plot style="min-height: 460px;"></div>
             <script type="application/json" data-phase-diagram-figure="phase-diagram-plot">{{ hull.plot_json | safe }}</script>
+            {% if hull.plot_unstable_cutoff_ev is not none %}
+            <p class="summary-line" data-phase-diagram-plot-caption>Phases more than {{ hull.plot_unstable_cutoff_ev }} eV/atom above the hull are listed in the table but not plotted.</p>
+            {% endif %}
             {% endif %}
             <p class="summary-line" data-phase-diagram-stable>Stable phases: {{ hull.stable | join(", ") }}</p>
             <div class="table-wrap">
@@ -3346,11 +3349,10 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                     {% set relaxation = results_summary.geometry_relaxation %}
                     {% if relaxation and relaxation.status == "available" %}
                     {% if relaxation.residual_stress %}
-                    <div class="callout" title="Independent diagnostic of {% if relaxation.stage_label %}the accepted relaxation: {{ relaxation.stage_label }}{% else %}the final Geometry Optimisation stage (stage {{ relaxation.stage_index }}){% endif %}; VASP's ionic convergence uses the force criterion only. Reference: |P| &le; {{ relaxation.residual_stress.reference_kbar.pressure }} kbar and every component &le; {{ relaxation.residual_stress.reference_kbar.max_component }} kbar. Never a failure criterion.">
-                        <div class="callout-title">Residual Stress (diagnostic)</div>
+                    <div class="callout" title="Final stress of {% if relaxation.stage_label %}the accepted relaxation: {{ relaxation.stage_label }}{% else %}the final Geometry Optimisation stage (stage {{ relaxation.stage_index }}){% endif %}, as VASP wrote it; VASP's ionic convergence uses the force criterion only.">
+                        <div class="callout-title">Residual Stress</div>
                         <div class="callout-value">
                             P = {{ relaxation.residual_stress.hydrostatic_pressure_kbar }} kbar; max |&sigma;| = {{ relaxation.residual_stress.max_abs_component_kbar }} kbar
-                            ({% if relaxation.residual_stress.assessment == "within_reference" %}within reference{% elif relaxation.residual_stress.assessment == "review" %}review{% else %}large{% endif %})
                         </div>
                     </div>
                     {% endif %}
@@ -3358,7 +3360,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                     <div class="callout" title="Volume change during {% if relaxation.stage_label %}the accepted relaxation: {{ relaxation.stage_label }}{% else %}the final Geometry Optimisation stage (stage {{ relaxation.stage_index }}){% endif %}, {{ relaxation.ionic_steps }} ionic step(s).">
                         <div class="callout-title">Final-Pass Volume Change</div>
                         <div class="callout-value">
-                            {{ relaxation.cell_change.change_percent.volume }} % in {{ relaxation.ionic_steps }} ionic step(s){% if relaxation.cell_change.volume_change_review %} (review){% endif %}
+                            {{ relaxation.cell_change.change_percent.volume }} % in {{ relaxation.ionic_steps }} ionic step(s)
                         </div>
                     </div>
                     {% endif %}
@@ -3457,9 +3459,9 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                         <div class="callout-title">Branches / Path Q-points</div>
                         <div class="callout-value">{{ phonon_bands.branches }} / {{ phonon_bands.qpoints }}</div>
                     </div>
-                    <div class="callout" data-phonon-imaginary="{{ phonon_bands.imaginary_status }}">
-                        <div class="callout-title">Negative Frequencies</div>
-                        <div class="callout-value">{{ phonon_bands.imaginary_note }}</div>
+                    <div class="callout" data-phonon-lowest-frequency>
+                        <div class="callout-title">Lowest Frequency</div>
+                        <div class="callout-value">{{ phonon_bands.min_frequency_thz }} THz at {% if phonon_bands.min_frequency_q_label %}{{ phonon_bands.min_frequency_q_label }}{% elif phonon_bands.min_frequency_q_position %}({{ phonon_bands.min_frequency_q_position | map("round", 4) | join(", ") }}){% endif %}</div>
                     </div>
                     {% endif %}
                     {% for problem in results_summary.phonons.problems %}

@@ -237,35 +237,29 @@ def test_each_stage_starts_from_the_previous_stage_final_structure():
     ]
 
 
-def test_the_pbe_static_after_a_two_pass_relaxation_starts_from_the_accepted_geometry():
+def test_the_pbe_static_after_a_two_pass_relaxation_starts_from_the_second_pass():
     # Re-pointed from Relaxed Energy (v1.11.0) to Electronic DOS, which still
-    # has the PBE two-pass relaxation and its geometry_convergence controller.
+    # has the PBE two-pass relaxation. v2.0.0 removed the adaptive
+    # geometry-convergence controller that v1.11.0 ran between pass 2 and the
+    # static (and whose accepted geometry the static then read).
     structure, flow = _flow("electronic_dos")
-    first_relax, second_relax, controller, static, dos = flow.jobs
+    first_relax, second_relax, static, dos = flow.jobs
 
-    assert [job.name for job in flow.jobs] == ["stage_01", "stage_02", "geometry_convergence", "stage_03", "stage_04"]
-    assert flow.metadata["bmd_stage_directories"] == (
-        "stage_01",
-        "stage_02",
-        "geometry_convergence",
-        "stage_03",
-        "stage_04",
-    )
+    assert [job.name for job in flow.jobs] == ["stage_01", "stage_02", "stage_03", "stage_04"]
+    assert flow.metadata["bmd_stage_directories"] == ("stage_01", "stage_02", "stage_03", "stage_04")
     assert first_relax.function_args == (structure,)
     second_input = second_relax.function_args[0]
     assert second_input.uuid == first_relax.uuid
     assert second_input.attributes == (("a", "structure"),)
 
-    # The adaptive geometry convergence follows the SECOND relax; the static
-    # receives the geometry it accepted (the second relax's, or its single
-    # refinement's), never the first relax's or the input structure.
-    assert controller.function_args[0].uuid == second_relax.uuid
+    # The static receives the SECOND relax's geometry, never the first relax's
+    # or the input structure.
     static_input = static.function_args[0]
-    assert static_input.uuid == controller.uuid
+    assert static_input.uuid == second_relax.uuid
     assert static_input.uuid != first_relax.uuid
     assert static_input.attributes == (("a", "structure"),)
     prev_dir = static.function_kwargs["prev_dir"]
-    assert prev_dir.uuid == controller.uuid  # the accepted relaxation's directory
+    assert prev_dir.uuid == second_relax.uuid  # the second relaxation's directory
     assert prev_dir.attributes == (("a", "dir_name"),)
     assert dos.function_args[0].uuid == static.uuid
     # No stage copies charge densities or wavefunctions (unchanged policy).
@@ -456,11 +450,10 @@ def test_one_allocation_sized_for_all_three_stages():
     energy_only = _plan(BI2SE3_POSCAR, "energy_only")
 
     estimate = relaxed_energy.submission_spec["flow_spec"]["resource_selection"]["walltime_estimate"]
-    workflow_stages = [stage for stage in estimate["stages"] if not stage.get("geometry_convergence_role")]
-    assert [stage["stage_type"] for stage in workflow_stages] == ["relax", "relax", "static"]
-    # BMD standard 3: no adaptive geometry convergence, so no worst-case
-    # controller stages (v1.11.0: plus initial_probe, refinement, final_probe).
-    assert estimate["stages"] == workflow_stages
+    # No worst-case controller stages (v1.11.0: plus initial_probe,
+    # refinement, final_probe on the PBE two-pass relaxation).
+    assert [stage["stage_type"] for stage in estimate["stages"]] == ["relax", "relax", "static"]
+    assert not any("geometry_convergence_role" in stage for stage in estimate["stages"])
 
     # One SLURM allocation, single node, for the whole workflow.
     assert relaxed_energy.submission_spec["resources"]["nodes"] == 1
@@ -481,18 +474,13 @@ def test_one_allocation_sized_for_all_three_stages():
 def test_per_stage_estimates_match_the_component_workflows():
     def stage_seconds(plan):
         estimate = plan.submission_spec["flow_spec"]["resource_selection"]["walltime_estimate"]
-        return [stage["seconds"] for stage in estimate["stages"] if not stage.get("geometry_convergence_role")]
-
-    def convergence_seconds(plan):
-        estimate = plan.submission_spec["flow_spec"]["resource_selection"]["walltime_estimate"]
-        return [stage["seconds"] for stage in estimate["stages"] if stage.get("geometry_convergence_role")]
+        return [stage["seconds"] for stage in estimate["stages"]]
 
     relaxed_energy = stage_seconds(_plan(SI_POSCAR, "relaxed_energy"))
     assert relaxed_energy[:2] == stage_seconds(_plan(SI_POSCAR, "relaxed_structure"))
     # The static's floor (the highest possible relaxation cutoff) can make it
     # costlier than the Energy only static, never cheaper.
     assert relaxed_energy[2] >= stage_seconds(_plan(SI_POSCAR, "energy_only"))[0]
-    assert convergence_seconds(_plan(SI_POSCAR, "relaxed_energy")) == convergence_seconds(_plan(SI_POSCAR, "relaxed_structure"))
 
 
 # ------------------------------------------------- 7. browser / API parity

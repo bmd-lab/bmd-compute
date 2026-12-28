@@ -1,7 +1,8 @@
 """The declared BMD standard (``backend.calculations.bmd_standard``).
 
-* D5: every Static Energy runs at ``max(620 eV, plane_wave_cutoff/1)``,
-  standalone statics included (decided 19 Dec 2026).
+* D5 (v2.0.0): every stage runs at the common settings, ENCUT 680 eV, ENAUG
+  1360 eV and LORBIT 11 (Lee Burton, 28 Dec 2026). v1.11.0's D5 was the
+  Static Energy cutoff, ``max(620 eV, plane_wave_cutoff/1)`` (19 Dec 2026).
 * D7: the Static Energy keeps the tetrahedron method; a mesh with fewer than
   4 k-points gets ISMEAR 0 from BMD's own rule, never from pymatgen.
 * D8: the values BMD inherits from atomate2/pymatgen are declared, and the
@@ -35,14 +36,13 @@ from backend.calculations import bmd_standard
 from backend.calculations.bmd_standard import (
     BMD_STANDARD_ID,
     BMD_STANDARD_VERSION,
+    COMMON_INCAR,
     INHERITED_DEFAULTS,
-    STATIC_ENERGY_ENCUT_FLOOR_EV,
     standard_record,
 )
 from backend.calculations.geometry_relaxation import (
-    CUTOFF_OPTION_KEY,
-    freeze_plane_wave_cutoffs,
-    stage_cutoff_record,
+    freeze_potcar_records,
+    stage_potcar_record,
     without_relaxation_options,
 )
 from backend.calculations.models import Modifier, StageSpec, StageType, Theory, WorkflowSpec
@@ -54,7 +54,8 @@ REGENERATE = os.environ.get("BMD_REGENERATE_STANDARD_GOLDEN") == "1"
 
 # SYNTHETIC ENMAX values (eV) for the golden systems, as the structure-search
 # goldens use (Si 245.345, Li_sv 499.034, O 400.0); every other POTCAR is
-# conftest's synthetic 400 eV. Li_sv gives plane_wave_cutoff/1 = 650 eV.
+# conftest's synthetic 400 eV. Since the common settings (28 Dec 2026) they
+# enter only the POTCAR records, not the cutoff (v1.11.0: Li_sv gave 650 eV).
 ENMAX = {"Si": 245.345, "Li_sv": 499.034, "O": 400.0}
 
 SI = Structure(Lattice([[0, 2.715, 2.715], [2.715, 0, 2.715], [2.715, 2.715, 0]]), ["Si", "Si"],
@@ -252,69 +253,69 @@ def test_generated_inputs_carry_the_declared_inherited_values(generated):
             assert stage["incar"]["EDIFFG"] == bmd_standard.inherited_default("mp24_relax_EDIFFG"), name
 
 
-# ----------------------------------------------------------- D5: static cutoff
+# -------------------------------------------------- common settings (D5)
+#
+# v2.0.0 (Lee Burton, 28 Dec 2026: "i want the vasp settings to be consistent
+# across all bmd functions"): ENCUT 680 eV, ENAUG 1360 eV and LORBIT 11 on
+# every stage. They replace D5, the Static Energy cutoff rule of v1.11.0
+# (feb3628): max(620 eV, plane_wave_cutoff/1, the relaxation's cutoff), which
+# these tests checked as test_static_energy_cutoff_rule,
+# test_standalone_static_runs_at_its_own_plane_wave_cutoff (650 eV for a Li2O
+# Custom static), test_pbe_dos_keeps_the_cutoff_of_the_static_it_restarts_from
+# (650 eV), test_static_after_a_relaxation_is_unchanged (800 eV) and
+# test_a_static_recorded_without_the_rule_keeps_the_flat_floor (620 eV).
 
 
-def test_static_energy_cutoff_rule():
-    assert STATIC_ENERGY_ENCUT_FLOOR_EV == 620
-    assert bmd_standard.static_energy_cutoff() == 620
-    assert bmd_standard.static_energy_cutoff(350) == 620
-    assert bmd_standard.static_energy_cutoff(650, None) == 650
-    assert bmd_standard.static_energy_cutoff(650, 800) == 800
+def test_the_common_settings_are_mp24s():
+    from backend.calculations import r2scan_standard
+
+    assert dict(COMMON_INCAR) == {"ENCUT": 680, "ENAUG": 1360, "LORBIT": 11}
+    assert COMMON_INCAR["ENCUT"] == r2scan_standard.ENCUT_EV
+    rule = bmd_standard.common_settings_record()
+    assert (rule["id"], rule["version"], rule["incar"]) == ("bmd_compute.common_vasp_settings", 1, dict(COMMON_INCAR))
+    assert rule["lab_decision"]["date"] == "2026-12-28"
 
 
-def test_standalone_static_runs_at_its_own_plane_wave_cutoff(generated):
-    # Li_sv: ceil(1.3 x 499.034 / 50) x 50 = 650 eV > 620 eV.
-    # The PBE statics (r2SCAN spec PR 4: Energy only is the r2SCAN standard at
-    # MP24's fixed 680 eV, which this rule no longer reaches; PR 5: so is the
-    # phase-diagram static, which was 650 eV for Li2O and 620 eV for the others
-    # in v1.11.0 and PR 4).
-    assert _incar(generated["Li2O/custom_static_gamma_only_then_pbe_dos"], "Static Energy")["ENCUT"] == 650
-    for name in ("Si", "Li2O", "Au", "Fe2O3", "N2_box"):
-        for output in ("energy_only", "phase_diagram_static"):
-            assert _incar(generated[f"{name}/{output}"], "Static Energy")["ENCUT"] == 680, (name, output)
+def test_every_generated_stage_runs_at_the_common_settings(generated):
+    for name, stages in generated.items():
+        for stage in stages:
+            incar = stage["incar"]
+            assert {key: incar.get(key) for key in COMMON_INCAR} == dict(COMMON_INCAR), (name, stage.get("label"))
 
 
-def test_pbe_dos_keeps_the_cutoff_of_the_static_it_restarts_from(generated):
+def test_pbe_dos_restarts_at_the_cutoff_of_its_static(generated):
     static, dos = generated["Li2O/custom_static_then_pbe_dos"]
     assert dos["incar"]["ICHARG"] == 11
-    assert static["incar"]["ENCUT"] == dos["incar"]["ENCUT"] == 650
+    assert static["incar"]["ENCUT"] == dos["incar"]["ENCUT"] == 680
 
 
-def test_static_after_a_relaxation_is_unchanged(generated):
-    # The adaptive refinement cutoff (650 + 150) still governs Relaxed Energy.
-    # The static after the PBE relaxations (the HSE06 DOS until PR 7; Relaxed
-    # Energy is the r2SCAN standard from v2.0.0, r2SCAN spec PR 4).
-    assert _incar(generated["Li2O/electronic_dos"], "Static Energy")["ENCUT"] == 800
-
-
-def test_every_static_stage_is_planned_with_a_cutoff_record(enmax):
+def test_every_static_stage_is_planned_with_a_potcar_record(enmax):
     # A PBE Static Energy (r2SCAN spec PR 4: the r2SCAN standard's static
-    # carries no cutoff record; its ENCUT is MP24's, section 2.7). PR 5: the
-    # phase-diagram static is that r2SCAN static too, so the PBE static is a
-    # Custom one (v1.11.0: Energy only; PR 4: the phase-diagram static).
+    # carries no record). PR 5: the phase-diagram static is that r2SCAN static
+    # too, so the PBE static is a Custom one (v1.11.0: Energy only; PR 4: the
+    # phase-diagram static; the record carried ENCUT 650 for Li2O).
     workflow = _resolve(LI2O, workflow=WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)]))
-    record = stage_cutoff_record(workflow.stages[0])
-    assert record is not None and record["ENCUT"] == 650
+    record = stage_potcar_record(workflow.stages[0])
+    assert record is not None and "ENCUT" not in record
     assert {row["symbol"] for row in record["potcars"]} == {"Li_sv", "O"}
     for output in ("energy_only", "phase_diagram_static"):
-        assert stage_cutoff_record(_resolve(LI2O, output).stages[0]) is None, output
+        assert stage_potcar_record(_resolve(LI2O, output).stages[0]) is None, output
 
 
-def test_a_static_recorded_without_the_rule_keeps_the_flat_floor(enmax):
-    # Plans recorded before the BMD standard carry no static cutoff record and
-    # are rebuilt exactly as recorded.
+def test_a_static_recorded_without_a_record_previews_at_the_common_settings(enmax):
+    # v1.11.0: 620 eV, the flat floor of plans recorded before D5.
     recorded = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)])
-    assert CUTOFF_OPTION_KEY not in dict(recorded.stages[0].options or {})
+    assert stage_potcar_record(recorded.stages[0]) is None
     stages = _stage_inputs(LI2O, recorded)
-    assert stages[0]["incar"]["ENCUT"] == 620
+    assert stages[0]["incar"]["ENCUT"] == 680 and stages[0]["incar"]["ENAUG"] == 1360
 
 
 def test_freezing_resolves_static_records_for_the_static_potcars(enmax):
-    workflow = freeze_plane_wave_cutoffs(
+    workflow = freeze_potcar_records(
         LI2O, WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)]), potcar_functional="PBE_64"
     )
-    assert stage_cutoff_record(workflow.stages[0])["ENCUT"] == 650
+    # v1.11.0: the record's ENCUT, 650 eV.
+    assert sorted(row["symbol"] for row in stage_potcar_record(workflow.stages[0])["potcars"]) == ["Li_sv", "O"]
     assert without_relaxation_options(workflow) is not None
 
 
@@ -415,11 +416,13 @@ def test_standard_record():
     record = standard_record()
     assert record["id"] == BMD_STANDARD_ID and record["version"] == BMD_STANDARD_VERSION
     rules = record["sub_rules"]
-    assert rules["static_energy_cutoff"] == {"id": "bmd_compute.static_energy_cutoff", "version": 1}
+    # v1.11.0 also listed static_energy_cutoff/1 and plane_wave_cutoff/1;
+    # v2.0.0 replaced both by common_vasp_settings/1.
+    assert rules["common_vasp_settings"] == {"id": "bmd_compute.common_vasp_settings", "version": 1}
+    assert "static_energy_cutoff" not in rules and "plane_wave_cutoff" not in rules
     assert rules["static_smearing"] == {"id": "bmd_compute.static_smearing", "version": 2}
-    assert rules["plane_wave_cutoff"] == {"id": "bmd_compute.plane_wave_cutoff", "version": 1}
     assert rules["static_kpoints"] == {"id": "bmd_compute.static_kpoints", "version": 1}
-    assert {"method_considerations", "dft_u", "geometry_relaxation", "geometry_convergence", "custodian",
+    assert {"method_considerations", "dft_u", "geometry_relaxation", "custodian",
             "hse_band_sigma", "phase_diagram_static"} <= set(rules)
     assert set(record["separately_versioned"]) == {
         "structure_search_incar", "structure_search_admission",
@@ -504,8 +507,11 @@ def test_guard_iii_phase_diagram_static_is_energy_only_minus_dispersion(generate
     ).get("MAGMOM")
 
 
-_OWNED_INT_LITERALS = {STATIC_ENERGY_ENCUT_FLOOR_EV: "the Static Energy ENCUT floor"}
-_OWNED_INCAR_KEYS = {"NELM"}
+# v1.11.0 owned 620 (the Static Energy ENCUT floor); v2.0.0 owns the common
+# ENAUG. (680 is also r2scan_standard.ENCUT_EV, MP24's value recorded for
+# the reader; test_the_common_settings_are_mp24s keeps the two equal.)
+_OWNED_INT_LITERALS = {COMMON_INCAR["ENAUG"]: "the common ENAUG"}
+_OWNED_INCAR_KEYS = {"NELM", "ENAUG"}
 
 
 def _backend_modules():

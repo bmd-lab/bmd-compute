@@ -13,7 +13,6 @@ from pathlib import Path
 import pytest
 
 from backend.remote_result_parser import (
-    PHONON_IMAGINARY_REPORT_THRESHOLD_THZ,
     _phonon_result_payload,
     _result_has_final_relaxation_stage,
 )
@@ -176,37 +175,39 @@ def _rewrite_band_frequencies(tmp_path: Path, transform) -> Path:
     return target
 
 
-def test_small_negative_acoustic_values_are_kept_and_reported_as_small():
+# v2.0.0 (Lee Burton, 28 Dec 2026): the BMD imaginary-mode label (0.1 THz
+# threshold, "small"/"significant" status and note) is removed; the plain
+# lowest frequency and the q-point where it occurs are reported instead.
+LABEL_KEYS = ("imaginary_status", "imaginary_note", "imaginary_report_threshold_thz", "significant_imaginary_qpoints")
+
+
+def test_small_negative_acoustic_values_are_kept_and_reported_plainly():
     summary, plots = payload()
     bands = summary["band_structure"]
     assert bands["min_frequency_thz"] < 0  # signed values preserved (about -2e-6 THz)
     assert bands["negative_frequency_values"] > 0
-    assert bands["imaginary_status"] == "small"
-    assert "numerical" in bands["imaginary_note"]
+    assert not any(key in bands for key in LABEL_KEYS)
     assert min(value for trace in plots["phonon_band_structure"]["plot"]["traces"] for value in trace["y"] if value is not None) < 0
 
 
-def test_substantial_imaginary_modes_are_reported_without_a_stability_verdict(tmp_path):
-    # Shift every frequency down by 0.5 THz: acoustic branches become clearly imaginary.
+def test_the_lowest_frequency_and_its_q_point_are_reported_without_a_label(tmp_path):
+    # Shift every frequency down by 0.5 THz: the acoustic branches at Γ are lowest.
     directory = _rewrite_band_frequencies(tmp_path, lambda value: value - 0.5)
     summary, plots = payload(directory)
     bands = summary["band_structure"]
-    assert bands["imaginary_status"] == "significant"
     assert bands["min_frequency_thz"] == pytest.approx(-0.5, abs=1e-3)
-    assert bands["significant_imaginary_qpoints"]
-    assert bands["significant_imaginary_qpoints"][0]["label"] == "Γ"
-    note = bands["imaginary_note"].lower()
-    assert "may indicate" in note and "unstable" not in note and "stable" not in note.replace("instability", "")
+    assert bands["min_frequency_q_label"] == "Γ"
+    assert bands["min_frequency_q_position"] == [0.0, 0.0, 0.0]
+    assert not any(key in bands for key in LABEL_KEYS)
     lowest = min(v for t in plots["phonon_band_structure"]["plot"]["traces"] for v in t["y"] if v is not None)
     assert lowest == pytest.approx(-0.5, abs=1e-3)
-    assert PHONON_IMAGINARY_REPORT_THRESHOLD_THZ == 0.1
 
 
 def test_no_negative_frequencies(tmp_path):
     directory = _rewrite_band_frequencies(tmp_path, lambda value: abs(value) + 0.01)
     bands = payload(directory)[0]["band_structure"]
-    assert bands["imaginary_status"] == "none"
     assert bands["negative_frequency_values"] == 0
+    assert bands["min_frequency_thz"] > 0 and not any(key in bands for key in LABEL_KEYS)
 
 
 # --- 5. DOS -------------------------------------------------------------------------------
@@ -350,3 +351,14 @@ def test_remote_parser_keeps_relaxation_results_when_phonon_files_are_corrupt(tm
     assert result["phonons"]["band_structure"]["available"] is False
     assert result["phonons"]["dos"]["available"] is True
     assert [item["id"] for item in result["visualizations"]] == ["phonon_dos"]
+
+
+def test_the_results_page_shows_the_lowest_frequency_and_where_it_occurs(tmp_path):
+    from test_geometry_convergence_records import _render_results
+
+    directory = _rewrite_band_frequencies(tmp_path, lambda value: value - 0.5)
+    summary, _ = payload(directory)
+    html = _render_results({"phonons": {**summary, "available": True}})
+    assert "data-phonon-lowest-frequency" in html
+    assert f"{summary['band_structure']['min_frequency_thz']} THz at Γ" in html
+    assert "data-phonon-imaginary" not in html and "Negative Frequencies" not in html

@@ -20,11 +20,6 @@ GEOMETRY_CONVERGENCE_RECORD_KEY = "geometry_convergence_record"
 GEOMETRY_CONVERGENCE_RECORD_SCHEMA = "bmd_compute.geometry_convergence_record"
 # The only record version this parser reads (never inferred or defaulted).
 GEOMETRY_CONVERGENCE_RECORD_SCHEMA_VERSION = 1
-# Indicative reference levels of the residual-stress diagnostic (kbar). With
-# dV/V ~ P/B, 1 kbar is ~0.1 % in volume for B = 100 GPa. They classify the
-# diagnostic only; they never fail a calculation.
-RESIDUAL_STRESS_REFERENCE_KBAR = {"pressure": 1.0, "max_component": 2.0, "review_above": 5.0}
-FINAL_PASS_VOLUME_CHANGE_REVIEW_PERCENT = 0.5
 # Termination and convergence as reported by VASP in OUTCAR (diagnostics only;
 # not an independent validation and not used to accept a calculation).
 # What VASP itself writes to OUTCAR (unchanged from VASP 5.2 to 6.3):
@@ -960,10 +955,6 @@ PHONON_BAND_STRUCTURE_KEY = "phonon_band_structure"
 PHONON_DOS_KEY = "phonon_dos"
 PHONOPY_YAML_KEY = "phonopy_yaml"
 PHONON_FILE_KEYS = (PHONON_BAND_STRUCTURE_KEY, PHONON_DOS_KEY, PHONOPY_YAML_KEY)
-# Reporting threshold for negative frequencies. It separates values that are
-# commonly numerical (acoustic-sum-rule) deviations from larger imaginary
-# modes for presentation only; it is not a dynamical-stability verdict.
-PHONON_IMAGINARY_REPORT_THRESHOLD_THZ = 0.1
 PHONON_QPOINT_MATCH_TOL = 1e-4
 PHONON_TRACE_COLOR = "#1a6aff"
 
@@ -1149,38 +1140,10 @@ def _phonon_band_structure_payload(path: str, symprec: float | None) -> tuple[di
         else None
     )
     negative = [value for value in all_frequencies if value < 0]
-    threshold = PHONON_IMAGINARY_REPORT_THRESHOLD_THZ
-    significant_points = []
-    for index, row in enumerate(frequencies):
-        lowest = min(row)
-        if lowest < -threshold:
-            significant_points.append(
-                {
-                    "q_position": positions[index],
-                    "label": _label_for_qpoint(positions[index], labels) or None,
-                    "distance": _round_float(distances[index]),
-                    "lowest_frequency_thz": _round_float(lowest),
-                    "modes_below_threshold": sum(1 for value in row if value < -threshold),
-                }
-            )
-    if significant_points:
-        imaginary_status = "significant"
-        imaginary_note = (
-            f"Frequencies below -{threshold} THz occur at {len(significant_points)} of "
-            f"{len(qpoints)} path q-points (lowest {_round_float(min(all_frequencies))} THz). "
-            "These may indicate a dynamical instability, or insufficient supercell size "
-            "or convergence; they are reported, not corrected."
-        )
-    elif negative:
-        imaginary_status = "small"
-        imaginary_note = (
-            f"Small negative frequencies (lowest {_round_float(min(negative))} THz, all above "
-            f"-{threshold} THz) are present. Values this close to zero, typically on acoustic "
-            "branches near Γ, are commonly numerical deviations."
-        )
-    else:
-        imaginary_status = "none"
-        imaginary_note = "No negative frequencies on the band path."
+    # The lowest frequency on the path and where it occurs (the first q-point
+    # where it does), as plain values: no threshold and no label.
+    lowest_index = min(range(len(frequencies)), key=lambda index: min(frequencies[index]))
+    lowest_position = positions[lowest_index]
 
     summary = {
         "available": True,
@@ -1195,10 +1158,8 @@ def _phonon_band_structure_payload(path: str, symprec: float | None) -> tuple[di
         "min_frequency_thz": _round_float(min(all_frequencies)),
         "max_frequency_thz": _round_float(max(all_frequencies)),
         "negative_frequency_values": len(negative),
-        "imaginary_report_threshold_thz": threshold,
-        "imaginary_status": imaginary_status,
-        "imaginary_note": imaginary_note,
-        "significant_imaginary_qpoints": significant_points[:20],
+        "min_frequency_q_position": lowest_position,
+        "min_frequency_q_label": _label_for_qpoint(lowest_position, labels) or None,
     }
     visualization = {
         "id": "phonon_band_structure",
@@ -1430,12 +1391,12 @@ def _geometry_relaxation_payload(result_spec, *, vasprun, local_paths: dict, vas
 
     VASP's own ionic convergence (the EDIFFG force criterion) is reported as
     VASP and pymatgen record it. The residual stress, volume and lattice
-    changes of that stage are an independent diagnostic: they are recorded and
-    classified against indicative reference levels, but never fail a run.
+    changes of that stage are reported as plain values, with no BMD threshold
+    or label, for the final relaxation of every plan.
     """
 
     stage_types = _workflow_stage_types(result_spec)
-    if "relax" not in stage_types or not _final_relaxation_has_cutoff_record(result_spec):
+    if "relax" not in stage_types:
         return None
     source = None
     if local_paths.get(GEOMETRY_RELAXATION_VASPRUN_KEY):
@@ -1458,18 +1419,6 @@ def _geometry_relaxation_payload(result_spec, *, vasprun, local_paths: dict, vas
         return geometry_relaxation_diagnostic(source, stage_index=_last_relax_stage_number(result_spec))
     except Exception as exc:  # noqa: BLE001 - a diagnostic never fails the result
         return {"status": "unavailable", "reason": f"{type(exc).__name__}: {exc}"}
-
-
-def _final_relaxation_has_cutoff_record(result_spec) -> bool:
-    # Only calculations planned with the BMD Standard Geometry Relaxation
-    # (plane-wave cutoff record) carry the diagnostic; older runs are unchanged.
-    stages = (result_spec or {}).get("stages") if isinstance(result_spec, dict) else None
-    relax = [
-        stage
-        for stage in stages or ()
-        if isinstance(stage, dict) and str(stage.get("stage_type") or "").lower() == "relax"
-    ]
-    return bool(relax) and isinstance((relax[-1].get("options") or {}).get("plane_wave_cutoff"), dict)
 
 
 def _last_relax_stage_number(result_spec) -> int | None:
@@ -1516,21 +1465,11 @@ def geometry_relaxation_diagnostic(vasprun, *, stage_index: int | None = None) -
     if len(rows) == 3 and all(len(row) == 3 for row in rows):
         pressure = (rows[0][0] + rows[1][1] + rows[2][2]) / 3.0
         largest = max(abs(value) for row in rows for value in row)
-        reference = RESIDUAL_STRESS_REFERENCE_KBAR
-        if abs(pressure) <= reference["pressure"] and largest <= reference["max_component"]:
-            level = "within_reference"
-        elif largest <= reference["review_above"]:
-            level = "review"
-        else:
-            level = "large"
         payload["residual_stress"] = {
             "stress_tensor_kbar": [[_round_float(value, 4) for value in row] for row in rows],
             "hydrostatic_pressure_kbar": _round_float(pressure, 4),
             "max_abs_component_kbar": _round_float(largest, 4),
             "sign_convention": "vasprun.xml stress (VASP convention; positive pressure means the cell would expand)",
-            "reference_kbar": dict(reference),
-            "assessment": level,
-            "assessment_basis": "independent diagnostic; not a VASP convergence criterion and never a failure",
         }
     else:
         payload["residual_stress"] = None
@@ -1547,11 +1486,6 @@ def geometry_relaxation_diagnostic(vasprun, *, stage_index: int | None = None) -
             "angle_change_degrees": {
                 key: _round_float(end[key] - start[key], 4) for key in ("alpha", "beta", "gamma")
             },
-            "volume_change_review": (
-                changes["volume"] is not None
-                and abs(changes["volume"]) > FINAL_PASS_VOLUME_CHANGE_REVIEW_PERCENT
-            ),
-            "volume_change_review_percent": FINAL_PASS_VOLUME_CHANGE_REVIEW_PERCENT,
         }
     return payload
 

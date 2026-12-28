@@ -189,7 +189,7 @@ def test_the_remote_parser_context_carries_the_stage_directories():
 
 
 def test_the_results_page_shows_the_correction():
-    from tests.test_geometry_convergence import _render_results
+    from tests.test_geometry_convergence_records import _render_results
 
     execution = {
         "schema": parser.STAGE_EXECUTION_SCHEMA,
@@ -212,7 +212,7 @@ def test_the_results_page_shows_the_correction():
 
 
 def test_a_run_without_corrections_says_so():
-    from tests.test_geometry_convergence import _render_results
+    from tests.test_geometry_convergence_records import _render_results
 
     execution = {"correction_count": 0, "stages_with_corrections": [], "stages": [
         {"stage": 1, "name": None, "stage_type": "static", "status": "available",
@@ -296,7 +296,7 @@ def test_a_missing_or_incomplete_outcar_is_stated_not_guessed(tmp_path):
 
 
 def test_the_results_page_shows_the_irreducible_count():
-    from tests.test_geometry_convergence import _render_results
+    from tests.test_geometry_convergence_records import _render_results
 
     execution = {"correction_count": 1, "stages_with_corrections": [3], "stages": [
         {"stage": 3, "name": "stage_03", "stage_type": "static", "status": "available",
@@ -319,7 +319,7 @@ def test_a_truncated_correction_list_says_how_many_are_shown(tmp_path):
     assert custodian["truncated"] is True and custodian["correction_count"] == 51
     assert len(custodian["corrections"]) == 50
 
-    from tests.test_geometry_convergence import _render_results
+    from tests.test_geometry_convergence_records import _render_results
 
     html = _render_results({"stage_execution": payload})
     assert "the first 50 of 51 corrections are shown; the rest are in custodian.json" in html

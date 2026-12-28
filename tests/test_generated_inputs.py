@@ -177,7 +177,10 @@ static_preview = preview_generated_inputs(
     CalculationSpec(Purpose.STATIC, Theory.PBE),
     potcar_functional="PBE_64",
 )
-assert "ENCUT = 620.0" in static_preview["incar"]
+# History: up to v1.11.0 (feb3628) the static preview showed 620 eV; since the common settings (28 Dec 2026)
+# every stage runs at ENCUT 680, ENAUG 1360, LORBIT 11.
+assert "ENCUT = 680.0" in static_preview["incar"]
+assert "ENAUG = 1360.0" in static_preview["incar"]
 assert "NCORE = 4" in static_preview["incar"]
 assert "ISPIN = 1" in static_preview["incar"]
 assert "MAGMOM =" not in static_preview["incar"]
@@ -523,7 +526,7 @@ relax_preview = preview_generated_inputs(
     CalculationSpec(Purpose.RELAX, Theory.PBE),
     potcar_functional="PBE_64",
 )
-assert "ENCUT = 580.0" in relax_preview["incar"]
+assert "ENCUT = 680.0" in relax_preview["incar"]  # v1.11.0: 580
 assert "ISIF = 3" in relax_preview["incar"]
 assert "ISPIN = 1" in relax_preview["incar"]
 assert "MAGMOM =" not in relax_preview["incar"]
@@ -848,9 +851,9 @@ assert relax_response.status_code == 200
 # The legacy mapping of relax + static + DOS is the DOS calculation (v1.11.0:
 # "Geometry Optimisation" for the relax alone).
 assert relax_response.context["calculation"]["calculation_type"] == "Density of States"
-# Planned relaxations use the species-dependent cutoff (550 eV with the
-# SYNTHETIC test metadata); the legacy single-calculation preview above keeps 580.
-assert "ENCUT = 550.0" in stage_section(relax_response.context["generated_inputs"]["incar"], 1)
+# Planned relaxations run at the common 680 eV too (v1.11.0: the species-dependent
+# cutoff, 550 eV with the SYNTHETIC test metadata, and 580 in the legacy preview).
+assert "ENCUT = 680.0" in stage_section(relax_response.context["generated_inputs"]["incar"], 1)
 assert "ADDGRID" not in stage_section(relax_response.context["generated_inputs"]["incar"], 1)
 assert "ISIF = 3" in stage_section(relax_response.context["generated_inputs"]["incar"], 1)
 # calculation_spec_from_workflow_spec maps relax + static + DOS (one theory,

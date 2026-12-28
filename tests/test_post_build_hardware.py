@@ -173,12 +173,15 @@ def test_successful_build_shows_three_recommended_values_and_nothing_else():
 @pytest.mark.parametrize(
     ("workflow", "walltime"),
     # Recalculated from the BMD Standard Geometry Relaxation stage descriptors
-    # (ENCUT 550 eV with the SYNTHETIC test metadata; two relaxation passes).
-    # Worst case including the adaptive geometry convergence (probe, refinement, probe).
+    # (two relaxation passes at the common ENCUT 680 eV). History: up to
+    # v1.11.0 (feb3628) ENCUT 550 eV with the SYNTHETIC test metadata and the
+    # worst case of the adaptive geometry convergence (probe, refinement,
+    # probe) added: "7 hours 15 min" for phonons and "3 days 5 hours" for the
+    # electronic band structure.
     # BMD standard 3: relaxed_structure is the PBEsol -> r2SCAN pair, sized as
     # extrapolated stages and so held at the 24 h extrapolated-workflow floor
     # (automatic resources 4; v1.11.0: "4 hours 45 min" for the PBE two-pass).
-    [("relaxed_structure", "24 hours"), ("phonons", "7 hours 15 min"), ("electronic_band_structure", "3 days 5 hours")],
+    [("relaxed_structure", "24 hours"), ("phonons", "5 hours 30 min"), ("electronic_band_structure", "3 days 4 hours")],
 )
 def test_summary_shows_the_resolved_values_for_each_workflow(workflow, walltime):
     context = _build(workflow=workflow).context
