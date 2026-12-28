@@ -1,17 +1,17 @@
 """The BMD run that unlocks a phase diagram (read-only).
 
 The Phase Diagram option for a compound is locked until that compound has a
-completed BMD run whose workflow includes the BMD Standard Geometry Relaxation
-(for example Electronic density of states). The run's final relaxed
-structure (the CONTCAR of its last relaxation, or of the geometry the adaptive
-convergence accepted) is used as-is, whether or not DFT-D3 was on in that
-relaxation. Nothing is written on POWER.
+completed BMD run whose workflow includes the r2SCAN standard's relaxation
+(``MP24RelaxMaker``; for example Relaxed Energy or Relaxed structure). The BMD
+target's geometry is that r2SCAN-relaxed structure, the CONTCAR of the run's
+last r2SCAN relaxation, used as-is (r2SCAN spec section 5). Nothing is written
+on POWER.
 
-From BMD standard 3, Relaxed Energy and Relaxed structure are the r2SCAN
-standard and carry no PBE relaxation, so they do not unlock a phase diagram
-while the phase-diagram static is still PBE: a PBE single point on an r2SCAN
-geometry would mix the two standards. Spec PR 5 (``phase_diagram_static/2``)
-moves the static to r2SCAN and the unlock rule with it.
+A run whose last relaxation is PBE (BMD's two-pass PBE relaxation: the HSE06
+DOS and band structure until spec PR 7, phonons, and every run before v2.0.0)
+does not unlock a phase diagram: an r2SCAN single point on a PBE geometry would
+mix two standards (v1.11.0 unlocked on the two-pass PBE relaxation, for the
+PBE recipe policy 1).
 """
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ class SourceRun:
 
 UNLOCK_SUGGESTION = (
     "Phase diagram unlocks once the compound has a completed BMD calculation that "
-    "includes the BMD Standard Geometry Relaxation (for example Electronic density of states). "
+    "includes the BMD standard r2SCAN relaxation (for example Relaxed Energy or Relaxed structure). "
     "Run one first, then start from its job ID."
 )
 
@@ -61,13 +61,14 @@ UNLOCK_SUGGESTION = (
 def relaxation_location(submission_spec: dict) -> tuple[str, bool, str]:
     """``(relaxed_structure_dir, d3_in_relaxation, recipe)`` of a recorded run.
 
-    Raises ``LockedError`` when the run did not use the BMD Standard Geometry
-    Relaxation.
+    Raises ``LockedError`` when the run's last relaxation is not the r2SCAN
+    standard's relaxation.
     """
 
+    from backend.calculations import r2scan_standard
     from backend.calculations.models import Modifier, StageType
     from backend.calculations.registry import workflow_stage_directories
-    from backend.results import geometry_convergence_directory, workflow_spec_from_submission_spec
+    from backend.results import workflow_spec_from_submission_spec
 
     workflow = workflow_spec_from_submission_spec(submission_spec)
     run_dir = str(((submission_spec or {}).get("paths") or {}).get("run_dir") or "")
@@ -75,23 +76,30 @@ def relaxation_location(submission_spec: dict) -> tuple[str, bool, str]:
         raise LockedError("This job's BMD record does not describe its workflow.", UNLOCK_SUGGESTION)
     stages = list(workflow.stages)
     relax_indices = [index for index, stage in enumerate(stages) if stage.stage_type is StageType.RELAX]
-    # The BMD Standard Geometry Relaxation records its frozen plane-wave cutoff
-    # on its relaxation stages (backend.calculations.geometry_relaxation).
-    if not relax_indices or "plane_wave_cutoff" not in dict(stages[relax_indices[-1]].options or {}):
+    # The last relaxation must be the r2SCAN standard's (MP24RelaxMaker), marked
+    # or not (an unmarked Custom r2SCAN relaxation builds the same job).
+    if not relax_indices or r2scan_standard.implicit_job(stages[relax_indices[-1]]) != r2scan_standard.RELAX:
         raise LockedError(
-            "This job did not use the BMD Standard Geometry Relaxation, so it cannot unlock a phase diagram.",
+            "This job's final relaxation is not the BMD standard r2SCAN relaxation, so it cannot unlock a "
+            "phase diagram.",
             UNLOCK_SUGGESTION,
         )
     d3 = any(Modifier.DISPERSION in stages[index].modifiers for index in relax_indices)
-    convergence_dir = geometry_convergence_directory(run_dir, workflow)
-    if convergence_dir is not None:
-        from backend.calculations.geometry_convergence import ACCEPTED_DIRECTORY
-
-        directory = posixpath.join(convergence_dir, ACCEPTED_DIRECTORY)
-    else:
-        directories = workflow_stage_directories(workflow)
-        directory = posixpath.join(run_dir.rstrip("/"), directories[relax_indices[-1]]) if directories else run_dir
+    directories = workflow_stage_directories(workflow)
+    directory = posixpath.join(run_dir.rstrip("/"), directories[relax_indices[-1]]) if directories else run_dir
     return directory, d3, str(workflow.recipe or "custom")
+
+
+def unlocks_phase_diagram(submission_spec) -> bool:
+    """Whether this recorded run's relaxation can unlock a phase diagram (no remote read)."""
+
+    if not isinstance(submission_spec, dict):
+        return False
+    try:
+        relaxation_location(submission_spec)
+    except LockedError:
+        return False
+    return True
 
 
 def load_source_run(
@@ -154,4 +162,11 @@ def _read_remote_text(path: str) -> str:
         raise LockedError("BMD Compute could not reach POWER to read the relaxed structure; retry later.") from None
 
 
-__all__ = ["LockedError", "MAX_ELEMENTS", "SourceRun", "load_source_run", "relaxation_location"]
+__all__ = [
+    "LockedError",
+    "MAX_ELEMENTS",
+    "SourceRun",
+    "load_source_run",
+    "relaxation_location",
+    "unlocks_phase_diagram",
+]

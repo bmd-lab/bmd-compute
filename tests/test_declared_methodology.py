@@ -199,12 +199,13 @@ def test_d3_bj_is_ivdw_12_and_d3_zero_damping_is_ivdw_11():
 
 def test_pbe_relaxation_and_static():
     # From BMD standard 3 the PBE relaxation is the declared PBE exceptions'
-    # (here the HSE06 DOS's) and the PBE static the phase-diagram static's;
-    # v1.11.0 checked them on Relaxed structure and Energy only.
+    # (here the HSE06 DOS's) and the PBE static a Custom PBE Static Energy;
+    # v1.11.0 checked them on Relaxed structure and Energy only, PR 4 the
+    # static on the then-PBE phase-diagram static (r2SCAN from spec PR 5).
     first_pass, final_pass, _, _ = stages(SI, desired_output_workflow_spec("electronic_dos"))
     assert_incar(first_pass["input_set"].incar, {**RELAX_COMMON, **PBE_RELAX, **RELAX_PASS_1, "ISPIN": 1})
     assert_incar(final_pass["input_set"].incar, {**RELAX_COMMON, **PBE_RELAX, **RELAX_PASS_2, "ISPIN": 1})
-    (static,) = stages(SI, desired_output_workflow_spec("phase_diagram_static"))
+    (static,) = stages(SI, custom(StageSpec(StageType.STATIC, Theory.PBE)))
     assert_incar(static["input_set"].incar, {**COMMON, **PBE_STATIC, "NSW": 0, "ISPIN": 1})
 
 
@@ -296,15 +297,16 @@ def test_band_structure_paths():
 def test_potcars_follow_the_pinned_atomate2_mapping_with_pbe_64():
     from atomate2.vasp.sets.base import _BASE_VASP_SET
 
-    # The PBE stages of the declared exceptions (here the phase-diagram
-    # static; v1.11.0 checked Energy only) keep atomate2's mapping.
+    # The PBE stages of the declared exceptions (here the HSE06 DOS's first PBE
+    # relaxation; v1.11.0 checked Energy only, PR 4 the then-PBE phase-diagram
+    # static, which is MP24's r2SCAN static from spec PR 5) keep atomate2's mapping.
     for structure, expected in ((NIO, {"Ni": "Ni", "O": "O"}), (TIO2, {"Ti": "Ti_sv", "O": "O"})):
-        (preview,) = stages(structure, desired_output_workflow_spec("phase_diagram_static"))
+        preview = stages(structure, desired_output_workflow_spec("electronic_dos"))[0]
         input_set = preview["input_set"]
         mapping = dict(zip(input_set.poscar.site_symbols, str(input_set.potcar).split()))
         assert mapping == expected
         assert mapping == {element: _BASE_VASP_SET["POTCAR"][element] for element in mapping}
-    potcar = build_route(NIO, workflow="phase_diagram_static").context["submission_spec"]["potcar"]
+    potcar = build_route(NIO, workflow="electronic_dos").context["submission_spec"]["potcar"]
     assert potcar["functional"] == "PBE_64"
     assert potcar["symbols"] == ["Ni", "O"]
 
@@ -313,15 +315,17 @@ def test_r2scan_standard_potcars_are_the_mp24_mapping_on_pbe_64():
     from pymatgen.io.vasp.sets import MP24RelaxSet
 
     mp24 = MP24RelaxSet().CONFIG["POTCAR"]
-    for structure, expected in ((NIO, {"Ni": "Ni_pv", "O": "O"}), (TIO2, {"Ti": "Ti_pv", "O": "O"})):
-        (preview,) = stages(structure, desired_output_workflow_spec("energy_only"))
-        input_set = preview["input_set"]
-        mapping = dict(zip(input_set.poscar.site_symbols, str(input_set.potcar).split()))
-        assert mapping == expected
-        assert mapping == {element: mp24[element] for element in mapping}
-    potcar = build_route(NIO, workflow="energy_only").context["submission_spec"]["potcar"]
-    assert potcar["functional"] == "PBE_64"
-    assert potcar["symbols"] == ["Ni_pv", "O"]
+    # The phase-diagram static is MP24's r2SCAN static from spec PR 5 (PR 4: atomate2's PBE mapping).
+    for output in ("energy_only", "phase_diagram_static"):
+        for structure, expected in ((NIO, {"Ni": "Ni_pv", "O": "O"}), (TIO2, {"Ti": "Ti_pv", "O": "O"})):
+            (preview,) = stages(structure, desired_output_workflow_spec(output))
+            input_set = preview["input_set"]
+            mapping = dict(zip(input_set.poscar.site_symbols, str(input_set.potcar).split()))
+            assert mapping == expected, output
+            assert mapping == {element: mp24[element] for element in mapping}
+        potcar = build_route(NIO, workflow=output).context["submission_spec"]["potcar"]
+        assert potcar["functional"] == "PBE_64"
+        assert potcar["symbols"] == ["Ni_pv", "O"]
 
 
 # --- 6. Starting magnetic moments -----------------------------------------------------------------

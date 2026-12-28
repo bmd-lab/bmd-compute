@@ -1,5 +1,12 @@
 """The phase-diagram static recipe: always spin-polarised, never dispersion-corrected.
 
+Policy 2 (r2SCAN spec PR 5): the static is MP24's r2SCAN static. BMD's dispersion
+rule gives D3 to PBE stages only, so the dispersion triggers still fire and are
+recorded, but no stage has D3 to strip; the recipe no longer strips (policy 1
+did, and recorded the stripped stages as ``removed_from_stages``).
+``test_no_r2scan_standard_or_phase_diagram_stage_ever_carries_d3`` catches a
+regression that would give an r2SCAN stage D3.
+
 These tests plan through BMD Compute's own planner (``main.plan_calculation_request``)
 and read the generated INCAR. Spin comes from BMD's always-on spin rule and is
 checked by the recipe. The no-dispersion tests run with the 2D and 0D (#101)
@@ -125,9 +132,12 @@ def test_recipe_is_a_hidden_single_static_desired_output():
     assert [stage.stage_type.value for stage in workflow.stages] == ["static"]
     assert RECIPE in BROWSER_HIDDEN_DESIRED_OUTPUTS
     assert RECIPE not in {option["value"] for option in _desired_output_options()}
-    # BMD standard 3: energy_only is now an r2SCAN static, so a lone PBE static
-    # identified by stage shape alone is this recipe (v1.11.0: energy_only).
-    assert desired_output_from_workflow_spec(workflow) == RECIPE
+    # r2SCAN spec PR 5: the recipe's stage is the r2SCAN standard static, the same
+    # shape as energy_only, so shape alone names energy_only (as in v1.11.0, when
+    # both were PBE statics; PR 4: this recipe). The recipe is named by its
+    # ``recipe`` field.
+    assert workflow.stages == desired_output_workflow_spec("energy_only").stages
+    assert desired_output_from_workflow_spec(workflow) == "energy_only"
     assert desired_output_from_workflow_spec(desired_output_workflow_spec("energy_only")) == "energy_only"
 
 
@@ -207,11 +217,16 @@ def test_a_stage_that_is_not_spin_polarised_is_refused():
     assert raised.value.diagnostic["code"] == phase_diagram_recipe.SPIN_REFUSED_CODE
 
 
-def test_phase_diagram_static_uses_the_static_kpoint_rule():
+def test_phase_diagram_static_follows_mp24s_kspacing():
+    """r2SCAN spec section 5: MP24's k-points, KSPACING with no KPOINTS file
+    (policy 1: the ``bmd_compute.static_kpoints/1`` KPOINTS file)."""
+
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        kpoints = plan_stage_previews(_plan(_fcc("Cu", 3.61)))[-1]["input_set"].kpoints
-    assert str(kpoints.comment).startswith("bmd_compute.static_kpoints/1")
+        input_set = plan_stage_previews(_plan(_fcc("Cu", 3.61)))[-1]["input_set"]
+    assert input_set.kpoints is None
+    assert float(input_set.incar["KSPACING"]) == pytest.approx(planning.REQUIRED_KSPACING)
+    assert str(input_set.incar["METAGGA"]).upper() == "R2SCAN"
 
 
 # --- no dispersion ----------------------------------------------------------------
@@ -236,7 +251,9 @@ def test_the_2d_trigger_is_removed_and_recorded():
     assert int(_stage_incar(ordinary, 0)["IVDW"]) == 12
     policy = _assert_no_dispersion(_plan(_graphite()))
     assert policy["dispersion"]["removed_triggers"] == [TWO_D]
-    assert policy["dispersion"]["removed_from_stages"] == [1]
+    # Policy 2: nothing is stripped and the field is no longer written
+    # (policy 1: "removed_from_stages" [1], the PBE static).
+    assert "removed_from_stages" not in policy["dispersion"]
     record = _plan(_graphite()).submission_spec["flow_spec"]["automatic_treatments"]
     assert TWO_D not in record["advisory_consideration_ids"]
     assert any(item["consideration_id"] == TWO_D for item in record["not_applicable_considerations"])
@@ -280,14 +297,59 @@ def test_the_zero_dimensional_trigger_is_removed_and_recorded():
     assert any(Modifier.DISPERSION in stage.modifiers for stage in ordinary.workflow_spec.stages)
     policy = _assert_no_dispersion(_plan(_molecular_o2()))
     assert policy["dispersion"]["removed_triggers"] == [ZERO_D]
-    assert policy["dispersion"]["removed_from_stages"] == [1]
+    # Policy 2: nothing to strip, the field is not written (policy 1: [1]).
+    assert "removed_from_stages" not in policy["dispersion"]
 
 
 def test_a_dispersion_setting_that_survives_is_refused(monkeypatch):
-    monkeypatch.setattr(phase_diagram_recipe, "_without_dispersion", lambda stage: stage)
+    # Policy 2: BMD's rule never gives an r2SCAN stage D3, so the fault is
+    # forced: the rule adds D3 to every stage (policy 1 forced a failed strip).
+    monkeypatch.setattr(default_treatments, "_stage_receives_default_dispersion", lambda stage: True)
+    monkeypatch.setattr(default_treatments, "_validate_automatic_stage", lambda *args, **kwargs: None)
     with pytest.raises(CalculationValidationError) as info:
         _plan(_graphite())
     assert info.value.diagnostic["code"] == phase_diagram_recipe.DISPERSION_REFUSED_CODE
+
+
+R2SCAN_STANDARD_OUTPUTS = ("energy_only", "relaxed_structure", "relaxed_energy", RECIPE)
+
+
+@pytest.mark.parametrize("output", R2SCAN_STANDARD_OUTPUTS)
+@pytest.mark.parametrize(
+    "name, build",
+    [("0D molecular O2", _molecular_o2), ("1D chain", _chain), ("2D graphite", _graphite), ("3D Cu", lambda: _fcc("Cu", 3.61))],
+)
+def test_no_r2scan_standard_or_phase_diagram_stage_ever_carries_d3(forced_triggers, name, build, output):
+    """Replaces the policy-1 strip (removed in r2SCAN spec PR 5) as the guard.
+
+    With every dispersion trigger forced on, no stage of the phase-diagram static
+    or of any r2SCAN standard plan carries D3: no Dispersion modifier, no
+    dispersion option and no IVDW in any generated INCAR.
+    """
+
+    plan = _plan(build(), output)
+    for index, stage in enumerate(plan.workflow_spec.stages):
+        assert not phase_diagram_recipe.stage_has_dispersion(stage), (output, index)
+        assert _stage_incar(plan, index).get("IVDW") in (None, 0), (output, index)
+    applied = plan.submission_spec["flow_spec"]["automatic_treatments"]["applied_treatments"]
+    assert all(t["modifier"] != Modifier.DISPERSION.value for t in applied)
+
+
+def test_a_custom_r2scan_standard_plan_never_carries_d3(forced_triggers):
+    # Posted unmarked, as the browser posts it: r2scan_standard.implicit_job names the jobs.
+    custom = {"stages": [
+        {"stage_type": stage_type, "theory": theory, "modifiers": [], "options": {}}
+        for stage_type, theory in (("relax", "pbesol"), ("relax", "r2scan"), ("static", "r2scan"))
+    ]}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        plan = main.plan_calculation_request(
+            structure_text=Poscar(_graphite()).get_str(), fmt="poscar", custom_workflow=custom
+        )
+    assert [stage.theory.value for stage in plan.workflow_spec.stages] == ["pbesol", "r2scan", "r2scan"]
+    for index, stage in enumerate(plan.workflow_spec.stages):
+        assert not phase_diagram_recipe.stage_has_dispersion(stage), index
+        assert _stage_incar(plan, index).get("IVDW") in (None, 0), index
 
 
 # --- ordinary plans unchanged -------------------------------------------------------

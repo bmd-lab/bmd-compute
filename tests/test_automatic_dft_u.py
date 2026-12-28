@@ -697,8 +697,10 @@ def test_prepared_record_carries_full_provenance():
 
 
 def test_suppressed_record_is_preserved_without_generated_stages():
-    # The website's PBE Static Energy plan from v2.0.0 (r2SCAN spec PR 4).
-    response = build_route(WO3, workflow="phase_diagram_static")
+    # The PBE relaxations of the electronic DOS from r2SCAN spec PR 5, when the
+    # phase-diagram static became r2SCAN without +U (v1.11.0: Energy only; PR 4:
+    # the then-PBE phase-diagram static).
+    response = build_route(WO3, workflow="electronic_dos")
     record = response.context["submission_spec"]["flow_spec"]["automatic_treatments"]["dft_u"]
     assert record["decision"] == DECISION_SUPPRESS
     assert record["gate"] == GATE_ALL_D0
@@ -710,10 +712,12 @@ def test_suppressed_record_is_preserved_without_generated_stages():
 
 
 @pytest.mark.parametrize("structure", [NIO, FE2O3], ids=["NiO", "Fe2O3"])
-# The website's PBE plans from v2.0.0 (r2SCAN spec PR 4): the phase-diagram
-# static (a PBE Static Energy, until PR 5) and the electronic DOS (the PBE
-# relaxations, until PR 7) take the places of Energy only and Relaxed structure.
-@pytest.mark.parametrize("desired_output", ["phase_diagram_static", "electronic_dos", "electronic_band_structure"])
+# The website's PBE plans from v2.0.0: the electronic DOS and band structure (the
+# PBE relaxations, until r2SCAN spec PR 7) take the places of v1.11.0's Energy
+# only and Relaxed structure. The phase-diagram static left this list in spec
+# PR 5: it is r2SCAN and carries no +U
+# (test_the_phase_diagram_static_carries_no_plus_u).
+@pytest.mark.parametrize("desired_output", ["electronic_dos", "electronic_band_structure"])
 def test_preview_runtime_and_reference_share_the_frozen_u(structure, desired_output):
     response = build_route(structure, workflow=desired_output)
     assert response.status_code == 200
@@ -751,6 +755,32 @@ def test_preview_runtime_and_reference_share_the_frozen_u(structure, desired_out
         assert runtime.incar["LMAXMIX"] == generated["LMAXMIX"]
 
 
+@pytest.mark.parametrize("structure", [NIO, FE2O3], ids=["NiO", "Fe2O3"])
+def test_the_phase_diagram_static_carries_no_plus_u(structure):
+    """r2SCAN spec section 5: phase_diagram_static/2 is MP24's r2SCAN static, which
+    never carries +U, even for the oxides whose PBE relaxations get MP's U values."""
+
+    response = build_route(structure, workflow="phase_diagram_static")
+    assert response.status_code == 200
+    submission_spec = response.context["submission_spec"]
+    automatic = submission_spec["flow_spec"]["automatic_treatments"]
+    assert automatic["dft_u"] is None
+    assert DFT_U_CONSIDERATION_ID not in [t["consideration_id"] for t in automatic["applied_treatments"]]
+    assert DFT_U_CONSIDERATION_ID not in considerations_by_id(response.context)
+    stages = submission_spec["flow_spec"]["workflow_spec"]["stages"]
+    assert all("dft_u" not in (stage.get("options") or {}) for stage in stages)
+    for section in stage_sections(response.context["generated_inputs"]["incar"]):
+        assert "LDAU" not in section
+        assert incar_value(section, "METAGGA").upper() == "R2SCAN"
+    runtime_structure, jobs = runtime_jobs(submission_spec)
+    for job in jobs:
+        incar = job_maker(job).input_set_generator.get_input_set(runtime_structure, potcar_spec=True).incar
+        assert not any(key.startswith("LDAU") for key in incar)
+    # The same structure's PBE relaxations still get +U (the treatment is not switched off).
+    dos = build_route(structure, workflow="electronic_dos")
+    assert dos.context["submission_spec"]["flow_spec"]["automatic_treatments"]["dft_u"]["decision"] == "apply"
+
+
 # --- Method Considerations text -----------------------------------------------------
 
 
@@ -780,8 +810,9 @@ def test_dos_text_states_u_is_on_the_pbe_relaxation_only():
 
 
 def test_suppressed_text_explains_the_d0_gate():
-    # The website's PBE Static Energy plan from v2.0.0 (r2SCAN spec PR 4).
-    response = build_route(WO3, workflow="phase_diagram_static")
+    # The PBE relaxations of the electronic DOS from r2SCAN spec PR 5 (v1.11.0:
+    # Energy only; PR 4: the then-PBE phase-diagram static).
+    response = build_route(WO3, workflow="electronic_dos")
     dftu = considerations_by_id(response.context)[DFT_U_CONSIDERATION_ID]
     assert dftu["automatic_application_state"] == AUTOMATIC_APPLICATION_NOT_APPLICABLE
     rendered = response.template.render(response.context)

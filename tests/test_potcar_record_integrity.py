@@ -5,8 +5,9 @@ said ``Ni_pv`` (pymatgen MPRelaxSet) while the executed POTCAR was PAW_PBE Ni.
 
 BMD standard 3: the r2SCAN standard stages execute pymatgen's MP24 POTCAR
 choices (``MP24RelaxSet.CONFIG``, e.g. ``Ni_pv``), so the PBE-generator cases
-that distinguish the record from MPRelaxSet use the PBE ``phase_diagram_static``
-path (v1.11.0: ``energy_only`` was PBE).
+that distinguish the record from MPRelaxSet use the PBE relaxations of
+``electronic_dos`` (v1.11.0: ``energy_only`` was PBE; PR 4: the then-PBE
+``phase_diagram_static``, MP24's r2SCAN static from r2SCAN spec PR 5).
 """
 
 from __future__ import annotations
@@ -61,9 +62,11 @@ def mprelaxset_symbols(structure: Structure) -> dict[str, str]:
 
 
 def generator_symbols(structure: Structure, desired_output: str = "energy_only") -> list[dict[str, str]]:
+    # Planned as BMD plans it (frozen cutoffs), so relaxation stages generate too
+    # (r2SCAN spec PR 5: the PBE cases are the electronic DOS's relaxations).
     previews = generated_input_stage_previews(
         structure,
-        desired_output_workflow_spec(desired_output),
+        planned(structure, desired_output_workflow_spec(desired_output)),
         potcar_functional="PBE_64",
     )
     return [
@@ -95,9 +98,10 @@ def submission_potcar(structure: Structure, desired_output: str = "energy_only")
 def test_nio_records_the_executed_ni_potcar_not_mprelaxset_ni_pv():
     assert mprelaxset_symbols(NIO)["Ni"] == "Ni_pv"  # the old, wrong source
 
-    # BMD standard 3: the PBE NiO Static Energy is now the phase-diagram static
-    # (v1.11.0: energy_only, which is now r2SCAN with the MP24 Ni_pv).
-    response = build_route(NIO, workflow="phase_diagram_static")
+    # BMD standard 3: the PBE NiO stages are the electronic DOS's PBE+U
+    # relaxations, which the HSE06 stages follow on the same POTCARs (v1.11.0:
+    # energy_only; PR 4: phase_diagram_static; both now r2SCAN with the MP24 Ni_pv).
+    response = build_route(NIO, workflow="electronic_dos")
     submission_spec = response.context["submission_spec"]
     potcar = submission_spec["potcar"]
 
@@ -151,8 +155,8 @@ def test_input_reference_agrees_with_the_submission_record():
 # --- Elements where MPRelaxSet and the atomate2 generators differ ------------------
 
 
-# ``executed`` is the PBE generator's choice (phase_diagram_static; v1.11.0:
-# energy_only). ``mp24`` is the r2SCAN standard's choice, pymatgen's
+# ``executed`` is the PBE generator's choice (the electronic DOS's first PBE
+# relaxation; v1.11.0: energy_only; PR 4: phase_diagram_static). ``mp24`` is the r2SCAN standard's choice, pymatgen's
 # ``MP24RelaxSet.CONFIG["POTCAR"]`` (BMD standard 3; v1.11.0: no r2SCAN path).
 @pytest.mark.parametrize(
     ("formula", "element", "executed", "mprelaxset", "mp24"),
@@ -172,9 +176,9 @@ def test_input_reference_agrees_with_the_submission_record():
 def test_record_follows_the_generator_where_mprelaxset_differs(formula, element, executed, mprelaxset, mp24):
     structure = composition_structure(formula)
     assert mprelaxset_symbols(structure)[element] == mprelaxset
-    assert generator_symbols(structure, "phase_diagram_static")[0][element] == executed
+    assert generator_symbols(structure, "electronic_dos")[0][element] == executed
 
-    potcar = submission_potcar(structure, "phase_diagram_static")
+    potcar = submission_potcar(structure, "electronic_dos")
     mapping = {row["species"]: row["potcar_symbol"] for row in potcar["species"]}
     assert mapping[element] == executed
 
@@ -289,10 +293,15 @@ def test_record_does_not_use_mprelaxset(monkeypatch):
 
     monkeypatch.setattr(pymatgen_sets, "MPRelaxSet", PoisonedMPRelaxSet)
 
-    # BMD standard 3: the PBE static is phase_diagram_static (v1.11.0:
-    # energy_only); the r2SCAN energy_only must not read MPRelaxSet either and
-    # records the MP24 Ni_pv.
-    for desired_output, symbols in (("phase_diagram_static", ["Ni", "O"]), ("energy_only", ["Ni_pv", "O"])):
+    # BMD standard 3: the PBE stages are the electronic DOS's (v1.11.0:
+    # energy_only; PR 4: phase_diagram_static); the r2SCAN energy_only and, from
+    # r2SCAN spec PR 5, phase_diagram_static must not read MPRelaxSet either and
+    # record the MP24 Ni_pv.
+    for desired_output, symbols in (
+        ("electronic_dos", ["Ni", "O"]),
+        ("energy_only", ["Ni_pv", "O"]),
+        ("phase_diagram_static", ["Ni_pv", "O"]),
+    ):
         response = build_route(NIO, workflow=desired_output)
         submission_spec = response.context["submission_spec"]
         assert submission_spec["potcar"]["symbols"] == symbols

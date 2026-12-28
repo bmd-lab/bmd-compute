@@ -4,8 +4,12 @@ Every member is planned with ``main.plan_calculation_request`` and the hidden
 ``phase_diagram_static`` Desired Output, exactly as a machine-API calculation,
 then checked by ``check_plan`` before it may be offered or submitted:
 
-* the static uses the BMD static k-point rule ``bmd_compute.static_kpoints/1``
-  (so nothing can be submitted from a service without #97's rule);
+* it is the r2SCAN standard's static (``METAGGA = R2SCAN``, ``MP24StaticMaker``)
+  with MP24's k-point rule: ``KSPACING`` 0.22 (a static with no previous job)
+  and no KPOINTS file (recipe policy 2; v1.11.0 required BMD's static k-point
+  rule ``bmd_compute.static_kpoints/1`` on a PBE static);
+* it carries no +U (``LDAU``) (r2SCAN spec section 5: "r2SCAN standard runs
+  carry no +U");
 * it is spin-polarised (``ISPIN = 2``) and carries no dispersion correction
   (no dispersion modifier, no ``IVDW``);
 * its automatic-treatment record carries the phase-diagram recipe policy.
@@ -21,7 +25,12 @@ from typing import Any, Callable
 
 from backend.calculations.phase_diagram_recipe import POLICY, POLICY_ID, POLICY_VERSION, RECIPE
 
-REQUIRED_STATIC_KPOINT_RULE = "bmd_compute.static_kpoints/1"
+from backend.calculations.r2scan_standard import KSPACING_UNKNOWN_GAP
+
+# MP24's k-point rule for a static with no previous job (r2SCAN spec section 5).
+REQUIRED_KSPACING = KSPACING_UNKNOWN_GAP
+REQUIRED_KPOINT_RULE = f"MP24 auto_kspacing: KSPACING {REQUIRED_KSPACING}, no KPOINTS file"
+_KSPACING_TOLERANCE = 1e-9
 REQUIRED_POTCAR_FUNCTIONAL = "PBE_64"
 
 
@@ -87,11 +96,19 @@ def check_plan(plan, previews=None) -> dict:
         raise PlanGuardError("The generated INCAR is not spin-polarised.")
     if incar.get("IVDW") not in (None, 0):
         raise PlanGuardError("The generated INCAR sets IVDW.")
-    comment = str(getattr(final["input_set"].kpoints, "comment", "") or "")
-    if not comment.startswith(REQUIRED_STATIC_KPOINT_RULE):
+    if str(incar.get("METAGGA") or "").strip().upper() != "R2SCAN" or incar.get("LHFCALC"):
+        raise PlanGuardError("The generated INCAR is not the r2SCAN standard's static.")
+    if incar.get("LDAU"):
+        raise PlanGuardError("The generated INCAR sets +U (LDAU); r2SCAN standard runs carry no +U.")
+    kspacing = incar.get("KSPACING")
+    if (
+        final["input_set"].kpoints is not None
+        or not isinstance(kspacing, (int, float))
+        or abs(float(kspacing) - REQUIRED_KSPACING) > _KSPACING_TOLERANCE
+    ):
         raise PlanGuardError(
-            "This service does not generate the BMD static k-point rule "
-            f"{REQUIRED_STATIC_KPOINT_RULE}, so phase-diagram statics cannot be submitted."
+            f"The static does not follow the k-point rule {REQUIRED_KPOINT_RULE}, "
+            "so phase-diagram statics cannot be submitted."
         )
     flow_spec = plan.submission_spec.get("flow_spec") or {}
     record = recipe_record_from_flow_spec(flow_spec)
@@ -135,7 +152,7 @@ def settings_key(plan) -> str:
         "policy": POLICY,
         "stages": stages,
         "potcar_functional": (plan.submission_spec.get("flow_spec") or {}).get("potcar_functional"),
-        "kpoint_rule": REQUIRED_STATIC_KPOINT_RULE,
+        "kpoint_rule": REQUIRED_KPOINT_RULE,
     }
     return hashlib.sha256(json.dumps(material, sort_keys=True, default=str).encode("utf-8")).hexdigest()
 
@@ -185,8 +202,9 @@ def plan_member(structure, *, planner: Callable | None = None) -> tuple[MemberPl
 __all__ = [
     "MemberPlan",
     "PlanGuardError",
+    "REQUIRED_KPOINT_RULE",
+    "REQUIRED_KSPACING",
     "REQUIRED_POTCAR_FUNCTIONAL",
-    "REQUIRED_STATIC_KPOINT_RULE",
     "check_plan",
     "incar_is_spin_polarised",
     "core_hours",

@@ -112,6 +112,7 @@ from compute_api import structure_search_browser_finalists as finalists_browser
 from phase_diagram import service as phase_diagram_service
 from phase_diagram.mp_source import MaterialsProjectNotConfigured, MaterialsProjectRequestFailed
 from phase_diagram.page import PHASE_DIAGRAM_OUTPUT, group_context, start_context
+from phase_diagram.source_run import unlocks_phase_diagram
 from phase_diagram.selection import SelectionError
 from phase_diagram.source_run import LockedError
 
@@ -207,6 +208,7 @@ def page_context(
     submission_result=None,
     monitoring_result=None,
     results_summary=None,
+    phase_diagram_unlocked: bool = False,
     method_considerations=None,
     default_treatment_resolution: ResolvedDefaultWorkflow | None = None,
     resume_job_id: str = "",
@@ -275,6 +277,9 @@ def page_context(
         "submission_result": submission_result,
         "monitoring_result": monitoring_result,
         "results_summary": results_summary,
+        # The Phase Diagram link shows only for a run whose last relaxation is
+        # the r2SCAN standard's (phase_diagram.source_run).
+        "phase_diagram_unlocked": phase_diagram_unlocked,
         "method_considerations": method_considerations,
         "default_treatment_resolution": default_treatment_resolution_context(
             default_treatment_resolution
@@ -2204,6 +2209,7 @@ def resume_existing_calculation(
             show_submitted_workflow=True,
             monitoring_result=monitoring_result,
             results_summary=results_summary,
+            phase_diagram_unlocked=unlocks_phase_diagram(recorded_spec),
             resume_job_id=job_id,
             collapse_structure_input=True,
         ),
@@ -2619,6 +2625,7 @@ def submit_workflow(
             submission_result=submission_result,
             monitoring_result=monitoring_result,
             results_summary=results_summary,
+            phase_diagram_unlocked=unlocks_phase_diagram(submission_spec),
             method_considerations=method_considerations,
             default_treatment_resolution=default_treatment_resolution,
         ),

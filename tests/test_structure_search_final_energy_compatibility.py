@@ -1,8 +1,9 @@
 """A structure's origin does not change the methodology of its final energy.
 
 Path A: a known structure submitted to BMD Compute for its final static energy, the phase-diagram
-static (``phase_diagram_static``: BMD's Static Energy without DFT-D3; here as a CIF, as from a database).
-For these 3D structures it plans the same calculation as the ordinary Static Energy (``energy_only``).
+static (``phase_diagram_static``/2: MP24's r2SCAN static, no DFT-D3, no +U; here as a CIF, as from a
+database). For these 3D structures it plans the same calculation as the ordinary Static Energy
+(``energy_only``).
 Path B: the same structure found by a USPEX search, read from the search's results, and given its
 final energy through ``finalists.final_evaluation_request``.
 
@@ -78,7 +79,9 @@ def _comparable(plan):
 @pytest.mark.parametrize(("formula", "treatments"), [
     # From method considerations policy v8 every ordinary calculation, and so every finalist, is spin-polarised.
     ("Au", ["spin.always_on", "soc.heavy_elements"]),
-    ("NiO", ["spin.always_on", "dftu.mp_oxide_fluoride"]),
+    # r2SCAN spec PR 5: the r2SCAN final static carries no +U (v1.11.0 and PR 4: PBE+U, so
+    # "dftu.mp_oxide_fluoride" too).
+    ("NiO", ["spin.always_on"]),
 ])
 def test_known_and_discovered_structures_get_the_same_final_methodology(tmp_path, formula, treatments):
     from pymatgen.analysis.structure_matcher import StructureMatcher
@@ -114,13 +117,20 @@ def test_known_and_discovered_structures_get_the_same_final_methodology(tmp_path
     # The search's fitness step carries the same treatment settings as Path A's static stage,
     # except SOC (INCAR policy v4): SOC is applied to finalists only, so for Au the final static
     # (Paths A and B) runs vasp_ncl while the search's ranking step runs vasp_std.
+    # r2SCAN spec PR 5, until PR 6 moves the search ladder onto r2SCAN: the ranking step is still
+    # BMD's PBE static, so it keeps PBE+U (the LDAU* keys and LMAXMIX 4) that the r2SCAN final
+    # static never has (v1.11.0 and PR 4: every ranking setting equalled the final static's).
     from backend.generated_inputs import generated_input_stage_previews
 
     previews = generated_input_stage_previews(path_a.structure, path_a.workflow_spec, potcar_functional="PBE_64")
     static = {k: incar_policy._plain(v) for k, v in dict(previews[-1]["input_set"].incar).items()}
     ranking = next(row for row in search.record["screening_and_ranking"]["bmd_treatments"]["steps"] if row["step"] == 5)
+    interim_pbe_plus_u = {key for key in ranking["treatment_settings"] if key.startswith("LDAU") or key == "LMAXMIX"}
+    assert bool(interim_pbe_plus_u) is (formula == "NiO")
+    assert not any(key.startswith("LDAU") for key in static)
     for key, value in ranking["treatment_settings"].items():
-        assert static[key] == value, key
+        if key not in interim_pbe_plus_u:
+            assert static[key] == value, key
     assert not {"LSORBIT", "LNONCOLLINEAR", "SAXIS"} & set(ranking["treatment_settings"])
     assert ranking["executable"] == "vasp_std"
     final = "vasp_ncl" if static.get("LSORBIT") else "vasp_std"

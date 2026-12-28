@@ -54,7 +54,8 @@ def final_evaluation_record() -> dict[str, Any]:
         ),
         "desired_output": FINAL_EVALUATION_DESIRED_OUTPUT,
         "planned_by": f"{FINAL_EVALUATION_PLANNER} (the ordinary calculation path; no search-specific settings)",
-        "protocols": ["bmd_compute.static_kpoints/1"],
+        # Recipe policy 2: the r2SCAN standard's static (v1.11.0: bmd_compute.static_kpoints/1, a PBE static).
+        "protocols": ["bmd_compute.r2scan_standard/1", "bmd_compute.phase_diagram_static/2"],
         "geometry": "the search's relaxed structure (USPEX relaxation ladder at BMD geometry settings)",
         "search_energies": "search-grade fitness only; never reported as final energies",
         "geometry_dispersion": (
@@ -70,11 +71,14 @@ def final_evaluation_record() -> dict[str, Any]:
             "applied_by": "finalists.soc_moment_check_from_run on the finalist's finished static",
         },
         "final_static_dispersion": {
-            "rule": "the final static carries no DFT-D3 (lab decision, 19 Dec 2026): finalists are PBE single "
-                    "points on PBE-D3 (0D/2D) or PBE (3D) geometries, the phase-diagram level",
+            "rule": "the final static carries no DFT-D3 (lab decision, 19 Dec 2026): finalists are r2SCAN single "
+                    "points (the BMD standard static, recipe policy 2, r2SCAN spec section 3) on the search's "
+                    "geometries, which come from the PBE ladder (PBE-D3 for 0D/2D) until spec PR 6 moves the ladder "
+                    "to MP24",
             "status": "applied",
-            "recipe": "phase_diagram_static (bmd_compute.phase_diagram_static/1): every dispersion treatment "
-                      "removed, the plan refused if one remains; SOC and the other treatments as BMD applies them",
+            "recipe": "phase_diagram_static (bmd_compute.phase_diagram_static/2, MP24StaticMaker): every dispersion "
+                      "treatment removed, the plan refused if one remains; no +U; SOC and the other treatments as "
+                      "BMD applies them",
         },
         "lab_decision": {
             "topic": "Finalist final energy",

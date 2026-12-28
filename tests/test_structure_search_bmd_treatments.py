@@ -62,12 +62,12 @@ def _ordinary_stage_incars(structure, *, without_soc=False):
     """INCARs of ordinary BMD PBE calculations of ``structure`` under the composition-level
     treatments a search carries (pass 1, static), MAGMOM kept.
 
-    BMD standard 3: Relaxed Energy is now r2SCAN, while the search still mirrors BMD's PBE
-    stages (two-pass PBE relaxation, PBE static) until a later PR. Pass 1 is therefore the
-    first PBE relaxation of the Electronic DOS, and the static (and the applied treatments,
-    SOC included) the PBE static of the phase-diagram static recipe, which differs from a
-    PBE static only by stripping D3 that these 3D prototypes never get
-    (v1.11.0: pass 1 and static of Relaxed Energy, then PBE).
+    BMD standard 3: Relaxed Energy and the phase-diagram static are now r2SCAN, while the
+    search still mirrors BMD's PBE stages (two-pass PBE relaxation, PBE static) until spec
+    PR 6. Pass 1 is therefore the first PBE relaxation of the Electronic DOS, and the static
+    (and the applied treatments, SOC included) an ordinary BMD PBE Static Energy stage, the
+    stage the search's own ladder builds (``incar_policy._bmd_stage_incars``)
+    (v1.11.0: pass 1 and static of Relaxed Energy; PR B: the then-PBE phase-diagram static).
 
     ``without_soc``: the same calculation with every treatment BMD applies except SOC
     (what the ranking step carries); the applied treatments are still those BMD decides.
@@ -78,15 +78,11 @@ def _ordinary_stage_incars(structure, *, without_soc=False):
 
     from backend.calculations.default_treatments import resolve_composition_treatments
     from backend.calculations.geometry_relaxation import freeze_plane_wave_cutoffs
+    from backend.calculations.models import StageSpec, StageType, Theory, WorkflowSpec
     from backend.calculations.registry import desired_output_workflow_spec
     from backend.generated_inputs import generated_input_stage_previews
 
-    def stage_incar(desired_output, index):
-        base = desired_output_workflow_spec(desired_output)
-        if desired_output == "phase_diagram_static":
-            # Its stage only: the recipe's own spin guard is for full-structure plans, while the
-            # search carries element-screen spin (as v1.11.0's Relaxed Energy static did here).
-            base = replace(base, recipe=None)
+    def stage_incar(base, index):
         resolved = resolve_composition_treatments(structure, base)
         workflow = resolved.resolved_workflow
         if without_soc:
@@ -99,8 +95,8 @@ def _ordinary_stage_incars(structure, *, without_soc=False):
         incar = {k: incar_policy._plain(v) for k, v in dict(previews[index]["input_set"].incar).items()}
         return incar, resolved
 
-    pass_1, _ = stage_incar("electronic_dos", 0)
-    static, resolved = stage_incar("phase_diagram_static", 0)
+    pass_1, _ = stage_incar(desired_output_workflow_spec("electronic_dos"), 0)
+    static, resolved = stage_incar(WorkflowSpec(stages=(StageSpec(stage_type=StageType.STATIC, theory=Theory.PBE),)), 0)
     return pass_1, static, [t.consideration_id for t in resolved.applied_treatments]
 
 
@@ -294,7 +290,9 @@ def test_finalists_are_planned_as_ordinary_static_energy_calculations_without_d3
     record = build_search_plan_from_formula("Si", generator=GENERATOR).record["refinement"]
     assert record["desired_output"] == "phase_diagram_static"
     assert record["final_static_dispersion"]["status"] == "applied"
-    assert record["protocols"] == ["bmd_compute.static_kpoints/1"]
+    # PR C: finalists' statics follow the r2SCAN standard (MP24 KSPACING, no KPOINTS file)
+    # under phase_diagram_static/2 (v1.11.0: ["bmd_compute.static_kpoints/1"]).
+    assert record["protocols"] == ["bmd_compute.r2scan_standard/1", "bmd_compute.phase_diagram_static/2"]
     assert record["selection"]["energy_margin_mev_per_atom"] == 5.0
     assert "main.plan_calculation_request" in record["planned_by"]
     assert "needs_lab_decision" not in record

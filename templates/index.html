@@ -1670,7 +1670,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
             {% endif %}
 
             {% if pd.view == "start" %}
-            <p class="summary-line">Phase diagram is locked for a compound until it has a completed BMD calculation that includes the BMD Standard Geometry Relaxation (for example Relaxed Energy). Its relaxed structure is used as-is. The competing phases are the Materials Project's experimentally reported phases (up to 30, those with the smallest Materials Project energy above hull) at their MP-relaxed geometries. Every phase then gets one spin-polarised PBE static at BMD settings with no dispersion correction. You review the list and the cost before anything is submitted.</p>
+            <p class="summary-line">Phase diagram is locked for a compound until it has a completed BMD calculation that includes the BMD standard r2SCAN relaxation (for example Relaxed Energy or Relaxed structure). Its r2SCAN-relaxed structure is used as-is. The competing phases are the Materials Project's experimentally reported phases (up to 30, those with the smallest Materials Project energy above hull) at the geometries Materials Project serves (its r2SCAN-relaxed structure where it has one). Every phase then gets one spin-polarised r2SCAN static, the BMD standard static, with no dispersion correction and no +U. You review the list and the cost before anything is submitted.</p>
             {% if not pd.mp.configured %}
             <div class="table-wrap">
                 <table class="compact-table failure-table" data-phase-diagram-mp-unavailable>
@@ -1768,7 +1768,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
             <div class="stage-header">
                 <div>
                     <h2>Convex hull: {{ pd.system }}</h2>
-                    <div class="summary-line">Raw energies with no correction scheme, from the statics above that pass the compatibility check (same recipe policy, PBE with PBE_64 POTCARs, the static k-point rule, spin-polarised, no dispersion correction, converged, and one POTCAR and one +U value per element).</div>
+                    <div class="summary-line">Raw energies with no correction scheme, from the statics above that pass the compatibility check (same recipe policy, r2SCAN with the BMD standard's PBE_64 POTCARs, MP24's k-point rule, spin-polarised, no dispersion correction, no +U, converged, and one POTCAR per element).</div>
                 </div>
                 <div class="stage-status">
                     {% if hull.status == "ok" %}<span class="pill ready">Built</span>{% elif hull.status == "mixed_treatments" %}<span class="pill warning">Not built</span>{% else %}<span class="pill warning">Not enough data</span>{% endif %}
@@ -3365,8 +3365,8 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                     {% endif %}
                     {% if relaxation and relaxation.status == "available" %}
                     {% set phase_diagram_job = submission_result.job_id if submission_result else (resume_job_id or (monitoring_result.job_id if monitoring_result else "")) %}
-                    {% if phase_diagram_job %}
-                    <div class="callout" data-phase-diagram-unlock title="This completed BMD relaxation unlocks the Phase diagram of its compound.">
+                    {% if phase_diagram_job and phase_diagram_unlocked %}
+                    <div class="callout" data-phase-diagram-unlock title="This completed BMD r2SCAN relaxation unlocks the Phase diagram of its compound.">
                         <div class="callout-title">Phase Diagram</div>
                         <div class="callout-value"><a href="/phase-diagram?job_id={{ phase_diagram_job | urlencode }}">Place this compound on its convex hull</a></div>
                     </div>

@@ -161,12 +161,13 @@ def test_missing_metadata_fails_planning_clearly(monkeypatch, tmp_path):
         # BMD standard 3: the PBE two-pass relaxation (v1.11.0: relaxed_structure).
         _plan(desired_output="electronic_dos")
     assert excinfo.value.diagnostic["code"] == "potcar_enmax_metadata_unavailable"
-    # A standalone PBE Static Energy needs it too (BMD standard static cutoff,
-    # max(620 eV, plane_wave_cutoff/1)): no cutoff is ever guessed. BMD
-    # standard 3: the standalone PBE static is phase_diagram_static's
-    # (v1.11.0: energy_only, now the r2SCAN static).
+    # A PBE Static Energy with no relaxation before it needs it too (BMD standard
+    # static cutoff, max(620 eV, plane_wave_cutoff/1)): no cutoff is ever guessed.
+    # D1: the Custom PBE static precedes a PBE DOS; from r2SCAN spec PR 5 no
+    # Desired Output is a standalone PBE static (v1.11.0: energy_only; PR 4:
+    # phase_diagram_static; both now MP24's r2SCAN static).
     with pytest.raises(CalculationValidationError) as excinfo:
-        _plan(desired_output="phase_diagram_static")
+        _plan(custom={"stages": [_stage("static"), _stage("dos")]})
     assert excinfo.value.diagnostic["code"] == "potcar_enmax_metadata_unavailable"
 
 
@@ -858,14 +859,14 @@ def test_static_never_uses_a_lower_cutoff_than_its_relaxation(monkeypatch, tmp_p
         assert _encuts(_plan(LI2O_POSCAR, custom=custom)) == [("relax", 650), ("static", 650), (terminal, 650)]
     # A static with no preceding relaxation runs at max(620 eV, its own
     # plane_wave_cutoff/1) (BMD standard, decided 19 Dec 2026): 650 eV for Li_sv.
-    # Decision D1: the Custom PBE static precedes a PBE DOS (v1.11.0: alone),
-    # and the standalone PBE static is phase_diagram_static's (v1.11.0:
-    # energy_only, now MP24's 680 eV r2SCAN static).
+    # Decision D1: the Custom PBE static precedes a PBE DOS (v1.11.0: alone).
+    # energy_only and, from r2SCAN spec PR 5, phase_diagram_static are MP24's
+    # 680 eV r2SCAN static (v1.11.0: energy_only, 650 eV; PR 4: phase_diagram_static, 650 eV).
     assert _encuts(_plan(LI2O_POSCAR, custom={"stages": [_stage("static"), _stage("dos")]})) == [
         ("static", 650), ("dos", 650)
     ]
-    assert _encuts(_plan(LI2O_POSCAR, desired_output="phase_diagram_static")) == [("static", 650)]
-    assert _encuts(_plan(LI2O_POSCAR, desired_output="energy_only")) == [("static", 680)]
+    for desired_output in ("energy_only", "phase_diagram_static"):
+        assert _encuts(_plan(LI2O_POSCAR, desired_output=desired_output)) == [("static", 680)], desired_output
 
 
 def test_static_keeps_its_own_cutoff_when_it_is_higher(monkeypatch, tmp_path):

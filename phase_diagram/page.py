@@ -68,6 +68,8 @@ def _provenance(member: dict) -> str:
         f"MP database {source.get('database_version') or 'version not reported'}",
         f"MP geometry calc type: {source.get('calc_type') or 'not available'}",
     ]
+    if source.get("structure_functional"):
+        parts.append(f"MP geometry functional: {source['structure_functional']}")
     if source.get("merged_ids"):
         parts.append("duplicates merged: " + ", ".join(source["merged_ids"]))
     if source.get("added_by_safeguard"):
