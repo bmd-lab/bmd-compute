@@ -258,8 +258,9 @@ def test_prepare_route_rejects_client_supplied_frozen_dft_u(monkeypatch):
         ("relaxed_energy", False),
         ("electronic_dos", True),
         ("electronic_band_structure", True),
-        # Policy 9: the one PBE static of the phase-diagram exception keeps +U.
-        ("phase_diagram_static", True),
+        # r2SCAN spec PR 5: the phase-diagram static is MP24's r2SCAN static,
+        # with no +U (policy 9, PR 4: the PBE static of the exception kept +U).
+        ("phase_diagram_static", False),
     ],
 )
 def test_all_desired_outputs_still_build_with_automatic_treatments(desired_output, carries_dft_u):
@@ -273,9 +274,11 @@ def test_all_desired_outputs_still_build_with_automatic_treatments(desired_outpu
 
 
 def test_desired_output_prepare_still_accepts_its_resolved_workflow(monkeypatch):
-    # Policy 9: energy_only (r2SCAN) carries no +U, so the resolved workflow with
-    # an automatic dft_u option is the PBE phase-diagram static (v1.11.0: energy_only).
-    built = build_route(NIO, workflow="phase_diagram_static").context
+    # Policy 9: energy_only (r2SCAN) carries no +U, nor from r2SCAN spec PR 5 the
+    # phase-diagram static, so the resolved workflow with an automatic dft_u option
+    # is the electronic DOS, whose first PBE relaxation takes it (v1.11.0:
+    # energy_only; PR 4: phase_diagram_static).
+    built = build_route(NIO, workflow="electronic_dos").context
     reached = {}
 
     def fake_prepare(submission_spec, **kwargs):
@@ -285,7 +288,7 @@ def test_desired_output_prepare_still_accepts_its_resolved_workflow(monkeypatch)
     monkeypatch.setattr(main, "prepare_remote_submission", fake_prepare)
     response = _prepare(
         built["selected_workflow"]["json"],  # carries the automatic dft_u option
-        workflow="phase_diagram_static",
+        workflow="electronic_dos",
         identity=built["submission_spec"]["submission"],
     )
 

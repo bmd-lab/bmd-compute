@@ -7,8 +7,10 @@ submits or changes anything on POWER.
 
 ``read_static_outputs`` reads, for each requested result directory, the
 static's ``vasprun.xml`` and ``KPOINTS`` and returns the energy, the
-composition, the parameters needed for the hull compatibility check and the
-KPOINTS text.
+composition, the parameters needed for the hull compatibility check, whether a
+KPOINTS file exists and its text, and the INCAR's own ``KSPACING`` (read from the
+INCAR only: vasprun's merged parameters report VASP's default 0.5 even when a
+KPOINTS file set the mesh).
 """
 
 from __future__ import annotations
@@ -34,6 +36,7 @@ def _read_one(output_dir):
     if not os.path.isfile(vasprun_path):
         record["error"] = "no vasprun.xml"
         return record
+    record["kpoints_file"] = os.path.isfile(kpoints_path)
     try:
         if os.path.isfile(kpoints_path) and os.path.getsize(kpoints_path) <= MAX_KPOINTS_BYTES:
             with open(kpoints_path, encoding="utf-8", errors="replace") as handle:
@@ -77,6 +80,7 @@ def _read_one(output_dir):
             "initial_lattice": [list(map(float, row)) for row in initial.lattice.matrix],
             "atomic_symbols": list(vasprun.atomic_symbols),
             "potcar_symbols": list(vasprun.potcar_symbols or []),
+            "incar_kspacing": _finite(incar.get("KSPACING")) if incar.get("KSPACING") is not None else None,
             "parameters": {
                 name: parameter(name)
                 for name in ("GGA", "METAGGA", "LHFCALC", "LDAU", "LDAUU", "LDAUL", "ISPIN", "ENCUT", "IVDW", "LNONCOLLINEAR", "LSORBIT")

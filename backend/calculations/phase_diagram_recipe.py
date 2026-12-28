@@ -1,27 +1,32 @@
-"""The phase-diagram static: one spin-polarised PBE static with no dispersion.
+"""The phase-diagram static: one spin-polarised r2SCAN static with no dispersion.
 
-Lee Burton's first-release phase diagram (Dec 2026) computes every hull entry
-with one PBE Static Energy on an already relaxed geometry: the BMD-relaxed
-compound (whose relaxation may have used DFT-D3) and Materials Project
-experimental phases at their MP-relaxed geometries. Level of theory:
-spin-polarised PBE single points on BMD-relaxed (possibly PBE-D3) or
-MP-relaxed geometries.
+Recipe policy 2 (BMD standard 3, r2SCAN spec section 5; Lee Burton accepted the
+spec's recommendations on 26 Dec 2026 and the MP24 amendment on 27 Dec 2026):
+every hull entry, the BMD target and every Materials Project phase, gets one
+r2SCAN static, atomate2's ``MP24StaticMaker`` unmodified (680 eV, ``KSPACING``
+0.22 for a static with no previous job, tetrahedron), on an already relaxed
+geometry: the BMD target's r2SCAN-relaxed structure and the MP phases' structures
+as MP serves them (MP's own r2SCAN structure wherever MP has one). No mixing of
+functionals, no correction scheme, raw energies. Policy 1 (v1.11.0) was a PBE
+static at BMD's static k-point rule; its statics are never reused on a policy-2
+hull.
 
-The recipe is the ``energy_only`` stage shape resolved with BMD's ordinary
-automatic treatments (always-on spin, +U policy, SOC rule, cutoffs,
-admission, the static k-point rule), checked and changed here after the
-shared resolution so that it holds whatever the general rules become:
+The recipe is the r2SCAN standard's static job resolved with BMD's ordinary
+automatic treatments (always-on spin, SOC rule, admission), checked and changed
+here after the shared resolution so that it holds whatever the general rules
+become:
 
-* **Always spin-polarised (checked).** BMD's always-on spin rule
-  (``spin.always_on``, method considerations policy v8) already puts the Spin
+* **Always spin-polarised (checked).** BMD's always-on spin rule puts the Spin
   Polarised modifier on every stage, SOC stages included, with the
   pymatgen/Materials Project default starting moments (``docs/methodology.md``
-  section 6; Lee Burton, 19 Dec 2026). The recipe no longer applies spin
-  itself; it refuses a plan with a stage that is not Spin Polarised.
+  section 6). The recipe refuses a plan with a stage that is not Spin
+  Polarised.
 * **Never dispersion-corrected.** Every dispersion treatment is removed from
-  every stage, whichever rule triggered it (the 2D connectivity rule, a 0D
-  rule, or any later one). If a dispersion setting is still present after
-  that, the plan is refused.
+  every stage, whichever rule triggered it. If a dispersion setting is still
+  present after that, the plan is refused.
+* **Never +U** (r2SCAN spec section 4.1): method considerations policy 9 raises
+  no +U consideration on a plan without a PBE stage, and the phase-diagram
+  feature refuses a plan or a run that carries +U.
 
 The removed dispersion triggers and the recipe policy are recorded in the
 plan's automatic-treatment record.
@@ -37,7 +42,7 @@ from backend.calculations.registry import CalculationValidationError
 
 RECIPE = "phase_diagram_static"
 POLICY_ID = "bmd_compute.phase_diagram_static"
-POLICY_VERSION = 1
+POLICY_VERSION = 2
 POLICY = f"{POLICY_ID}/{POLICY_VERSION}"
 
 # Every BMD dispersion trigger is a Method Consideration with this prefix.
@@ -46,28 +51,30 @@ DISPERSION_REFUSED_CODE = "phase_diagram_static_dispersion_present"
 SPIN_REFUSED_CODE = "phase_diagram_static_not_spin_polarised"
 DISPERSION_NOT_APPLICABLE_REASON = (
     "The phase-diagram static never applies a dispersion correction "
-    "(plain PBE across the whole hull)."
+    "(r2SCAN across the whole hull, no dispersion: r2SCAN spec section 4.2)."
 )
 
 LEVEL_OF_THEORY = (
-    "Spin-polarised PBE single points on BMD-relaxed (possibly PBE-D3) or "
-    "MP-relaxed geometries"
+    "Spin-polarised r2SCAN single points on BMD r2SCAN-relaxed or MP-relaxed geometries"
 )
 LAB_DECISION = {
-    "topic": "Phase diagram, first release",
-    "date": "2026-12-18",
+    "topic": "Phase diagram on the r2SCAN standard",
+    "date": "2026-12-26",
     "decided_by": "Lee Burton",
     "rule": (
-        "Every hull entry gets one PBE static at BMD settings on its already "
-        "relaxed geometry (the BMD-relaxed compound as-is, Materials Project "
-        "experimental phases at their MP-relaxed geometries): no DFT-D3, the "
-        "static k-point rule, the Spin Polarised modifier on every entry."
+        "Every hull entry gets one r2SCAN static (MP24StaticMaker, amended 27 Dec "
+        "2026) on its already relaxed geometry (the BMD target's r2SCAN-relaxed "
+        "structure, Materials Project experimental phases as MP serves them, MP's "
+        "r2SCAN structure preferred): spin-polarised, no dispersion, no +U, raw "
+        "energies, no correction scheme (r2SCAN spec section 5 and question 10)."
     ),
     "justification": (
-        "The structures are experimentally reported and were relaxed at a "
-        "comparable level of theory, so relative energy errors should be small "
-        "enough not to change the phase diagram. It builds on the earlier "
-        "workflows rather than replacing them."
+        "One functional across the hull removes the GGA/GGA+U mixing problem at "
+        "its root, so no correction scheme is needed (r2SCAN spec section 1)."
+    ),
+    "supersedes": (
+        "Phase diagram, first release (Lee Burton, 18 Dec 2026): one PBE static "
+        "at BMD settings per entry; recipe policy 1, reproduced by v1.11.0"
     ),
 }
 
@@ -80,30 +87,19 @@ def stage_has_dispersion(stage: StageSpec) -> bool:
     return Modifier.DISPERSION in stage.modifiers or DISPERSION_OPTION_KEY in dict(stage.options or {})
 
 
-def _without_dispersion(stage: StageSpec) -> StageSpec:
-    options = {
-        key: value
-        for key, value in dict(stage.options or {}).items()
-        if key != DISPERSION_OPTION_KEY
-    }
-    return StageSpec(
-        stage_type=stage.stage_type,
-        theory=stage.theory,
-        modifiers=frozenset(modifier for modifier in stage.modifiers if modifier is not Modifier.DISPERSION),
-        label=stage.label,
-        options=options or None,
-    )
-
-
 def apply_phase_diagram_recipe(
     stages: Iterable[StageSpec],
     applied: Iterable[Any],
     consideration_ids: Iterable[str],
 ) -> tuple[tuple[StageSpec, ...], list[Any], dict[str, Any]]:
-    """Remove dispersion and check spin after the shared resolution.
+    """Record the dispersion triggers and check spin and dispersion after the shared resolution.
 
     ``applied`` are the shared resolution's ``AppliedDefaultTreatment``
     objects. Returns the stages, the applied treatments and the recipe record.
+    Policy 2: the stage is the r2SCAN standard's static, and BMD gives DFT-D3
+    to PBE stages only, so there is nothing to strip; a trigger that fired is
+    recorded, and a dispersion setting that is present is refused (policy 1
+    stripped D3 from the PBE static and recorded the stripped stages).
     """
 
     stages = tuple(stages)
@@ -114,18 +110,7 @@ def apply_phase_diagram_recipe(
             for consideration_id in consideration_ids
             if str(consideration_id).startswith(DISPERSION_CONSIDERATION_PREFIX)
         }
-        | {
-            str(treatment.consideration_id)
-            for treatment in applied
-            if treatment.modifier is Modifier.DISPERSION
-        }
     )
-    stripped_stage_indices = [
-        index for index, stage in enumerate(stages, start=1) if stage_has_dispersion(stage)
-    ]
-    stages = tuple(_without_dispersion(stage) for stage in stages)
-    applied = [treatment for treatment in applied if treatment.modifier is not Modifier.DISPERSION]
-
     require_spin_polarised(stages)
     require_no_dispersion(stages)
     spin_consideration_ids = sorted(
@@ -135,7 +120,6 @@ def apply_phase_diagram_recipe(
     )
     record = recipe_record(
         removed_dispersion_triggers=triggered,
-        dispersion_removed_from_stages=stripped_stage_indices,
         spin_consideration_ids=spin_consideration_ids,
     )
     return stages, applied, record
@@ -171,7 +155,6 @@ def require_spin_polarised(stages: Iterable[StageSpec]) -> None:
 def recipe_record(
     *,
     removed_dispersion_triggers: Iterable[str] = (),
-    dispersion_removed_from_stages: Iterable[int] = (),
     spin_consideration_ids: Iterable[str] = (),
 ) -> dict[str, Any]:
     return {
@@ -191,8 +174,9 @@ def recipe_record(
         },
         "dispersion": {
             "applied": False,
+            # Policy 1 also wrote "removed_from_stages" (the PBE stages D3 was
+            # stripped from); old records keep it and readers ignore it.
             "removed_triggers": list(removed_dispersion_triggers),
-            "removed_from_stages": [int(index) for index in dispersion_removed_from_stages],
             "refusal": "the plan is refused if a dispersion setting remains",
         },
         "lab_decision": dict(LAB_DECISION),

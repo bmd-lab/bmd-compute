@@ -567,9 +567,10 @@ PARITY_CASES = {
     "hse06_dos_without_soc": (SI_POSCAR, "electronic_dos", None),
     "hse06_dos_soc_omitted": (BI2SE3_POSCAR, "electronic_dos", None),
     "hse06_band_structure_soc_omitted": (BI2SE3_POSCAR, "electronic_band_structure", None),
-    # Policy 9: the r2SCAN energy_only takes no +U, so DFT+U parity uses the PBE
-    # phase-diagram static (v1.11.0: energy_only).
-    "pbe_dft_u": (NIO_POSCAR, "phase_diagram_static", None),
+    # Policy 9: the r2SCAN energy_only takes no +U, nor from r2SCAN spec PR 5 the
+    # phase-diagram static, so DFT+U parity uses the electronic DOS's PBE+U
+    # relaxations (v1.11.0: energy_only; PR 4: phase_diagram_static).
+    "pbe_dft_u": (NIO_POSCAR, "electronic_dos", None),
     # D1: a Custom PBE static must precede a PBE DOS/band/phonon, none of which
     # takes SOC, so the Custom SOC static is r2SCAN (v1.11.0: custom_pbe_soc, a PBE static).
     "custom_r2scan_soc": (SI_POSCAR, None, {"stages": [custom_stage("static", "r2scan", ["soc"])]}),
@@ -693,13 +694,16 @@ def test_hse06_soc_is_not_admitted(client, tokens, custom):
     assert error["diagnostic_code"] == HSE06_SOC_NOT_SUPPORTED_CODE
 
 
-def test_pbe_soc_is_admitted_and_runs_vasp_ncl(client, tokens):
-    # BMD standard 3: the PBE static that takes SOC is the phase-diagram static
-    # (v1.11.0: energy_only, now the r2SCAN static).
+def test_soc_static_is_admitted_and_runs_vasp_ncl(client, tokens):
+    # r2SCAN spec PR 5: the phase-diagram static is MP24's r2SCAN static, and no
+    # new plan has a PBE SOC stage any more (D1 admits a Custom PBE static only
+    # before a PBE DOS or band structure, which refuse SOC), so the SOC static is
+    # r2SCAN (v1.11.0: energy_only, PBE; PR 4: phase_diagram_static, PBE; was
+    # test_pbe_soc_is_admitted_and_runs_vasp_ncl).
     response = post_plan(client, tokens["plan"], plan_body(BI2SE3_POSCAR, desired_output="phase_diagram_static"))
     assert response.status_code == 200
     stage = response.json()["workflow"]["stages"][0]
-    assert stage["theory"] == "pbe" and "soc" in stage["modifiers"]
+    assert stage["theory"] == "r2scan" and "soc" in stage["modifiers"]
     assert stage["vasp_executable"] == "vasp_ncl"
 
 

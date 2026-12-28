@@ -10,8 +10,8 @@
 * D10: one ``BMD_STANDARD_VERSION`` carried by every plan record.
 * Guard tests of the audit's section 3: (i) the search ranking INCAR is the
   BMD Static minus documented differences, (iii) the phase-diagram static is
-  the Energy only static minus DFT-D3, (v) no consumer module repeats a
-  literal the standard owns.
+  the Energy only static minus DFT-D3 (both MP24's r2SCAN static from r2SCAN
+  spec PR 5), (v) no consumer module repeats a literal the standard owns.
 
 Regenerate the golden file (only after reviewing why it changed) with
 ``BMD_REGENERATE_STANDARD_GOLDEN=1 python -m pytest tests/test_bmd_standard.py``.
@@ -266,13 +266,13 @@ def test_static_energy_cutoff_rule():
 def test_standalone_static_runs_at_its_own_plane_wave_cutoff(generated):
     # Li_sv: ceil(1.3 x 499.034 / 50) x 50 = 650 eV > 620 eV.
     # The PBE statics (r2SCAN spec PR 4: Energy only is the r2SCAN standard at
-    # MP24's fixed 680 eV, which this rule no longer reaches).
-    for output in ("phase_diagram_static", "custom_static_gamma_only_then_pbe_dos"):
-        assert _incar(generated[f"Li2O/{output}"], "Static Energy")["ENCUT"] == 650
-    for name in ("Si", "Au", "Fe2O3", "N2_box"):
-        assert _incar(generated[f"{name}/phase_diagram_static"], "Static Energy")["ENCUT"] == 620
+    # MP24's fixed 680 eV, which this rule no longer reaches; PR 5: so is the
+    # phase-diagram static, which was 650 eV for Li2O and 620 eV for the others
+    # in v1.11.0 and PR 4).
+    assert _incar(generated["Li2O/custom_static_gamma_only_then_pbe_dos"], "Static Energy")["ENCUT"] == 650
     for name in ("Si", "Li2O", "Au", "Fe2O3", "N2_box"):
-        assert _incar(generated[f"{name}/energy_only"], "Static Energy")["ENCUT"] == 680
+        for output in ("energy_only", "phase_diagram_static"):
+            assert _incar(generated[f"{name}/{output}"], "Static Energy")["ENCUT"] == 680, (name, output)
 
 
 def test_pbe_dos_keeps_the_cutoff_of_the_static_it_restarts_from(generated):
@@ -289,13 +289,16 @@ def test_static_after_a_relaxation_is_unchanged(generated):
 
 
 def test_every_static_stage_is_planned_with_a_cutoff_record(enmax):
-    # The PBE Static Energy (r2SCAN spec PR 4: the r2SCAN standard's static
-    # carries no cutoff record; its ENCUT is MP24's, section 2.7).
-    workflow = _resolve(LI2O, "phase_diagram_static")
+    # A PBE Static Energy (r2SCAN spec PR 4: the r2SCAN standard's static
+    # carries no cutoff record; its ENCUT is MP24's, section 2.7). PR 5: the
+    # phase-diagram static is that r2SCAN static too, so the PBE static is a
+    # Custom one (v1.11.0: Energy only; PR 4: the phase-diagram static).
+    workflow = _resolve(LI2O, workflow=WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)]))
     record = stage_cutoff_record(workflow.stages[0])
     assert record is not None and record["ENCUT"] == 650
     assert {row["symbol"] for row in record["potcars"]} == {"Li_sv", "O"}
-    assert stage_cutoff_record(_resolve(LI2O, "energy_only").stages[0]) is None
+    for output in ("energy_only", "phase_diagram_static"):
+        assert stage_cutoff_record(_resolve(LI2O, output).stages[0]) is None, output
 
 
 def test_a_static_recorded_without_the_rule_keeps_the_flat_floor(enmax):
@@ -474,31 +477,20 @@ def test_guard_i_search_ranking_is_the_bmd_static_minus_documented_differences(e
         assert ranking["ENCUT"] == bmd_standard.static_energy_cutoff(record["ENCUT"])
 
 
-def _pbe_static_energy(structure):
-    """The PBE Static Energy with BMD's automatic treatments: v1.11.0's Energy only."""
-
-    import main
-    from backend.calculations.default_treatments import resolve_default_treatments
-
-    resolution = resolve_default_treatments(structure, WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)]))
-    return _stage_inputs(structure, main.with_plane_wave_cutoffs(structure, resolution.resolved_workflow))
-
-
 def test_guard_iii_phase_diagram_static_is_energy_only_minus_dispersion(generated, enmax):
-    # Until PR 5 the phase-diagram static is the PBE Static Energy minus
-    # dispersion; Energy only is the r2SCAN standard from v2.0.0 (r2SCAN spec
-    # PR 4), so the comparison is with v1.11.0's Energy only shape. PR 5 moves
-    # both onto MP24StaticMaker.
-    pbe_static = {name: _incar(_pbe_static_energy(SYSTEMS[name]), "Static Energy") for name in SYSTEMS}
+    # r2SCAN spec PR 5: both are MP24's r2SCAN static (MP24StaticMaker), so the
+    # comparison is with Energy only itself again, as in v1.11.0 (PR 4: with
+    # v1.11.0's PBE Energy only shape, while Energy only was already r2SCAN).
+    reference = {name: _incar(generated[f"{name}/energy_only"], "Static Energy") for name in SYSTEMS}
     for name in ("Si", "Li2O", "Au", "Fe2O3", "N2_box"):
-        energy_only = pbe_static[name]
+        energy_only = reference[name]
         phase_diagram = _incar(generated[f"{name}/phase_diagram_static"], "Static Energy")
         dispersion = {key for key in set(energy_only) | set(phase_diagram) if key == "IVDW" or key.startswith("VDW_")}
         for key in (set(energy_only) | set(phase_diagram)) - dispersion:
             assert energy_only.get(key) == phase_diagram.get(key), (name, key)
         assert "IVDW" not in phase_diagram
     # SOC statics (Au) start from identical moments.
-    assert pbe_static["Au"].get("MAGMOM") == _incar(
+    assert reference["Au"].get("MAGMOM") == _incar(
         generated["Au/phase_diagram_static"], "Static Energy"
     ).get("MAGMOM")
 

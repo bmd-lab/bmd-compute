@@ -8,6 +8,13 @@ One query per phase diagram: ``summary.search`` over every subsystem with
 ``theoretical=False`` (experimentally reported phases), plus one cheap,
 optional query for the calculation type of the task each structure came from
 (provenance only; "not available" if it fails).
+
+MP's own material builder chooses each material's structure from its best
+calculation, r2SCAN first (emmet ``VASP_STRUCTURE_QUALITY_SCORES``: r2SCAN 5,
+SCAN 4, GGA+U 3, GGA 2, PBEsol 1). So the structure MP serves is its
+r2SCAN-relaxed one wherever MP has one, and otherwise its GGA(+U) one, which is
+what the r2SCAN spec's question 10 recommends; ``structure_functional`` records
+which, from the calculation type of the task the structure came from.
 """
 
 from __future__ import annotations
@@ -198,6 +205,19 @@ def _add_calc_types(mpr, candidates: list[Candidate]) -> None:
         candidate.calc_type = by_id.get(candidate.material_id, CALC_TYPE_NOT_AVAILABLE)
 
 
+def structure_functional(calc_type: str | None) -> str:
+    """The functional of the task MP's structure came from ("r2SCAN", "GGA+U", ...), or "not available".
+
+    MP calculation types read "<run type> <task type>", e.g. "r2SCAN Structure
+    Optimization" or "GGA+U Static".
+    """
+
+    text = str(calc_type or "").strip()
+    if not text or text == CALC_TYPE_NOT_AVAILABLE:
+        return CALC_TYPE_NOT_AVAILABLE
+    return text.split()[0]
+
+
 def fetch_experimental_phases(
     elements: tuple[str, ...],
     *,
@@ -235,5 +255,6 @@ __all__ = [
     "configuration_problem",
     "fetch_experimental_phases",
     "require_configured",
+    "structure_functional",
     "subsystems",
 ]

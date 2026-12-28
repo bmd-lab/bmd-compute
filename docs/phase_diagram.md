@@ -1,26 +1,31 @@
-# Phase diagram (first release)
+# Phase diagram
 
 Places a BMD-relaxed compound on the 0 K convex hull of its chemical system.
 Design approved by Lee Burton, 18 Dec 2026 ("lets do it my way as simply as
-possible as a first release").
+possible as a first release"); moved onto the r2SCAN standard by r2SCAN spec
+PR 5 (`docs/r2scan-standard-spec.md` sections 5 and 10, Q10; recommendations
+accepted 26 Dec 2026, MP24 amendment 27 Dec 2026).
 
 ## Level of theory
 
-**Spin-polarised PBE single points on BMD-relaxed (possibly PBE-D3) or
-MP-relaxed geometries.**
+**Spin-polarised r2SCAN single points on BMD r2SCAN-relaxed or MP-relaxed
+geometries.**
 
 Rationale (Lee Burton): the structures are experimentally reported and were
 relaxed at a comparable level of theory, so relative energy errors should be
 small enough not to change the phase diagram. It builds on the earlier
 workflows rather than replacing them.
 
-Every hull entry gets one PBE static at BMD settings, the hidden Desired
-Output `phase_diagram_static` (policy `bmd_compute.phase_diagram_static/1`,
-`backend/calculations/phase_diagram_recipe.py`; `methodology.md` section 1):
+Every hull entry gets one r2SCAN static, the hidden Desired Output
+`phase_diagram_static` (policy `bmd_compute.phase_diagram_static/2`,
+`backend/calculations/phase_diagram_recipe.py`; `methodology.md` section 1).
+Its stage is the BMD standard's r2SCAN static (`r2scan_standard` job
+`static`, atomate2's `MP24StaticMaker`), the same calculation as Energy only:
 
-- the same automatic treatments as the established static (+U policy, SOC
-  rule, cutoffs, admission) and the static k-point rule
-  `bmd_compute.static_kpoints/1` (Gamma-centred, spacing 0.020 1/A);
+- MP24's settings: ENCUT 680 eV, KSPACING 0.22 1/A with no KPOINTS file
+  (no earlier job, so no gap to scale it), ISMEAR -5, MP24's POTCAR choices on
+  PBE_64; the SOC rule and admission as for every static;
+- **never +U**: r2SCAN standard runs carry no +U, oxides included;
 - **always Spin Polarised**, by BMD's always-on spin rule (`spin.always_on`),
   with the pymatgen/Materials Project default starting moments on every
   stage, SOC stages included (`methodology.md` section 6; Lee Burton,
@@ -30,26 +35,27 @@ Output `phase_diagram_static` (policy `bmd_compute.phase_diagram_static/1`,
   is the non-zero vector starting moments. A molecular oxygen solid starts
   ferromagnetic and may converge to a ferromagnetic rather than the
   antiferromagnetic state;
-- **never dispersion-corrected**: every dispersion treatment is removed after
-  the shared resolution, whichever rule triggered it (the 2D connectivity rule,
-  a 0D rule, or a later one); the plan is refused if one remains, and the
-  removed trigger is recorded.
+- **never dispersion-corrected**: BMD gives DFT-D3 to PBE stages only, so the
+  r2SCAN stage never receives it; the triggers that fired (the 2D connectivity
+  rule, a 0D rule, or a later one) are still recorded as removed, and the plan
+  is refused if a dispersion setting is ever present.
 
 No force or stress gating, and no filtering of how the Materials Project
-relaxed a structure (GGA, GGA+U or r2SCAN geometries are all accepted). The
-+U in the static is BMD's own +U policy.
+relaxed a structure. Since emmet ranks r2SCAN structures first
+(`VASP_STRUCTURE_QUALITY_SCORES`), MP's material structure is already its
+r2SCAN one wherever MP has one; BMD records the functional of the task the
+structure came from (provenance only).
 
 ## Workflow
 
 1. **Unlock.** Phase diagram is locked for a compound until it has a completed
-   BMD calculation whose workflow includes the BMD Standard Geometry
-   Relaxation (for example Electronic density of states; from BMD standard 3
-   Relaxed Energy and Relaxed structure are the r2SCAN standard and do not
-   unlock it while the phase-diagram static is PBE, until spec PR 5). The user
-   starts from that job ID (`/phase-diagram`, or the link on the finished
-   relaxation's results). The final relaxed structure (CONTCAR of the last
-   relaxation, or of the geometry the adaptive convergence accepted) is used
-   as-is, whether or not DFT-D3 was on in that relaxation.
+   BMD calculation whose final relaxation is the BMD standard r2SCAN
+   relaxation (`r2scan_standard` job `relax`: Relaxed Energy, Relaxed
+   structure, or a Custom PBEsol -> r2SCAN pair). The user starts from that
+   job ID (`/phase-diagram`, or the link on the finished relaxation's
+   results); the link is shown only on jobs that can unlock it. The CONTCAR of
+   that r2SCAN relaxation is used as-is. Before spec PR 5 the PBE Standard
+   Geometry Relaxation unlocked it (`phase_diagram_static/1`).
 2. **Competing phases.** Materials Project `summary.search` over every
    subsystem with `theoretical=False`; MP-relaxed structures as served, as-is.
    - Duplicates within a composition are merged with `StructureMatcher`
@@ -70,25 +76,27 @@ relaxed a structure (GGA, GGA+U or r2SCAN geometries are all accepted). The
    (`compute_api.execution.execute_attempt`, principal
    `browser:phase_diagram`) with the plan digest shown at review and a
    deterministic attempt ID (group ID + structure hash), so a retry never
-   submits twice. A plan is refused unless it uses the static k-point rule, is
+   submits twice. A plan is refused unless it is r2SCAN (METAGGA R2SCAN, no
+   LHFCALC) with no +U, uses MP24's KSPACING with no KPOINTS file, is
    spin-polarised, has no dispersion and records the recipe policy.
 5. **Track** with the existing attempt lookup ("Refresh status").
 6. **Hull** once every member has finished or failed: the finished statics
-   are read on POWER (read-only), checked for compatibility (recipe policy, no
-   `IVDW`, spin-polarised, PBE with PBE_64, the static k-point rule, converged,
-   one POTCAR and one +U per element) and combined with pymatgen's
-   `PhaseDiagram`. Raw energies, no correction scheme. If the statics that
-   pass the per-run checks disagree on +U or on POTCAR for any element (for
-   example Fe metal without +U and Fe oxides with MP's 5.3 eV), **no hull is
-   built**: the page lists each disagreement and the statics on each side.
-   Nothing is dropped silently (Lee Burton, 26 Dec 2026,
-   `docs/r2scan-standard-spec.md` section 9.1; until then the majority value
-   was kept and the minority excluded, which removed either the metal
-   endpoint or every oxide).
+   are read on POWER (read-only), checked for compatibility and combined with
+   pymatgen's `PhaseDiagram`. Raw energies, no correction scheme. Per run:
+   recipe policy 2 (a policy-1 static is excluded as "functional is not r2SCAN
+   (earlier BMD standard)"), METAGGA R2SCAN with GGA unset and no LHFCALC, no
+   `LDAU` ("r2SCAN standard runs carry no +U"), no `IVDW`, spin-polarised,
+   PBE_64 POTCARs, MP24's k-points (KSPACING 0.22 1/A in the INCAR and no
+   KPOINTS file), converged. Across the group: one POTCAR per element; if the
+   statics that pass the per-run checks disagree on an element's POTCAR,
+   **no hull is built** and the page lists each disagreement and the statics
+   on each side. Nothing is dropped silently (Lee Burton, 26 Dec 2026,
+   `docs/r2scan-standard-spec.md` section 9.1). Under policy 1 the same rule
+   covered +U; with no +U there is nothing to disagree on.
 
 **Reuse:** a static is reused only from an earlier phase-diagram group, with
-the same recipe policy and resolved settings, on a structure that matches
-under `StructureMatcher`.
+the same recipe policy (so policy-2 statics only) and resolved settings, on a
+structure that matches under `StructureMatcher`.
 
 ## Provenance
 
@@ -97,19 +105,24 @@ job ID, Desired Output, whether D3 was on in the relaxation;
 `materials_project`: MP ID, merged duplicate IDs, database version), the
 selection basis (MP `energy_above_hull`, rank, cut-off), MP's calculation type
 of the task the structure came from when the API returns it cheaply
-("not available" otherwise), the spin treatment and any removed dispersion
-trigger. Provenance only; none of it filters.
+("not available" otherwise) and the functional of that structure (its
+first token, for example r2SCAN or GGA), the spin treatment and any removed
+dispersion trigger. Provenance only; none of it filters.
 
 ## Gas elements
 
 O, N, H, F and Cl are referenced to their experimental low-temperature solids
-at MP-relaxed geometries. Every diagram containing one carries this label:
+at the geometries Materials Project serves. Every diagram containing one
+carries this label, facts only (spec section 5):
 
-> PBE single points, no corrections. Gas-element references are experimental
-> solid phases at MP-relaxed geometries. Formation energies toward these
-> elements are systematically too small in magnitude (PBE O2 overbinding). No
+> r2SCAN single points, no corrections. Gas-element references are
+> experimental solid phases at the geometries Materials Project serves. No
 > dispersion correction is applied, so the binding between molecules or layers
 > is missing from these references.
+
+(Policy 1's label also stated that formation energies toward these elements
+are too small in magnitude because PBE overbinds O2; that is a PBE statement
+and was dropped with PBE.)
 
 ## Where it runs
 

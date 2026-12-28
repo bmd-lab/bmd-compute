@@ -376,11 +376,12 @@ def _desired_output_workflows() -> tuple[tuple[str, str, str, WorkflowSpec | Non
             "phase_diagram_static",
             "Phase-diagram static",
             (
-                "One spin-polarised PBE static with no dispersion correction, "
-                "on an already relaxed geometry (Phase diagram)."
+                "One spin-polarised r2SCAN static (the BMD standard static) with no "
+                "dispersion correction, on an already relaxed geometry (Phase diagram)."
             ),
+            # Recipe policy 2: the r2SCAN standard's static job (v1.11.0: a PBE static).
             WorkflowSpec(
-                [StageSpec(StageType.STATIC, Theory.PBE)],
+                [r2scan_standard.standard_stage(r2scan_standard.STATIC)],
                 recipe="phase_diagram_static",
             ),
         ),

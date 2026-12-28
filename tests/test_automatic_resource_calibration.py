@@ -8,6 +8,7 @@ so a change to either is visible. Planning only: nothing contacts POWER.
 from __future__ import annotations
 
 import importlib.util
+import json
 import math
 import re
 import warnings
@@ -17,7 +18,7 @@ import pytest
 
 import main
 from backend.calculations import automatic_resources as auto
-from test_automatic_resources import SI40_POSCAR, SI_POSCAR, _build, _request
+from test_automatic_resources import PBE_STATIC, SI40_POSCAR, SI_POSCAR, _build, _pbe_static, _request
 
 ROOT = Path(__file__).resolve().parents[1]
 CALIBRATION = ROOT / "reference" / "resource_calibration"
@@ -109,21 +110,26 @@ def test_the_public_table_names_only_reference_systems(rows):
 
 
 @pytest.mark.parametrize(
-    ("structure", "workflow", "coverage"),
+    ("structure", "workflow", "memory_gb", "coverage"),
     [
-        # The PBE calibration covers PBE stages; BMD standard 3 made energy_only
-        # the r2SCAN static, so the PBE static is the phase-diagram static
-        # (v1.11.0: energy_only).
-        (SI_POSCAR, "phase_diagram_static", "calibrated"),
-        (SI40_POSCAR, "phase_diagram_static", "extrapolated"),
-        (SI_POSCAR, "electronic_dos", "fallback"),
+        # The PBE calibration covers PBE stages. BMD standard 3 made energy_only
+        # the r2SCAN static and r2SCAN spec PR 5 the phase-diagram static, so the
+        # PBE static is the Custom PBE static + PBE DOS, whose DOS stage is
+        # extrapolated (v1.11.0: energy_only; PR 4: phase_diagram_static, then
+        # Si was "calibrated"). The calibrated page is now the phonons with
+        # memory set by hand (manual fields do not count; under the tests'
+        # synthetic cutoff the automatic phonon memory is extrapolated).
+        (SI_POSCAR, "phonons", "64", "calibrated"),
+        (SI_POSCAR, PBE_STATIC, "", "extrapolated"),
+        (SI40_POSCAR, PBE_STATIC, "", "extrapolated"),
+        (SI_POSCAR, "electronic_dos", "", "fallback"),
         # The r2SCAN static has no memory model: 128 GB fallback (automatic
         # resources 4; v1.11.0: energy_only was the calibrated PBE static).
-        (SI_POSCAR, "energy_only", "fallback"),
+        (SI_POSCAR, "energy_only", "", "fallback"),
     ],
 )
-def test_the_page_marks_how_far_the_resources_rest_on_measurements(structure, workflow, coverage):
-    context = _build(structure=structure, workflow=workflow)
+def test_the_page_marks_how_far_the_resources_rest_on_measurements(structure, workflow, memory_gb, coverage):
+    context = _build(structure=structure, workflow=workflow, memory_gb=memory_gb)
     assert context["selected_resources"]["coverage"] == coverage
 
 
@@ -141,9 +147,10 @@ def test_the_coverage_line_is_rendered_for_automatic_resources():
             memory_gb="",
             walltime="",
             queue=None,
-            workflow_spec_json=None,
-            # The PBE static (BMD standard 3; v1.11.0: energy_only, now r2SCAN).
-            workflow="phase_diagram_static",
+            # The PBE static: a Custom PBE static + PBE DOS from r2SCAN spec PR 5
+            # (v1.11.0: energy_only; PR 4: phase_diagram_static, both now r2SCAN).
+            workflow_spec_json=json.dumps(_pbe_static()),
+            workflow=None,
             method=None,
         )
     html = response.body.decode()

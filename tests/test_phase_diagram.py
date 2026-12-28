@@ -1,8 +1,13 @@
-"""Phase diagram, first release: review, submission, tracking and hull.
+"""Phase diagram: review, submission, tracking and hull (recipe policy 2, r2SCAN).
 
 No test reaches POWER or the Materials Project: the source run, the MP query,
 the machine-API execution, the attempt lookup and the remote read are all
 replaced by stand-ins; planning uses BMD Compute's real planner.
+
+BMD standard 3 (r2SCAN spec section 5): every hull entry is an r2SCAN static
+(MP24StaticMaker) with MP24's k-point rule, no +U and no dispersion. The
+v1.11.0 PBE tests of BMD's 0.020 k-point rule and of the hull-wide +U
+comparison are reproduced by v1.11.0 (feb3628).
 """
 
 from __future__ import annotations
@@ -20,24 +25,21 @@ from pymatgen.core import Lattice, Structure
 
 import main
 from backend.calculations.phase_diagram_recipe import POLICY
+from backend.calculations.r2scan_standard import KSPACING_UNKNOWN_GAP
 from backend.monitoring import RESUMED_SUBMISSION_SPEC_KEY
 from backend.remote import RemoteCommandResult
 from phase_diagram import compatibility, mp_source, page, planning, selection, service, source_run
 from phase_diagram.compatibility import (
-    HULL_REQUIRED_STATIC_KPOINT_RULES,
-    REASON_KPOINTS_OLD,
-    REASON_KPOINTS_OVERRIDDEN,
+    REASON_KPOINTS,
     RunRecord,
-    rule_mesh,
+    kpoint_rule_reason,
     select_hull_runs,
-    static_kpoint_rule_reason,
     treatment_conflicts,
 )
 from phase_diagram.groups import GroupStore
 from phase_diagram.hull import HullEntry, build_hull, plot_figure
 from phase_diagram.mp_source import Candidate
 
-RULE = "bmd_compute.static_kpoints/1"
 CUBIC_4 = [[4.0, 0.0, 0.0], [0.0, 4.0, 0.0], [0.0, 0.0, 4.0]]
 SECRET = "sk-test-not-a-real-key-7f3a"
 
@@ -73,48 +75,44 @@ def _candidate(material_id, structure, e_above_hull, **kwargs):
     )
 
 
-# --- static k-point rule -------------------------------------------------------------
+# --- k-point rule (MP24) --------------------------------------------------------------
 
 
-def _kpoints_text(mesh, comment=f"{RULE}: Gamma-centred, N_i = ceil(|b_i| / 0.02 1/A)", style="Gamma"):
-    return f"{comment}\n0\n{style}\n{mesh[0]} {mesh[1]} {mesh[2]}\n"
+def test_the_required_kspacing_is_mp24s_for_a_static_with_no_previous_job():
+    # v1.11.0: BMD's static k-point rule bmd_compute.static_kpoints/1, 0.020 1/A.
+    assert planning.REQUIRED_KSPACING == KSPACING_UNKNOWN_GAP == 0.22
+    assert planning.REQUIRED_KPOINT_RULE == "MP24 auto_kspacing: KSPACING 0.22, no KPOINTS file"
 
 
-def test_rule_mesh_is_ceil_of_reciprocal_length_over_spacing():
-    assert rule_mesh(CUBIC_4, 0.020) == (13, 13, 13)
-    assert rule_mesh([[5, 0, 0], [0, 5, 0], [0, 0, 5]], 0.020) == (10, 10, 10)
-
-
-def test_required_rules_are_one_constant_with_the_0020_spacing():
-    assert HULL_REQUIRED_STATIC_KPOINT_RULES == {RULE: 0.020}
-    assert planning.REQUIRED_STATIC_KPOINT_RULE == RULE
-
-
-def test_kpoints_following_the_rule_pass():
-    assert static_kpoint_rule_reason(_kpoints_text((13, 13, 13)), CUBIC_4) is None
-
-
-@pytest.mark.parametrize("text", [None, "", "pymatgen with grid density = 64 / number of atoms\n0\nGamma\n4 4 4\n"])
-def test_older_or_missing_meshes_predate_the_standard(text):
-    assert static_kpoint_rule_reason(text, CUBIC_4) == REASON_KPOINTS_OLD
+def test_mp24s_kspacing_without_a_kpoints_file_passes():
+    assert kpoint_rule_reason({"kpoints_file": False, "incar_kspacing": 0.22}) is None
 
 
 @pytest.mark.parametrize(
-    "text",
-    [_kpoints_text((12, 13, 13)), _kpoints_text((1, 1, 1)), _kpoints_text((13, 13, 13), style="Monkhorst-Pack")],
+    "outputs",
+    [
+        # A KPOINTS file sets the mesh (e.g. a policy-1 static at BMD's 0.020 rule).
+        {"kpoints_file": True, "incar_kspacing": 0.22, "kpoints_text": "bmd_compute.static_kpoints/1\n0\nGamma\n13 13 13\n"},
+        {"kpoints_file": False, "incar_kspacing": None},
+        {"kpoints_file": False, "incar_kspacing": 0.5},
+        {"kpoints_file": False, "incar_kspacing": 0.3},
+        # A record read before the reader reported KPOINTS presence.
+        {"incar_kspacing": 0.22},
+    ],
 )
-def test_overridden_meshes_are_excluded(text):
-    assert static_kpoint_rule_reason(text, CUBIC_4) == REASON_KPOINTS_OVERRIDDEN
+def test_any_other_mesh_is_excluded(outputs):
+    assert kpoint_rule_reason(outputs) == REASON_KPOINTS
 
 
 # --- compatibility -----------------------------------------------------------------
 
 
-def _outputs(composition, energy, *, potcars=None, u=None, kpoints=None, converged=True, ispin=2, ivdw=None,
-             noncollinear=None):
+def _outputs(composition, energy, *, potcars=None, u=None, kspacing=0.22, kpoints_file=False, converged=True,
+             ispin=2, ivdw=None, noncollinear=None):
     elements = list(composition)
     potcars = potcars or [f"PAW_PBE {el} 06Sep2000" for el in elements]
-    parameters = {"GGA": "--", "METAGGA": None, "LHFCALC": False, "LDAU": bool(u), "ISPIN": ispin, "IVDW": ivdw}
+    # MP24StaticMaker writes METAGGA = R2scan and no GGA.
+    parameters = {"GGA": None, "METAGGA": "R2scan", "LHFCALC": False, "LDAU": bool(u), "ISPIN": ispin, "IVDW": ivdw}
     if noncollinear is not None:
         parameters["LNONCOLLINEAR"] = noncollinear
     if u:
@@ -127,7 +125,8 @@ def _outputs(composition, energy, *, potcars=None, u=None, kpoints=None, converg
         "initial_lattice": CUBIC_4,
         "potcar_symbols": potcars,
         "parameters": parameters,
-        "kpoints_text": _kpoints_text((13, 13, 13)) if kpoints is None else kpoints,
+        "kpoints_file": kpoints_file,
+        "incar_kspacing": kspacing,
     }
 
 
@@ -150,23 +149,52 @@ def test_each_per_run_requirement_excludes_with_its_reason():
         _record(2, {"Cu": 1}, -4.0, recipe="relaxed_energy"),
         _record(3, {"Cu": 1}, -4.0, potcar_functional="PBE_54"),
         _record(4, {"Cu": 1}, -4.0, converged=False),
-        _record(5, {"Cu": 1}, -4.0, kpoints="Automatic mesh\n0\nGamma\n4 4 4\n"),
+        _record(5, {"Cu": 1}, -4.0, kpoints_file=True),
         RunRecord(job_id="6", run_dir="/r6", recipe=POLICY, potcar_functional="PBE_64", outputs={"error": "no vasprun.xml"}),
         _record(7, {"Cu": 1}, -4.0, ivdw=12),
         _record(8, {"Cu": 1}, -4.0, ispin=1),
+        _record(9, {"Cu": 1, "O": 1}, -9.0, u={"Cu": 4.0}),
+        _record(10, {"Cu": 1}, -4.0),
     ]
-    records[0].outputs["parameters"]["METAGGA"] = "R2SCAN"
+    # Plain PBE (v1.11.0's required functional) on the current recipe policy.
+    records[0].outputs["parameters"].update(METAGGA=None, GGA="PE")
+    # An r2SCAN hybrid is not the standard either.
+    records[9].outputs["parameters"]["LHFCALC"] = True
     on_hull, excluded = select_hull_runs(records)
     assert on_hull == []
     reasons = {record.job_id: record.reasons for record in excluded}
-    assert compatibility.REASON_FUNCTIONAL in reasons["1"]
+    assert reasons["1"] == [compatibility.REASON_FUNCTIONAL]
     assert reasons["2"] == [compatibility.REASON_RECIPE]
-    assert compatibility.REASON_POTCAR_SET in reasons["3"]
-    assert compatibility.REASON_SCF in reasons["4"]
-    assert reasons["5"] == [REASON_KPOINTS_OLD]
+    assert reasons["3"] == [compatibility.REASON_POTCAR_SET]
+    assert reasons["4"] == [compatibility.REASON_SCF]
+    assert reasons["5"] == [REASON_KPOINTS]
     assert reasons["6"][0].startswith(compatibility.REASON_UNFINISHED)
     assert reasons["7"] == [compatibility.REASON_DISPERSION]
     assert reasons["8"] == [compatibility.REASON_SPIN]
+    assert reasons["9"] == [compatibility.REASON_DFT_U]
+    assert reasons["10"] == [compatibility.REASON_FUNCTIONAL]
+
+
+def test_the_reasons_read_as_the_spec_words_them():
+    assert compatibility.REASON_FUNCTIONAL == "functional is not r2SCAN (earlier BMD standard)"
+    assert compatibility.REASON_DFT_U == "r2SCAN standard runs carry no +U"
+
+
+def test_an_earlier_standard_static_is_excluded_as_not_r2scan():
+    # A recipe-policy-1 static (v1.11.0: PBE) is never put on a policy-2 hull.
+    record = _record(1, {"Cu": 1}, -4.0, recipe="bmd_compute.phase_diagram_static/1")
+    record.outputs["parameters"].update(METAGGA=None, GGA="PE")
+    on_hull, excluded = select_hull_runs([record])
+    assert on_hull == [] and excluded[0].reasons == [compatibility.REASON_FUNCTIONAL]
+    assert compatibility.EARLIER_STANDARD_RECIPES == frozenset({"bmd_compute.phase_diagram_static/1"})
+
+
+def test_an_r2scan_static_passes_whatever_the_case_of_metagga():
+    for metagga in ("R2scan", "R2SCAN", "r2scan"):
+        record = _record(1, {"Cu": 1}, -4.0)
+        record.outputs["parameters"]["METAGGA"] = metagga
+        on_hull, excluded = select_hull_runs([record])
+        assert excluded == [] and len(on_hull) == 1, metagga
 
 
 def test_a_noncollinear_soc_static_counts_as_spin_polarised():
@@ -174,51 +202,21 @@ def test_a_noncollinear_soc_static_counts_as_spin_polarised():
     assert excluded == [] and len(on_hull) == 1
 
 
-def _fe_o(*, metal_majority):
-    """Fe-O statics as the PBE(+U) service makes them: Fe metal without +U, oxides with MP's 5.3 eV."""
-
+def test_any_plus_u_run_is_refused_per_run_so_no_hull_mixes_u():
+    # v1.11.0 compared +U values element by element and refused a mixed hull;
+    # under r2SCAN any LDAU run is itself excluded (r2SCAN spec section 5).
     records = [
         _record(1, {"Fe": 2}, -16.0),
         _record(2, {"Fe": 4, "O": 6}, -60.0, u={"Fe": 5.3}),
         _record(3, {"O": 2}, -9.8),
+        _record(4, {"Fe": 1, "O": 1}, -14.0, u={"Fe": 5.3}),
     ]
-    if metal_majority:
-        records += [_record(4, {"Fe": 4}, -31.8), _record(5, {"Fe": 2}, -15.9)]
-    else:
-        records += [_record(4, {"Fe": 1, "O": 1}, -14.0, u={"Fe": 5.3}),
-                    _record(5, {"Fe": 3, "O": 4}, -50.0, u={"Fe": 5.3})]
-    return records
-
-
-@pytest.mark.parametrize("metal_majority", [True, False], ids=["metal_majority", "oxide_majority"])
-def test_gga_and_gga_plus_u_are_refused_not_dropped(metal_majority):
-    records = _fe_o(metal_majority=metal_majority)
     on_hull, excluded = select_hull_runs(records)
-    # Nothing is dropped for its +U value: every run passes the per-run checks.
-    assert excluded == [] and len(on_hull) == 5
-    conflicts = treatment_conflicts(on_hull)
-    assert [(c["element"], c["kind"]) for c in conflicts] == [("Fe", compatibility.CONFLICT_DFT_U)]
-    groups = {value: sorted(r.job_id for r in runs) for value, runs in conflicts[0]["groups"].items()}
-    if metal_majority:
-        assert groups == {"0 eV": ["1", "4", "5"], "5.3 eV": ["2"]}
-    else:
-        assert groups == {"0 eV": ["1"], "5.3 eV": ["2", "4", "5"]}
-    message = compatibility.conflict_message(conflicts[0])
-    assert message.startswith("Fe: the statics use different +U values (0 eV: ")
-    assert "5.3 eV: " in message and "no hull is built" in message and "no correction scheme" in message
-
-
-def test_one_u_value_per_element_is_compatible():
-    records = [r for r in _fe_o(metal_majority=False) if r.job_id != "1"]
-    on_hull, _ = select_hull_runs(records)
+    assert sorted(record.job_id for record in on_hull) == ["1", "3"]
+    assert {record.job_id: record.reasons for record in excluded} == {
+        "2": [compatibility.REASON_DFT_U], "4": [compatibility.REASON_DFT_U]
+    }
     assert treatment_conflicts(on_hull) == []
-
-
-def test_an_unreadable_u_value_is_a_per_run_reason():
-    record = _record(1, {"Fe": 1, "O": 1}, -14.0, u={"Fe": 5.3})
-    record.outputs["parameters"]["LDAUU"] = ["x", 0.0]
-    _on_hull, excluded = select_hull_runs([record])
-    assert compatibility.REASON_U_UNREADABLE in excluded[0].reasons
 
 
 def test_one_potcar_per_element():
@@ -397,18 +395,36 @@ def _poscar(structure):
     return Poscar(structure).get_str()
 
 
-def test_a_finished_relaxation_unlocks_with_its_relaxed_structure():
-    # BMD standard 3: the PBE BMD Standard Geometry Relaxation is the HSE06
-    # DOS's until spec PR 5 (v1.11.0 used Relaxed Energy, now r2SCAN).
-    spec = _relaxed_energy_spec(_cuau_l10(), "electronic_dos")
+@pytest.mark.parametrize("desired_output", ["relaxed_energy", "relaxed_structure"])
+def test_a_finished_r2scan_relaxation_unlocks_with_its_relaxed_structure(desired_output):
+    # BMD standard 3: the target's geometry is the r2SCAN-relaxed structure, the
+    # CONTCAR of the run's last relaxation (the MP24RelaxMaker job, stage 2;
+    # v1.11.0: the PBE two-pass relaxation of Relaxed Energy).
+    from backend.calculations.registry import workflow_stage_directories
+    from backend.results import workflow_spec_from_submission_spec
+
+    spec = _relaxed_energy_spec(_cuau_l10(), desired_output)
     read = []
     run = source_run.load_source_run(
         "4242", monitor=_monitor(spec), read_text=lambda path: read.append(path) or _poscar(_cuau_l10())
     )
     assert run.elements == ("Au", "Cu") and run.formula == "CuAu"
-    assert run.d3_in_relaxation is False and run.recipe == "electronic_dos"
-    assert read == [run.contcar_path] and run.contcar_path.endswith("/CONTCAR")
-    assert run.contcar_path.startswith("/bmd-db/guest/flows/run_x/")
+    assert run.d3_in_relaxation is False and run.recipe == desired_output
+    relax_dir = workflow_stage_directories(workflow_spec_from_submission_spec(spec))[1]
+    assert read == [run.contcar_path] == [f"/bmd-db/guest/flows/run_x/{relax_dir}/CONTCAR"]
+    assert source_run.unlocks_phase_diagram(spec) is True
+
+
+def test_a_custom_r2scan_relaxation_unlocks_too():
+    # An unmarked Custom r2SCAN relaxation builds the same MP24RelaxMaker job.
+    from backend.calculations.models import StageSpec, StageType, Theory, WorkflowSpec
+
+    spec = _relaxed_energy_spec(_cuau_l10())
+    workflow = WorkflowSpec([StageSpec(StageType.RELAX, Theory.PBESOL), StageSpec(StageType.RELAX, Theory.R2SCAN)])
+    spec["flow_spec"]["workflow_spec"] = workflow.to_dict()
+    spec["flow_spec"].pop("calculation_spec", None)
+    directory, d3, recipe = source_run.relaxation_location(spec)
+    assert directory.startswith("/bmd-db/guest/flows/run_x/") and d3 is False and recipe == "custom"
 
 
 @pytest.mark.parametrize(
@@ -416,17 +432,27 @@ def test_a_finished_relaxation_unlocks_with_its_relaxed_structure():
     [
         ("abc", None, "numeric SLURM job ID"),
         ("4242", ("relaxed_energy", "RUNNING"), "has not completed successfully"),
-        ("4242", ("energy_only", "SUCCESS"), "did not use the BMD Standard Geometry Relaxation"),
-        # The r2SCAN standard does not unlock the PBE phase-diagram static (until spec PR 5).
-        ("4242", ("relaxed_energy", "SUCCESS"), "did not use the BMD Standard Geometry Relaxation"),
+        ("4242", ("energy_only", "SUCCESS"), "is not the BMD standard r2SCAN relaxation"),
+        # A PBE relaxation (the HSE06 DOS's until spec PR 7, phonons, every run
+        # before v2.0.0) does not unlock the r2SCAN phase-diagram static
+        # (v1.11.0: it did, for the PBE recipe policy 1).
+        ("4242", ("electronic_dos", "SUCCESS"), "is not the BMD standard r2SCAN relaxation"),
     ],
 )
 def test_phase_diagram_is_locked_otherwise(job, monitor_args, message):
     monitor = None
     if monitor_args is not None:
-        monitor = _monitor(_relaxed_energy_spec(_cuau_l10(), monitor_args[0]), monitor_args[1])
+        spec = _relaxed_energy_spec(_cuau_l10(), monitor_args[0])
+        monitor = _monitor(spec, monitor_args[1])
+        if monitor_args[1] == "SUCCESS":
+            assert source_run.unlocks_phase_diagram(spec) is False
     with pytest.raises(source_run.LockedError, match=message):
         source_run.load_source_run(job, monitor=monitor, read_text=lambda path: _poscar(_cuau_l10()))
+
+
+def test_unlocks_phase_diagram_is_false_without_a_record():
+    assert source_run.unlocks_phase_diagram(None) is False
+    assert source_run.unlocks_phase_diagram({}) is False
 
 
 def test_a_job_without_a_bmd_record_is_locked():
@@ -562,7 +588,6 @@ def _static_outputs(member):
     formula = member["formula"]
     per_atom = per_atom_energies[formula]
     lattice = Structure.from_str(member["plan"]["structure_text"], fmt="poscar").lattice
-    mesh = rule_mesh(lattice.matrix.tolist(), 0.020)
     return {
         "output_dir": member["output_dir"],
         "final_energy_ev": per_atom * natoms,
@@ -571,9 +596,11 @@ def _static_outputs(member):
         "electronic_converged": True,
         "initial_lattice": lattice.matrix.tolist(),
         "potcar_symbols": [f"PAW_PBE {el} 06Sep2000" for el in composition],
-        "parameters": {"GGA": "--", "LHFCALC": False, "LDAU": False, "ISPIN": 2, "IVDW": None,
+        # MP24StaticMaker: r2SCAN, KSPACING 0.22, no KPOINTS file (v1.11.0: PBE at the 0.020 rule).
+        "parameters": {"GGA": None, "METAGGA": "R2scan", "LHFCALC": False, "LDAU": None, "ISPIN": 2, "IVDW": None,
                        "LNONCOLLINEAR": formula == "Au" or None},
-        "kpoints_text": _kpoints_text(mesh),
+        "kpoints_file": False,
+        "incar_kspacing": 0.22,
     }
 
 
@@ -604,18 +631,36 @@ def test_refresh_reads_finished_statics_and_builds_the_hull(store):
     assert hull["excluded"] == [] and hull["not_finished"] == []
 
 
-def test_a_group_with_mixed_u_values_builds_no_hull(store):
+def test_a_plus_u_static_is_excluded_not_mixed(store):
+    # v1.11.0 refused the hull as mixed GGA/GGA+U; under r2SCAN the +U run is
+    # itself excluded, here the Cu endpoint, so the hull lacks that endpoint.
     group_id = _create(store)
     record = _run_to_completion(store, group_id)
     for member in record["members"]:
         if member["formula"] == "Cu":
             member["outputs"]["parameters"].update(LDAU=True, LDAUU=[3.0])
     hull = service.hull_for_group(record)
+    assert hull["status"] == "missing_endpoints" and hull["missing_endpoints"] == ["Cu"]
+    [excluded] = hull["excluded"]
+    assert excluded["formula"] == "Cu" and excluded["reasons"] == [compatibility.REASON_DFT_U]
+
+
+def _give_cu_another_potcar(record):
+    for member in record["members"]:
+        if member["formula"] == "Cu":
+            member["outputs"]["potcar_symbols"] = ["PAW_PBE Cu_pv 06Sep2000"]
+
+
+def test_a_group_with_mixed_potcars_builds_no_hull(store):
+    group_id = _create(store)
+    record = _run_to_completion(store, group_id)
+    _give_cu_another_potcar(record)
+    hull = service.hull_for_group(record)
     assert hull["status"] == "mixed_treatments"
     assert hull["rows"] == [] and hull["stable"] == [] and hull["excluded"] == []
     [message] = hull["conflicts"]
-    assert message.startswith("Cu: the statics use different +U values (0 eV: ")
-    assert "3 eV: Cu (" in message and "BMD job 4242" in message
+    assert message.startswith("Cu: the statics use different POTCARs (Cu: ")
+    assert "Cu_pv: Cu (" in message and "BMD job 4242" in message
 
 
 def test_a_later_group_reuses_matching_statics(store):
@@ -690,20 +735,37 @@ def test_static_output_reader_feeds_the_compatibility_check(tmp_path, monkeypatc
             self.ionic_steps = [{}]
             self.atomic_symbols = ["Fe", "Fe", "O", "O"]
             self.potcar_symbols = ["PAW_PBE Fe_pv 02Aug2007", "PAW_PBE O 08Apr2002"]
-            self.parameters = {"GGA": "--", "LHFCALC": False, "ISPIN": 2}
-            self.incar = {"LDAU": True, "LDAUU": [5.3, 0.0], "ENCUT": 520.0}
+            # vasprun's merged parameters carry VASP's defaults (KSPACING 0.5);
+            # the INCAR is what MP24StaticMaker wrote.
+            self.parameters = {"GGA": "--", "LHFCALC": False, "ISPIN": 2, "KSPACING": 0.5}
+            self.incar = dict(StubVasprun.incar)
 
     monkeypatch.setattr(vasp_io, "Vasprun", StubVasprun)
     (tmp_path / "vasprun.xml").write_text("<modeling/>", encoding="utf-8")
-    (tmp_path / "KPOINTS").write_text(_kpoints_text((13, 13, 13)), encoding="utf-8")
 
-    outputs = remote_read.read_static_outputs([str(tmp_path)])["outputs"][0]
+    def read(incar):
+        StubVasprun.incar = incar
+        outputs = remote_read.read_static_outputs([str(tmp_path)])["outputs"][0]
+        json.dumps(outputs, allow_nan=False)
+        record = RunRecord(job_id="7", run_dir="/r7", recipe=POLICY, potcar_functional="PBE_64", outputs=outputs)
+        return outputs, select_hull_runs([record])
+
+    r2scan = {"METAGGA": "R2scan", "ENCUT": 680.0, "KSPACING": 0.22, "ISPIN": 2}
+    outputs, (on_hull, _excluded) = read(r2scan)
     assert outputs["composition"] == {"Fe": 2.0, "O": 2.0}
     assert outputs["parameters"]["IVDW"] is None and outputs["parameters"]["ISPIN"] == 2
-    json.dumps(outputs, allow_nan=False)
-    record = RunRecord(job_id="7", run_dir="/r7", recipe=POLICY, potcar_functional="PBE_64", outputs=outputs)
-    on_hull, _ = select_hull_runs([record])
-    assert on_hull == [record]
+    assert outputs["kpoints_file"] is False and outputs["incar_kspacing"] == 0.22
+    assert len(on_hull) == 1
+    # +U is refused per run (v1.11.0: a PBE+U static passed the per-run checks).
+    _outputs_u, (_on_hull, excluded) = read({**r2scan, "LDAU": True, "LDAUU": [5.3, 0.0]})
+    assert excluded[0].reasons == [compatibility.REASON_DFT_U]
+    # No KSPACING in the INCAR: vasprun's default 0.5 is never taken for MP24's.
+    outputs_default, (_on_hull, excluded) = read({"METAGGA": "R2scan", "ENCUT": 680.0, "ISPIN": 2})
+    assert outputs_default["incar_kspacing"] is None and excluded[0].reasons == [REASON_KPOINTS]
+    # A KPOINTS file sets the mesh: excluded.
+    (tmp_path / "KPOINTS").write_text("Automatic\n0\nGamma\n4 4 4\n", encoding="utf-8")
+    outputs_kpoints, (_on_hull, excluded) = read(r2scan)
+    assert outputs_kpoints["kpoints_file"] is True and excluded[0].reasons == [REASON_KPOINTS]
 
 
 # --- pages and routes ----------------------------------------------------------------------------
@@ -780,6 +842,7 @@ def test_review_page_shows_members_cost_and_confirmation(client, store):
     assert html.count("data-phase-diagram-member=") == 4
     assert "BMD job 4242 (relaxed_energy), relaxed without DFT-D3" in html
     assert "MP geometry calc type: r2SCAN Structure Optimization" in html
+    assert "MP geometry functional: r2SCAN" in html and "MP geometry functional: GGA" in html
     assert "Spin Polarised" in html
     assert "data-phase-diagram-cost" in html and "4 new statics" in html
     assert f'action="/phase-diagram/{group_id}/confirm"' in html
@@ -807,23 +870,21 @@ def test_complete_page_shows_the_hull(client, store):
     html = client.get(f"/phase-diagram/{group_id}").text
     assert 'data-phase-diagram-section="hull"' in html
     assert "Stable phases:" in html and "data-phase-diagram-figure" in html
-    assert "Spin-polarised PBE single points on BMD-relaxed (possibly PBE-D3) or MP-relaxed geometries" in html
+    # Recipe policy 2 (v1.11.0: "Spin-polarised PBE single points on BMD-relaxed (possibly PBE-D3) or
+    # MP-relaxed geometries").
+    assert "Spin-polarised r2SCAN single points on BMD r2SCAN-relaxed or MP-relaxed geometries" in html
 
 
 def test_complete_page_explains_a_refused_hull(client, store):
     group_id = _create(store)
     _run_to_completion(store, group_id)
 
-    def give_cu_a_u(record):
-        for member in record["members"]:
-            if member["formula"] == "Cu":
-                member["outputs"]["parameters"].update(LDAU=True, LDAUU=[3.0])
-
-    store.update(group_id, give_cu_a_u)
+    # A POTCAR conflict (v1.11.0: a +U conflict, which r2SCAN refuses per run).
+    store.update(group_id, _give_cu_another_potcar)
     html = client.get(f"/phase-diagram/{group_id}").text
     assert "data-phase-diagram-mixed" in html and "Not built" in html
     assert "No hull is built: these statics cannot share one diagram." in html
-    assert "Cu: the statics use different +U values" in html
+    assert "Cu: the statics use different POTCARs" in html
     assert "data-phase-diagram-figure" not in html and "Stable phases:" not in html
 
 
@@ -833,6 +894,10 @@ def test_gas_label_on_diagrams_with_a_gas_element(store):
     context = page.group_context(store.read(group_id))
     assert context["gas_label"] is True
     assert "0.05" not in service.GAS_LABEL and "eV" not in service.GAS_LABEL
+    # r2SCAN spec section 5: facts only until a statement about r2SCAN's gas
+    # binding has a verified citation (v1.11.0: "PBE O2 overbinding").
+    assert service.GAS_LABEL.startswith("r2SCAN single points, no corrections.")
+    assert "PBE" not in service.GAS_LABEL and "overbind" not in service.GAS_LABEL
 
 
 def test_unknown_group_is_404(client):

@@ -33,14 +33,25 @@ def _request(path):
     return Request({"type": "http", "method": "POST", "path": path, "headers": []})
 
 
-# The hardware cases need a single PBE static sized by the measured PBE
-# envelope. BMD standard 3: energy_only is the r2SCAN static (128 GB memory
-# fallback, 24 h extrapolated-workflow floor), so the default build is the PBE
-# phase-diagram static (v1.11.0: energy_only, a PBE static then).
-DEFAULT_WORKFLOW = "phase_diagram_static"
+# The hardware cases need a PBE static sized by the measured PBE envelope.
+# BMD standard 3: energy_only is the r2SCAN static (128 GB memory fallback, 24 h
+# extrapolated-workflow floor), and from r2SCAN spec PR 5 so is the
+# phase-diagram static; D1 admits a Custom PBE static only before a PBE
+# analysis. The default build is therefore a Custom spin-polarised PBE static
+# followed by a PBE DOS: 16 GB (decided by the extrapolated DOS stage) and the
+# 24 h floor (v1.11.0: energy_only; PR 4: phase_diagram_static; both 8 GB, 1 hour).
+DEFAULT_WORKFLOW = "custom"
+DEFAULT_WORKFLOW_SPEC_JSON = json.dumps({
+    "stages": [
+        {"stage_type": "static", "theory": "pbe", "modifiers": ["spin_polarized"], "options": {}},
+        {"stage_type": "dos", "theory": "pbe", "modifiers": ["spin_polarized"], "options": {}},
+    ]
+})
 
 
 def _build(*, workflow=DEFAULT_WORKFLOW, workflow_spec_json=None, cpus="", memory_gb="", walltime="", queue=None):
+    if workflow == DEFAULT_WORKFLOW and workflow_spec_json is None:
+        workflow_spec_json = DEFAULT_WORKFLOW_SPEC_JSON
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return main.build_workflow(
@@ -137,13 +148,21 @@ def test_successful_build_shows_three_recommended_values_and_nothing_else():
     assert form.index("<h3>Hardware Specification</h3>") < form.index("data-build-calculation-button")
     assert "data-hardware-specification" in panel and "data-built-output" in panel
     assert "Recommended resources for this calculation" in panel
-    # Si single point: 8 GB from the measured envelope (automatic-resource policy 3).
-    assert _summary_values(panel) == {"cpus": "24", "memory_gb": "8 GB", "walltime": "1 hour"}
+    # Si PBE static + PBE DOS: 16 GB from the PBE model, decided by the
+    # extrapolated DOS stage, and the 24 h floor (r2SCAN spec PR 5; v1.11.0 and
+    # PR 4, the lone static: 8 GB from the measured envelope, 1 hour).
+    assert _summary_values(panel) == {"cpus": "24", "memory_gb": "16 GB", "walltime": "24 hours"}
     # One Custom button in the header; the controls are collapsed.
     assert panel.count("data-hardware-custom-toggle") == 1
     assert 'aria-expanded="false"' in panel
     assert "data-hardware-custom hidden" in panel
-    # No estimator machinery or infrastructure details in this section.
+    # No estimator machinery or infrastructure details in this section. From
+    # r2SCAN spec PR 5 no automatic page of the tests is fully calibrated, so the
+    # one coverage line an extrapolated plan shows (checked in
+    # test_the_coverage_line_is_rendered_for_automatic_resources) is set aside
+    # (v1.11.0 and PR 4: a calibrated page showed none).
+    assert panel.count('data-resource-coverage="extrapolated"') == 1
+    panel = re.sub(r'<div[^>]*data-resource-coverage="extrapolated"[^>]*>.*?</div>', "", panel, flags=re.S)
     for absent in ("Automatic", "Manual", "Queue", "queue</", "QOS", "owner100d", "Account", "power-leeburton",
                    "Partition", "leeburton-pool<", "empirical", "fallback", "Stage 1", "safety", "policy", "Resources that will be submitted"):
         assert absent not in panel, absent
@@ -178,8 +197,9 @@ def test_custom_controls_start_from_the_approved_values_and_submit_automatic():
         '<select id="hardware-memory"', ""
     )
     assert _selected(panel, "cpus") == ["24"]
-    assert _selected(panel, "memory_gb") == ["8"]
-    assert re.search(r'id="hardware-walltime"\s+value="01:00:00"', panel)
+    # The Custom PBE static + DOS's values (r2SCAN spec PR 5; v1.11.0 and PR 4: 8, 01:00:00).
+    assert _selected(panel, "memory_gb") == ["16"]
+    assert re.search(r'id="hardware-walltime"\s+value="24:00:00"', panel)
     # No Automatic option: the controls show values, and what is submitted stays Automatic
     # until the user changes a control.
     assert 'value=""' not in panel.split("data-hardware-custom", 1)[1].split('<input type="hidden"', 1)[0]
@@ -222,7 +242,7 @@ def test_overrides_after_build_update_the_resource_plan_and_digest():
     assert fields["walltime"] == {
         "source": "manual",
         "value": "10:00:00",
-        "recommended": "01:00:00",
+        "recommended": "24:00:00",  # r2SCAN spec PR 5 (v1.11.0 and PR 4: 01:00:00)
         "basis": "set manually",
     }
 
@@ -258,7 +278,7 @@ def test_prepare_cannot_use_resources_that_were_not_approved(monkeypatch, posted
             created_at=None,
             submission_attempt_id=identity["attempt_id"],
             submission_identity_token=identity["identity_token"],
-            workflow_spec_json=None,
+            workflow_spec_json=DEFAULT_WORKFLOW_SPEC_JSON,
             workflow=DEFAULT_WORKFLOW,
             method=None,
             planned_resources=built["selected_resources"]["planned_token"],
@@ -275,8 +295,9 @@ def test_prepare_and_submit_forms_carry_the_approved_plan_only():
         form = html[start:html.index("</form>", start)]
         assert '<input type="hidden" name="cpus" value="48">' in form
         assert '<input type="hidden" name="walltime" value="">' in form
-        # 48 CPUs raise the automatic memory (8 GB at 24 CPUs) to 16 GB.
-        assert 'name="planned_resources" value="cpus=48:manual;memory_gb=16:automatic;walltime=01:00:00:automatic;' in form
+        # 48 CPUs raise the automatic memory (16 GB at 24 CPUs) to 24 GB (r2SCAN
+        # spec PR 5, the Custom PBE static + DOS; v1.11.0 and PR 4: 8 to 16 GB, 01:00:00).
+        assert 'name="planned_resources" value="cpus=48:manual;memory_gb=24:automatic;walltime=24:00:00:automatic;' in form
 
 
 def test_reopening_custom_shows_the_manual_values_after_update_calculation():
@@ -292,9 +313,10 @@ def test_reopening_custom_shows_the_manual_values_after_update_calculation():
     assert _submitted(panel)["memory_gb"] == "256"
     assert _submitted(panel)["walltime"] == "10:00:00"
     # Restore Recommended returns the controls to the estimator's values.
-    # (the memory recommendation for 48 CPUs: 16 GB from the envelope)
-    assert 'data-recommended="24"' in panel and 'data-recommended="16"' in panel
-    assert 'data-recommended="01:00:00"' in panel
+    # (the memory recommendation for 48 CPUs: 24 GB from the PBE model; r2SCAN
+    # spec PR 5, the Custom PBE static + DOS; v1.11.0 and PR 4: 16 GB, 01:00:00)
+    assert panel.count('data-recommended="24"') == 2  # 24 CPUs and 24 GB
+    assert 'data-recommended="24:00:00"' in panel
 
 
 def test_manual_values_equal_to_the_recommendation_stay_manual():

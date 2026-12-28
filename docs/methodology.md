@@ -42,9 +42,11 @@ SOC rule). It applies no DFT+U and no dispersion correction (section 2).
 Declared exceptions, each still on the PBE settings this page describes:
 the Phonons workflow (relaxation and forces); the HSE06 density of states
 and band structure, whose geometry stays a PBE BMD Standard Geometry
-Relaxation until spec PR 7; the phase-diagram static until spec PR 5; Custom
+Relaxation until spec PR 7; Custom
 PBE density of states and band structure with their PBE precursors (decision
-D1); and the structure-search screening ladder (section 10). Version 2's PBE
+D1); and the structure-search screening ladder (section 10). The
+phase-diagram static was one until spec PR 5, which made it the r2SCAN
+standard's static (`phase_diagram_static/2`). Version 2's PBE
 standard is reproduced by v1.11.0; every record keeps the version it ran
 under.
 
@@ -64,7 +66,7 @@ Related pages: `calculation_architecture.md` (objects and validation rules),
 | Electronic band structure | `electronic_band_structure` | BMD Standard Geometry Relaxation (PBE) -> HSE06 Static Energy -> HSE06 Band Structure |
 | Phonons | `phonons` | BMD Standard Geometry Relaxation (PBE) -> PBE Phonon Force Calculations (`phonon_workflow.md`) |
 | Energy only (legacy; not in the browser menu) | `energy_only` | r2SCAN Static Energy |
-| Phase-diagram static (Phase diagram only; not in the menu) | `phase_diagram_static` | PBE Static Energy, Spin Polarised, no dispersion correction |
+| Phase-diagram static (Phase diagram only; not in the menu) | `phase_diagram_static` | r2SCAN Static Energy, Spin Polarised, no dispersion correction, no +U |
 
 The PBEsol pre-relaxation, r2SCAN relaxation and r2SCAN Static Energy are the
 three jobs of the r2SCAN standard (BMD standard version 3, above; section 3).
@@ -104,16 +106,20 @@ The energy-producing choices differ as follows:
   "Energy only (legacy)". A fixed-geometry static remains available to
   students as a one-stage Custom workflow.
 - **Phase-diagram static** (`phase_diagram_static`, policy
-  `bmd_compute.phase_diagram_static/1`) is planned only by the Phase diagram
-  feature (`phase_diagram.md`). It is the PBE Static Energy of section 3 (the
-  version 2 standard's static, a declared exception until spec PR 5) on an
-  already relaxed geometry, resolved with the automatic treatments of section 2 and
-  the static k-point rule of section 4, checked and changed after that
-  resolution (`backend/calculations/phase_diagram_recipe.py`): the stage must
-  be Spin Polarised, which the always-on spin rule of section 2 already makes
-  it (starting moments as in section 6), and every dispersion treatment is
-  removed whichever rule triggered it; a plan that is not spin-polarised, or
-  still carries a dispersion setting, is refused. Level of theory: spin-polarised PBE single points on BMD-relaxed
+  `bmd_compute.phase_diagram_static/2`) is planned only by the Phase diagram
+  feature (`phase_diagram.md`) and for structure-search finalists. It is the
+  r2SCAN standard's static (`MP24StaticMaker`, version 3 above; the same
+  calculation as Energy only) on an already relaxed geometry, resolved with
+  the automatic treatments of section 2, checked after that resolution
+  (`backend/calculations/phase_diagram_recipe.py`): the stage must be Spin
+  Polarised, which the always-on spin rule of section 2 already makes it
+  (starting moments as in section 6), it never carries +U, and it never
+  carries a dispersion setting (BMD gives DFT-D3 to PBE stages only; a
+  trigger that fired is recorded as removed, and a plan that still carried
+  one would be refused). Level of theory: spin-polarised r2SCAN single points
+  on BMD r2SCAN-relaxed or MP-relaxed geometries (r2SCAN spec section 5,
+  accepted 26 Dec 2026). Policy 1 (until spec PR 5) was the PBE Static Energy
+  of section 3 with the static k-point rule and BMD's +U, on BMD-relaxed
   (possibly PBE-D3) or MP-relaxed geometries (Lee Burton, 18 Dec 2026).
 - **Custom** runs exactly the stages and Advanced Options the user chooses
   (below).
@@ -171,8 +177,9 @@ consideration is raised only for a plan that has a PBE Geometry Optimisation
 or PBE Static Energy stage, so the r2SCAN standard (Relaxed Energy, Relaxed
 structure, Energy only) never receives U: the Materials Project U values were
 fitted for GGA with its own PAW datasets and do not transfer to r2SCAN.
-Until spec PRs 5 and 8, the PBE stages that remain (the phase-diagram static,
-and the PBE relaxations of the HSE06 workflows) still receive +U as above.
+Until spec PR 8, the PBE stages that remain (the PBE relaxations of the
+HSE06 workflows) still receive +U as above; the phase-diagram
+static did until spec PR 5, which made it r2SCAN with no +U.
 The dispersion considerations are raised on every plan; on a plan with no PBE
 stage the website and the Methods output show them as a limitation, and no
 correction is applied (decision C, 27 Dec 2026): r2SCAN has no long-range
@@ -452,10 +459,11 @@ follows previous-stage band-gap evidence.
 
 ### PBE Static Energy
 
-From BMD standard version 3 this is the phase-diagram static (until spec
-PR 5) and, in Custom workflows, the precursor of a PBE DOS or band
-structure (decision D1); Energy only and Relaxed Energy use the r2SCAN Static
-Energy above.
+From BMD standard version 3 this is, in Custom workflows, the precursor of
+a PBE DOS or band structure (decision D1), and the static of the
+structure-search ranking step (section 10); Energy only, Relaxed Energy and
+(from spec PR 5) the phase-diagram static use the r2SCAN Static Energy above.
+Until spec PR 5 it was also the phase-diagram static.
 
 | Setting | Value |
 | --- | --- |
@@ -466,8 +474,9 @@ Energy above.
 | K-points | Gamma-centred, spacing 0.020 Å⁻¹, ceil rule (section 4) |
 
 The plane-wave cutoff is frozen into the stage at planning, as for Geometry
-Optimisation, so a standalone Static Energy (Energy only, the phase-diagram
-static, a Custom static) never runs below the cutoff a relaxation of the same
+Optimisation, so a PBE Static Energy with no relaxation before it (a Custom
+static; Energy only before BMD standard 3, the phase-diagram static before
+spec PR 5) never runs below the cutoff a relaxation of the same
 composition uses: for example 650 eV with `Li_sv` (ENMAX 499 eV) instead of
 620 eV. Static stages recorded before this rule carry no cutoff record and are
 rebuilt at 620 eV, exactly as recorded.
@@ -728,11 +737,14 @@ consequence, documented rather than corrected: a 0D/2D candidate reaches the D3-
 its PBE-D3 geometry, not at its PBE minimum, so its ranking energy carries a small, unmeasured
 penalty relative to 3D candidates; the step-4 and step-5 energies of 0D/2D candidates in the
 first searches should be compared against the 5 meV/atom finalist margin.
-The final static of a finalist carries no DFT-D3 (same decision): finalists are PBE single
-points on PBE-D3 (0D/2D) or PBE (3D) geometries, the phase-diagram level, so search ground
-states can be placed on a BMD phase diagram. The finalist Desired Output is the
-phase-diagram static (`phase_diagram_static`, recipe `bmd_compute.phase_diagram_static/1`,
-PR #100): every dispersion treatment is removed and the plan is refused if one remains.
+The final static of a finalist carries no DFT-D3 (same decision). The finalist Desired Output
+is the phase-diagram static (`phase_diagram_static`, recipe
+`bmd_compute.phase_diagram_static/2` from r2SCAN spec PR 5; `/1`, PR #100, before), so search
+ground states can be placed on a BMD phase diagram: from spec PR 5 finalists are r2SCAN single
+points, without +U, at the geometries of the search's PBE ladder (PBE-D3 for 0D/2D, PBE for 3D)
+until spec PR 6 moves the ladder onto r2SCAN. Until then the ranking step is PBE (with +U where
+BMD applies it), so the 5 meV/atom finalist margin is taken on PBE energies while the finalist
+energies are r2SCAN; the plan is refused if a dispersion setting remains.
 Removing D3 never removes SOC: a finalist whose ordinary Static Energy would apply SOC and
 whose phase-diagram static would not is refused before anything is submitted.
 SOC finalist statics start from pymatgen's default moments (method considerations v8; 0.6 μB
@@ -740,8 +752,8 @@ for Au) and VASP evolves them; for each finalist static the final total and larg
 moments are recorded and must have collapsed to about zero for a non-magnetic finalist
 (`finalists.soc_moment_check`, provisional tolerances 0.01 μB/atom total and 0.05 μB per
 site); a remaining moment is flagged for review, never silently accepted.
-Final energies of search finalists are not search-specific: each finalist is planned as an ordinary BMD Compute
-Static Energy of its structure at the search geometry, without dispersion (Desired Output
+Final energies of search finalists are not search-specific: each finalist is planned as BMD Compute's
+r2SCAN Static Energy of its structure at the search geometry, without dispersion (Desired Output
 `phase_diagram_static`, above; `backend/structure_search/finalists.py`,
 `main.plan_calculation_request`), so it receives every other treatment, SOC included, exactly
 as a known structure submitted directly does (lab decisions, 16 and 19 Dec 2026, superseding

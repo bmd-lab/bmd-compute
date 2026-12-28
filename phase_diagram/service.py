@@ -33,7 +33,7 @@ from backend.calculations.phase_diagram_recipe import (
 )
 from phase_diagram import groups as groups_module
 from phase_diagram.groups import GROUP_SCHEMA, GROUP_SCHEMA_VERSION, PRINCIPAL, GroupStore
-from phase_diagram.mp_source import fetch_experimental_phases, require_configured
+from phase_diagram.mp_source import fetch_experimental_phases, require_configured, structure_functional
 from phase_diagram.planning import plan_member
 from phase_diagram.selection import MAX_MP_PHASES, select_phases
 from phase_diagram.source_run import load_source_run
@@ -41,12 +41,14 @@ from phase_diagram.source_run import load_source_run
 LOGGER = logging.getLogger(__name__)
 
 GAS_ELEMENTS = frozenset({"O", "N", "H", "F", "Cl"})
+# r2SCAN spec section 5: only the facts until a statement about r2SCAN's
+# binding of the gas molecules has a verified citation (v1.11.0 stated PBE's
+# O2 overbinding).
 GAS_LABEL = (
-    "PBE single points, no corrections. Gas-element references are experimental "
-    "solid phases at MP-relaxed geometries. Formation energies toward these "
-    "elements are systematically too small in magnitude (PBE O\u2082 overbinding). "
-    "No dispersion correction is applied, so the binding between molecules or "
-    "layers is missing from these references."
+    "r2SCAN single points, no corrections. Gas-element references are experimental "
+    "solid phases at the geometries Materials Project serves. No dispersion "
+    "correction is applied, so the binding between molecules or layers is missing "
+    "from these references."
 )
 
 STATUS_REVIEW = "review"
@@ -195,7 +197,7 @@ def create_group(
                 "job_id": source.job_id,
                 "desired_output": source.recipe,
                 "d3_in_relaxation": source.d3_in_relaxation,
-                "geometry": "BMD-relaxed structure, used as-is",
+                "geometry": "BMD r2SCAN-relaxed structure, used as-is",
                 "contcar_path": source.contcar_path,
                 "spacegroup": _spacegroup(source.structure),
             },
@@ -217,7 +219,8 @@ def create_group(
                     "rank": rank,
                     "spacegroup": candidate.spacegroup,
                     "calc_type": candidate.calc_type,
-                    "geometry": "MP-relaxed structure, used as-is",
+                    "structure_functional": structure_functional(candidate.calc_type),
+                    "geometry": "MP structure as served (MP's r2SCAN structure where MP has one), used as-is",
                     "added_by_safeguard": rank > MAX_MP_PHASES,
                 },
                 candidate.structure,

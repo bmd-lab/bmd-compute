@@ -6,6 +6,7 @@ calculation files.
 
 from __future__ import annotations
 
+import json
 import re
 import warnings
 
@@ -40,15 +41,27 @@ SI8_POSCAR = Poscar(_SI_CONVENTIONAL).get_str()
 SI64_POSCAR = Poscar(_SI_CONVENTIONAL * (2, 2, 2)).get_str()
 
 
-# The calibrated PBE model's workload: one PBE Static Energy with BMD's
-# automatic treatments. From v2.0.0 Energy only is the r2SCAN standard
-# (r2SCAN spec PR 4); the phase-diagram static is the website's PBE Static
-# Energy (until PR 5) and gives exactly v1.11.0's Energy only plan for these
-# structures (no dispersion trigger).
-PBE_STATIC = "phase_diagram_static"
+# The calibrated PBE model's workload: a PBE Static Energy. From v2.0.0 Energy
+# only is the r2SCAN standard (r2SCAN spec PR 4), and from PR 5 so is the
+# phase-diagram static, so no Desired Output is a lone PBE static and D1
+# admits a Custom PBE static only before a PBE analysis. ``PBE_STATIC`` is
+# therefore a Custom spin-polarised PBE static followed by a PBE DOS (stage 1
+# is v1.11.0's Energy only static for these structures; the DOS stage is
+# extrapolated, so the plan gets the 24 h floor and the DOS may decide the
+# memory). Custom stages get no automatic treatments: +U is set explicitly
+# (``_pbe_static("dft_u")``) and SOC cannot be (PBE DOS refuses it).
+# (v1.11.0: energy_only; PR 4: phase_diagram_static.)
+PBE_STATIC = "custom_pbe_static_then_pbe_dos"
+
+
+def _pbe_static(*modifiers):
+    stage_modifiers = ["spin_polarized", *modifiers]
+    return {"stages": [_stage("static", "pbe", stage_modifiers), _stage("dos", "pbe", stage_modifiers)]}
 
 
 def _plan(structure=SI_POSCAR, desired_output=PBE_STATIC, custom=None, resources=None):
+    if desired_output == PBE_STATIC and custom is None:
+        custom = _pbe_static()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return main.plan_calculation_request(
@@ -81,6 +94,9 @@ def _request(path):
 
 
 def _build(structure=SI_POSCAR, workflow=PBE_STATIC, cpus="", memory_gb="", walltime=""):
+    workflow_spec_json = None
+    if workflow == PBE_STATIC:
+        workflow, workflow_spec_json = None, json.dumps(_pbe_static())
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         response = main.build_workflow(
@@ -94,7 +110,7 @@ def _build(structure=SI_POSCAR, workflow=PBE_STATIC, cpus="", memory_gb="", wall
             memory_gb=memory_gb,
             walltime=walltime,
             queue=None,
-            workflow_spec_json=None,
+            workflow_spec_json=workflow_spec_json,
             workflow=workflow,
             method=None,
         )
@@ -108,7 +124,7 @@ def plans():
         "si2_static": _plan(),
         "si64_static": _plan(SI64_POSCAR),
         "si2_relax": _plan(desired_output="relaxed_structure"),
-        "nio_static": _plan(NIO_POSCAR),
+        "nio_static": _plan(NIO_POSCAR, custom=_pbe_static("dft_u")),
         "si2_hse_dos": _plan(desired_output="electronic_dos"),
         "si8_hse_band": _plan(SI8_POSCAR, desired_output="electronic_band_structure"),
         "si2_phonons": _plan(desired_output="phonons"),
@@ -175,13 +191,16 @@ def test_an_unsizable_stage_gets_the_unknown_fallback():
 
 
 def test_cpus_are_the_default_and_memory_is_the_measured_envelope(plans):
+    # r2SCAN spec PR 5: the PBE statics are Custom static + PBE DOS plans, whose
+    # extrapolated DOS stage decides 16 GB for Si2 and NiO; the static stage keeps
+    # its calibrated 8 GB (v1.11.0 and PR 4: 8 GB for the lone static).
     expected_memory = {
-        "si2_static": 8,
+        "si2_static": 16,
         "si64_static": 48,  # P = k-points x atoms x grid above the measured range: extrapolated
         # Relaxed structure is the r2SCAN standard from v2.0.0 (r2SCAN spec PR 4):
         # PBEsol and r2SCAN have no memory model, 128 GB fallback.
         "si2_relax": 128,
-        "nio_static": 8,
+        "nio_static": 16,
         "si2_hse_dos": 128,  # hybrid: no memory model, 128 GB fallback
         "si8_hse_band": 128,
         # Under the tests' synthetic 550 eV cutoff the Si64 phonon supercell's FFT
@@ -193,14 +212,24 @@ def test_cpus_are_the_default_and_memory_is_the_measured_envelope(plans):
         assert plan.execution_resources.memory_gb == expected_memory[name], name
         assert _selection(plan)["fields"]["cpus"]["source"] == "automatic"
         assert _selection(plan)["fields"]["memory_gb"]["source"] == "automatic"
+    for name in ("si2_static", "nio_static"):
+        assert _memory(plans[name])["stages"][0]["memory_gb"] == 8, name
 
 
 def test_recommendations_vary_with_computational_workload(plans):
-    assert _hours(plans["si2_static"]) < _hours(plans["si64_static"])
-    assert _hours(plans["si2_static"]) < _hours(plans["si2_phonons"])
-    # The r2SCAN standard's relaxations are extrapolated, with the 24 h workflow
-    # floor (r2SCAN spec PR 4), so they are no longer below the calibrated PBE phonons.
-    assert _hours(plans["si2_static"]) < _hours(plans["si2_relax"])
+    # r2SCAN spec PR 5: every plan with a PBE static now ends in an extrapolated
+    # PBE DOS and gets the 24 h workflow floor, so the workload is compared on the
+    # calibrated static stage itself (v1.11.0 and PR 4: plan walltimes, si2 static
+    # below si64 static, the phonons and the relaxation).
+    def static_seconds(name):
+        return _estimate(plans[name])["stages"][0]["seconds"]
+
+    assert static_seconds("si2_static") < static_seconds("si64_static")
+    def plan_seconds(name):
+        return sum(stage["seconds"] for stage in _estimate(plans[name])["stages"])
+
+    assert static_seconds("si2_static") < plan_seconds("si2_phonons")
+    assert static_seconds("si2_static") < plan_seconds("si2_relax")
     # Same atom count, different cost: the descriptor, not the atom count, decides.
     si2 = _estimate(plans["si2_static"])["stages"][0]
     nio = _estimate(plans["nio_static"])["stages"][0]
@@ -219,11 +248,20 @@ def test_small_pbe_calculations_receive_shorter_walltimes_than_hybrid_workflows(
 def test_calibrated_pbe_plans_are_empirical_estimates(plans):
     # si2_relax is the r2SCAN standard from v2.0.0 (r2SCAN spec PR 4):
     # test_r2scan_standard_is_sized_on_its_kspacing_mesh_and_extrapolated.
-    for name in ("si2_static", "si64_static", "nio_static", "si2_phonons"):
+    # r2SCAN spec PR 5: the phonons are the only calibrated Desired Output left;
+    # the PBE static stage stays calibrated, but its Custom plan ends in an
+    # extrapolated PBE DOS, so the plan is a conservative fallback with the 24 h
+    # floor (v1.11.0 and PR 4: the lone static, empirical, 01:00:00).
+    estimate = _estimate(plans["si2_phonons"])
+    assert estimate["basis"] == auto.BASIS_EMPIRICAL
+    assert {stage["class"] for stage in estimate["stages"]} == {auto.STAGE_CALIBRATED}
+    for name in ("si2_static", "si64_static", "nio_static"):
         estimate = _estimate(plans[name])
-        assert estimate["basis"] == auto.BASIS_EMPIRICAL, name
-        assert {stage["class"] for stage in estimate["stages"]} == {auto.STAGE_CALIBRATED}
-    assert plans["si2_static"].execution_resources.walltime == "01:00:00"
+        assert [stage["class"] for stage in estimate["stages"]] == [auto.STAGE_CALIBRATED, auto.STAGE_EXTRAPOLATED], name
+        assert estimate["basis"] == auto.BASIS_FALLBACK, name
+        assert plans[name].execution_resources.walltime == "24:00:00", name
+    # The Si2 static stage alone still fits in one hour.
+    assert _estimate(plans["si2_static"])["stages"][0]["seconds"] < 3600
 
 
 def test_r2scan_standard_is_sized_on_its_kspacing_mesh_and_extrapolated(plans):
@@ -281,7 +319,8 @@ def test_hybrid_with_soc_uses_the_longest_fallback():
 
 
 def test_out_of_domain_pbe_uses_a_generous_fallback():
-    # Bi2Se3 with automatic SOC: cost descriptor above the calibrated range.
+    # Bi2Se3's PBE static: cost descriptor above the calibrated range (collinear
+    # from r2SCAN spec PR 5, the Custom static + DOS; v1.11.0 and PR 4: with automatic SOC).
     plan = _plan(BI2SE3_POSCAR)
     stage = _estimate(plan)["stages"][0]
     assert stage["class"] == auto.STAGE_EXTRAPOLATED
@@ -328,8 +367,9 @@ def test_explicit_values_are_kept_exactly_and_recorded_as_manual():
         "memory_gb": "manual",
         "walltime": "manual",
     }
-    # The automatic recommendation is still recorded for comparison.
-    assert fields["walltime"]["recommended"] == "01:00:00"
+    # The automatic recommendation is still recorded for comparison (r2SCAN spec
+    # PR 5: the Custom PBE static + DOS gets the 24 h floor; v1.11.0 and PR 4: 01:00:00).
+    assert fields["walltime"]["recommended"] == "24:00:00"
 
 
 def test_each_resource_can_be_overridden_individually():
@@ -360,21 +400,23 @@ def test_invalid_manual_walltimes_are_rejected_with_guidance(walltime):
 
 
 def test_browser_automatic_to_manual_and_back():
+    # r2SCAN spec PR 5: the Custom PBE static + DOS's automatic walltime is the
+    # 24 h floor (v1.11.0 and PR 4: the lone static's 01:00:00).
     automatic = _build()
     assert automatic["selected_resources"]["sources"]["walltime"] == "automatic"
     assert automatic["selected_resources"]["requested"]["walltime"] == ""
-    assert automatic["submission_spec"]["resources"]["walltime"] == "01:00:00"
+    assert automatic["submission_spec"]["resources"]["walltime"] == "24:00:00"
 
     manual = _build(walltime="10:00:00", cpus="48")
     assert manual["selected_resources"]["sources"]["walltime"] == "manual"
     assert manual["selected_resources"]["sources"]["memory_gb"] == "automatic"
     assert manual["submission_spec"]["resources"]["walltime"] == "10:00:00"
     assert manual["submission_spec"]["resources"]["ntasks"] == 48
-    assert manual["selected_resources"]["recommended_walltime"] == "01:00:00"
+    assert manual["selected_resources"]["recommended_walltime"] == "24:00:00"
 
     back = _build(walltime="", cpus="auto")
     assert back["selected_resources"]["sources"]["walltime"] == "automatic"
-    assert back["submission_spec"]["resources"]["walltime"] == "01:00:00"
+    assert back["submission_spec"]["resources"]["walltime"] == "24:00:00"
     assert back["submission_spec"]["resources"]["ntasks"] == 24
 
 
@@ -530,23 +572,28 @@ def _digest(plan):
 @pytest.mark.parametrize(
     ("structure", "desired_output", "custom", "memory_gb", "deciding_stage", "memory_class", "reason"),
     [
-        (SI_POSCAR, PBE_STATIC, None, 8, 1, "calibrated", "model 3.8 GB x 1.5 (calibrated)"),
+        # r2SCAN spec PR 5: PBE_STATIC is the Custom PBE static + PBE DOS. For Si2
+        # the extrapolated DOS decides (v1.11.0 and PR 4, the lone static: 8 GB,
+        # stage 1, "model 3.8 GB x 1.5 (calibrated)").
+        (SI_POSCAR, PBE_STATIC, None, 16, 2, "extrapolated", "(extrapolated: dos stages not measured)"),
         # Relaxed Energy and Relaxed structure are the r2SCAN standard from
         # v2.0.0 (r2SCAN spec PR 4): no memory model for PBEsol/r2SCAN, 128 GB
         # fallback, decided by the first job (the PBEsol pre-relax).
         (SI_POSCAR, "relaxed_energy", None, 128, 1, "fallback", "pbesol is not PBE: no memory model, 128 GB fallback"),
         (NIO_POSCAR, "relaxed_energy", None, 128, 1, "fallback", "pbesol is not PBE: no memory model, 128 GB fallback"),
         (BI2SE3_POSCAR, "relaxed_structure", None, 128, 1, "fallback", "pbesol is not PBE: no memory model, 128 GB fallback"),
-        # The PBE SOC static (392 k-points, full mesh): the model alone needs
-        # more than 128 GB, so the request goes above the usual maximum.
-        (BI2SE3_POSCAR, PBE_STATIC, None, 224, 1, "extrapolated", "above the usual 128 GB maximum, because the model needs it"),
+        # r2SCAN spec PR 5: no new plan has a PBE SOC stage (a Custom PBE static
+        # must precede a PBE DOS or band structure, which refuse SOC, and Custom
+        # stages get no automatic SOC), so Bi2Se3's PBE static is collinear
+        # (v1.11.0 and PR 4: the automatic SOC static, 392 k-points, 224 GB
+        # "above the usual 128 GB maximum", now covered by si216).
+        (BI2SE3_POSCAR, PBE_STATIC, None, 80, 1, "extrapolated", "wavefunction size above the measured range"),
         (SI_POSCAR, "phonons", None, 32, 3, "extrapolated", "model 10.1 GB x 3 (extrapolated: k-points x atoms x grid above the measured range)"),
-        # A PBE SOC static. From v2.0.0 a Custom PBE static must precede a PBE
-        # DOS or band structure (D1, r2SCAN spec PR 4), neither of which takes
-        # SOC, so the case is fcc Au's automatic SOC phase-diagram static
-        # (PBE until PR 5): the static k-point standard gives a 22x22x22 full
-        # mesh, just above the Au V5 statics' 9261 k-points.
-        (AU_POSCAR, PBE_STATIC, None, 80, 1, "extrapolated", "model 24.1 GB x 3 (extrapolated: wavefunction size above the measured range)"),
+        # fcc Au's PBE static. From PR 5 no new plan has a PBE SOC stage (see
+        # Bi2Se3), so this is the collinear Custom static + DOS, decided by the DOS
+        # (v1.11.0 and PR 4: the automatic SOC static, 22x22x22 full mesh, 80 GB,
+        # "model 24.1 GB x 3 (extrapolated: wavefunction size above the measured range)").
+        (AU_POSCAR, PBE_STATIC, None, 16, 2, "extrapolated", "(extrapolated: dos stages not measured)"),
         # Spin always on with the static k-point standard: larger cells than measured.
         (SI40_POSCAR, PBE_STATIC, None, 80, 1, "extrapolated", "model 22.1 GB x 3 (extrapolated: k-points x atoms x grid above the measured range)"),
         (SI64_POSCAR, "relaxed_energy", None, 128, 1, "fallback", "pbesol is not PBE: no memory model, 128 GB fallback"),
@@ -556,7 +603,7 @@ def _digest(plan):
     ],
     ids=[
         "si-static", "si-relaxed-energy", "nio-relaxed-energy", "bi2se3-relaxed-structure",
-        "bi2se3-relaxed-energy", "si-phonons", "au-pbe-soc", "si40", "si64-relaxed-energy",
+        "bi2se3-pbe-static", "si-phonons", "au-pbe-static", "si40", "si64-relaxed-energy",
         "si216", "si-hse06", "si-hse-dos",
     ],
 )
@@ -583,12 +630,14 @@ def test_automatic_memory_is_the_largest_stage_request(
     ("desired_output", "cpus", "memory_gb"),
     [
         # The PBE static (Relaxed Energy is the r2SCAN standard from v2.0.0,
-        # r2SCAN spec PR 4, with the 128 GB fallback at any rank count).
-        (PBE_STATIC, 24, 8),
-        (PBE_STATIC, 48, 16),
-        (PBE_STATIC, 72, 16),
-        (PBE_STATIC, 96, 24),
-        (PBE_STATIC, 192, 48),
+        # r2SCAN spec PR 4, with the 128 GB fallback at any rank count). From
+        # PR 5 it is the Custom PBE static + DOS, whose extrapolated DOS stage
+        # decides (v1.11.0 and PR 4, the lone static: 8, 16, 16, 24, 48).
+        (PBE_STATIC, 24, 16),
+        (PBE_STATIC, 48, 24),
+        (PBE_STATIC, 72, 32),
+        (PBE_STATIC, 96, 40),
+        (PBE_STATIC, 192, 80),
         ("phonons", 48, 64),
         ("electronic_dos", 48, 128),  # hybrid fallback
     ],
@@ -688,32 +737,36 @@ def test_browser_and_machine_api_resolve_the_same_escalated_memory():
     ui = _build(cpus="48")
     api = _plan(resources={"cpus": 48})
     assert ui["submission_spec"]["resources"] == api.submission_spec["resources"]
-    assert ui["submission_spec"]["resources"]["mem_gb"] == 16
+    # r2SCAN spec PR 5: the Custom PBE static + DOS at 48 ranks (v1.11.0 and PR 4: 16 GB).
+    assert ui["submission_spec"]["resources"]["mem_gb"] == 24
     assert ui["submission_spec"]["flow_spec"]["resource_selection"] == _selection(api)
-    assert ui["selected_resources"]["automatic_memory_gb"] == 16
+    assert ui["selected_resources"]["automatic_memory_gb"] == 24
 
 
 def test_memory_policy_change_is_a_new_plan_identity():
     automatic = _plan()
     policy_1_request = _plan(resources={"memory_gb": 128})  # what policy 1 requested automatically
-    manual_same_value = _plan(resources={"memory_gb": 8})
+    # r2SCAN spec PR 5: the Custom PBE static + DOS recommends 16 GB, decided by
+    # the extrapolated DOS (v1.11.0 and PR 4: 8 GB, calibrated).
+    manual_same_value = _plan(resources={"memory_gb": 16})
 
     # Version 4 (r2SCAN spec PR 4): KSPACING meshes; v1.11.0 reproduces version 3.
     assert auto.POLICY_VERSION == 4
     assert policy_versions()["automatic_resources"]["version"] == 4
     assert _digest(automatic) == _digest(_plan())
     assert len({_digest(automatic), _digest(policy_1_request), _digest(manual_same_value)}) == 3
-    assert auto.selection_digest_material(_selection(automatic))["recommended_memory_gb"] == 8
-    assert auto.selection_digest_material(_selection(automatic))["memory_class"] == "calibrated"
+    assert auto.selection_digest_material(_selection(automatic))["recommended_memory_gb"] == 16
+    assert auto.selection_digest_material(_selection(automatic))["memory_class"] == "extrapolated"
     assert automatic.execution_resources.memory_gb == manual_same_value.execution_resources.memory_gb
 
 
 def test_a_page_planned_under_policy_2_cannot_prepare_with_new_memory(monkeypatch):
     built = _build()
     token = built["selected_resources"]["planned_token"]
-    assert "memory_gb=8:automatic" in token and token.endswith(f"/{auto.POLICY_VERSION}")
+    # r2SCAN spec PR 5: the Custom PBE static + DOS's 16 GB (v1.11.0 and PR 4: 8 GB).
+    assert "memory_gb=16:automatic" in token and token.endswith(f"/{auto.POLICY_VERSION}")
     # The token a policy-2 page carries: the 32 GB bracket under policy version 2.
-    stale = token.replace("memory_gb=8:", "memory_gb=32:").replace(
+    stale = token.replace("memory_gb=16:", "memory_gb=32:").replace(
         f"{auto.POLICY_ID}/{auto.POLICY_VERSION}", f"{auto.POLICY_ID}/2"
     )
     identity = built["submission_spec"]["submission"]
