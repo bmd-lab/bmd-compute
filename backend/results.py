@@ -89,20 +89,6 @@ def _log_results(message: str) -> None:
     LOGGER.debug(message)
 
 
-def monitoring_indicates_success(monitoring_result: dict | None) -> bool:
-    if not monitoring_result or monitoring_result.get("status") != "success":
-        return False
-
-    summary = str(monitoring_result.get("summary") or "").upper()
-    state = str(monitoring_result.get("slurm_state") or "").upper()
-    exit_code = monitoring_result.get("exit_code")
-
-    if summary != "SUCCESS" or not state.startswith("COMPLETED"):
-        return False
-
-    return exit_code is None or str(exit_code).startswith("0:0")
-
-
 def job_has_ended(monitoring_result: dict | None) -> bool:
     """Whether SLURM has ended the job, in any state (item 1, 28 Dec 2026).
 
@@ -1091,7 +1077,6 @@ __all__ = [
     "job_has_ended",
     "load_results_for_ended_job",
     "missing_result_files",
-    "monitoring_indicates_success",
     "parse_vasp_result_files",
     "read_result_files",
     "remote_result_parser_context",

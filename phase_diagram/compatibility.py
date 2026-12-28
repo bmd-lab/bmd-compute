@@ -148,7 +148,11 @@ def per_run_reasons(record: RunRecord) -> list[str]:
     energy = outputs.get("final_energy_ev")
     if energy is None or not outputs.get("natoms") or not outputs.get("composition"):
         reasons.append(REASON_NO_ENERGY)
-    if not outputs.get("electronic_converged"):
+    assessment = outputs.get("convergence_assessment") or {}
+    if assessment.get("status") == "not_assessed":
+        reasons.append(f"Convergence not assessed (BMD defect): {assessment.get('reason')}")
+    elif not outputs.get("electronic_converged"):
+        # Records read up to v1.11.0 (feb3628) kept an unconverged static's values.
         reasons.append(REASON_SCF)
     parameters = outputs.get("parameters") or {}
     gga = str(parameters.get("GGA") or "").strip().upper()

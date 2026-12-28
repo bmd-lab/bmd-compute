@@ -22,7 +22,6 @@ from backend.results import (
     clear_results_cache,
     job_has_ended,
     load_results_for_ended_job,
-    monitoring_indicates_success,
     parse_vasp_result_files,
     remote_result_parser_context,
     remote_result_parser_source,
@@ -275,13 +274,6 @@ def test_a_job_has_ended_in_every_terminal_state():
     assert not job_has_ended({**monitoring_success, "summary": "UNKNOWN", "slurm_state": ""})
     assert not job_has_ended({**monitoring_success, "status": "failed"})
     assert not job_has_ended(None)
-
-
-def test_monitoring_success_detection_requires_completed_success():
-    assert monitoring_indicates_success(monitoring_success)
-    assert not monitoring_indicates_success({**monitoring_success, "summary": "RUNNING"})
-    assert not monitoring_indicates_success({**monitoring_success, "exit_code": "1:0"})
-    assert not monitoring_indicates_success({**monitoring_success, "slurm_state": "FAILED"})
 
 
 def test_results_load_for_submitted_completed_job_uses_submission_profile():
@@ -1362,7 +1354,7 @@ def test_an_incomplete_vasprun_means_the_stage_did_not_finish(monkeypatch):
 
 
 if __name__ == "__main__":
-    test_monitoring_success_detection_requires_completed_success()
+    test_a_job_has_ended_in_every_terminal_state()
     test_results_load_for_submitted_completed_job_uses_submission_profile()
     test_results_for_double_relax_use_final_stage_directory()
     test_results_for_relax_static_use_final_stage_directory()

@@ -1802,7 +1802,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
             <div class="stage-header">
                 <div>
                     <h2>Convex hull: {{ pd.system }}</h2>
-                    <div class="summary-line">Raw energies with no correction scheme, from the statics above that pass the compatibility check (same recipe policy, r2SCAN with the BMD standard's PBE_64 POTCARs, MP24's k-point rule, spin-polarised, no dispersion correction, no +U, converged, and the standard's POTCAR for each element).</div>
+                    <div class="summary-line">Raw energies with no correction scheme, from the statics above that pass the compatibility check (same recipe policy, r2SCAN with the BMD standard's PBE_64 POTCARs, MP24's k-point rule, spin-polarised, no dispersion correction, no +U, converged, and the standard's POTCAR for each element). Each static is shown with the state its job ended in; a static VASP did not converge is listed below with the statement and no values.</div>
                 </div>
                 <div class="stage-status">
                     {% if hull.status == "ok" %}<span class="pill ready">Built</span>{% else %}<span class="pill warning">Not enough data</span>{% endif %}
@@ -1824,12 +1824,13 @@ button.hardware-custom-toggle[aria-expanded="true"] {
             {% if hull.status == "ok" %}<p class="summary-line" data-phase-diagram-stable>Stable phases: {{ hull.stable | join(", ") }}</p>{% endif %}
             <div class="table-wrap">
                 <table class="compact-table" data-phase-diagram-table>
-                    <thead><tr><th>Formula</th><th>Source</th><th>Atoms</th><th>E (eV/atom)</th><th>Formation E (eV/atom)</th><th>E above hull (meV/atom)</th><th>Stable</th><th>Decomposes to</th></tr></thead>
+                    <thead><tr><th>Formula</th><th>Source</th><th>Job ended</th><th>Atoms</th><th>E (eV/atom)</th><th>Formation E (eV/atom)</th><th>E above hull (meV/atom)</th><th>Stable</th><th>Decomposes to</th></tr></thead>
                     <tbody>
                     {% for row in hull.rows %}
                     <tr data-phase-diagram-row="{{ row.entry_id }}">
                         <td>{{ row.formula }}</td>
                         <td>{{ row.label }}</td>
+                        <td data-phase-diagram-job-state>{{ row.job_state or "" }}</td>
                         <td>{{ row.natoms }}</td>
                         <td>{{ "%.4f"|format(row.energy_per_atom_ev) }}</td>
                         <td>{% if row.formation_energy_per_atom_ev is not none %}{{ "%.4f"|format(row.formation_energy_per_atom_ev) }}{% endif %}</td>

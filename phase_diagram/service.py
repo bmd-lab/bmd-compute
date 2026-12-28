@@ -8,9 +8,11 @@
    through the machine-API execution path (``compute_api.execution``) with a
    deterministic attempt ID (group ID + structure hash), so a retry never
    submits twice. Runs in a background thread; the record shows progress.
-3. ``refresh_group``: look up each attempt (``lookup_attempt``); once every
-   member has finished or failed, read the finished statics on POWER
-   (read-only, ``remote_read``) and store their energies.
+3. ``refresh_group``: look up each attempt (``lookup_attempt``); read the
+   static of every member whose job has ended, in any state, on POWER
+   (read-only, ``remote_read``) and store its energy with the state the job
+   ended in. A static VASP did not converge is listed with the statement and
+   no values (Lee Burton, 28 Dec 2026).
 4. ``hull_for_group``: the compatibility check and the convex hull (#100's
    code) over the group's members only.
 """
@@ -65,12 +67,14 @@ MEMBER_SUBMIT_FAILED = "submit_failed"
 MEMBER_SUCCESS = "success"
 MEMBER_FAILURE = "failure"
 TERMINAL_MEMBER_STATES = frozenset({MEMBER_CANNOT_PLAN, MEMBER_SUBMIT_FAILED, MEMBER_SUCCESS, MEMBER_FAILURE})
+# Scheduler summaries of an ended job (backend.monitoring).
+ENDED_SUMMARIES = ("SUCCESS", "FAILURE")
 
 ATTEMPT_NAMESPACE = uuid.UUID("5d0f5a0e-6f1e-4a52-9a0e-2b7c0d3f9a11")
-READ_TIMEOUT_S = 300
-STDOUT_MAX_BYTES = 16 * 1024 * 1024
-JSON_START = "__BMD_PHASE_DIAGRAM_JSON_START__"
-JSON_END = "__BMD_PHASE_DIAGRAM_JSON_END__"
+# The longest wait for the next static's section (audit items 10/11/26, 28 Dec
+# 2026); statics read before it are kept. Up to v1.11.0 (feb3628) this was a
+# 300 s limit on the whole read, with a 16 MiB cap on its output.
+READ_SILENCE_S = 300
 
 _THREADS: dict[str, threading.Thread] = {}
 _THREADS_LOCK = threading.Lock()
@@ -200,6 +204,8 @@ def create_group(
                 "geometry": "BMD r2SCAN-relaxed structure, used as-is",
                 "contcar_path": source.contcar_path,
                 "spacegroup": _spacegroup(source.structure),
+                # The state the source job ended in (Q3, 28 Dec 2026).
+                "job_state": source.job_state,
             },
             source.structure,
         )
@@ -472,48 +478,59 @@ def _default_lookup():
 
 
 def _remote_source(output_dirs: list[str]) -> str:
+    from backend.remote_result_parser import RESULT_SECTION_END, RESULT_SECTION_START
+
     module_source = Path(__file__).with_name("remote_read.py").read_text(encoding="utf-8")
     return (
         module_source
         + "\n\nif __name__ == '__main__':\n"
         + "    import json as _json\n"
-        + f"    _result = read_static_outputs(_json.loads({json.dumps(output_dirs)!r}))\n"
-        + f"    print({JSON_START!r})\n"
-        + "    print(_json.dumps(_result, separators=(',', ':'), allow_nan=False))\n"
-        + f"    print({JSON_END!r})\n"
+        + "    import sys as _sys\n"
+        + f"    for _directory in _json.loads({json.dumps(output_dirs)!r}):\n"
+        + "        _item = _json.dumps(_read_one(_directory), separators=(',', ':'), allow_nan=False)\n"
+        + f"        _sys.stdout.write({RESULT_SECTION_START!r} + ' output\\n' + _item + '\\n' + {RESULT_SECTION_END!r} + '\\n')\n"
+        + "        _sys.stdout.flush()\n"
     )
 
 
 def read_outputs_on_power(output_dirs: list[str], *, runner_factory=None) -> dict[str, dict]:
-    """Read the finished statics (read-only, one SSH connection, one run_python)."""
+    """Read the statics of ended jobs (read-only, one SSH connection, one remote Python).
+
+    Each static is a section of the output, kept as it arrives. A static not
+    read before the silence limit is returned as ``not_parsed`` and read again
+    at the next refresh.
+    """
 
     from backend.config import DEFAULT_REMOTE_PYTHON
     from backend.remote_runtime import connected_remote_runner, default_connection_profile
+    from backend.results import remote_result_sections
 
     if not output_dirs:
         return {}
     with connected_remote_runner(profile=default_connection_profile(), runner_factory=runner_factory) as runner:
-        result = runner.run_python(
+        result = runner.run_python_sections(
             _remote_source(output_dirs),
             python=DEFAULT_REMOTE_PYTHON,
-            check=False,
-            timeout_s=READ_TIMEOUT_S,
+            silence_timeout_s=READ_SILENCE_S,
         )
-    if not result.ok:
-        raise PhaseDiagramError("Reading the finished statics on POWER failed; refresh again later.")
-    stdout = result.stdout or ""
-    if len(stdout.encode("utf-8")) > STDOUT_MAX_BYTES:
-        raise PhaseDiagramError("Reading the finished statics returned an unexpectedly large payload.")
-    start = stdout.find(JSON_START)
-    end = stdout.find(JSON_END, start + 1)
-    if start < 0 or end < 0:
-        raise PhaseDiagramError("Reading the finished statics returned no result.")
-    payload = json.loads(stdout[start + len(JSON_START):end].strip())
-    return {
+    try:
+        sections = remote_result_sections(result.stdout or "")
+    except ValueError:
+        sections = []
+    outputs = {
         item.get("output_dir"): item
-        for item in payload.get("outputs") or []
+        for _name, item in sections
         if isinstance(item, dict)
     }
+    if not outputs:
+        raise PhaseDiagramError("Reading the finished statics on POWER failed; refresh again later.")
+    if (result.metadata or {}).get("silence_timeout"):
+        stopped = f"no output for {READ_SILENCE_S} s"
+    else:
+        stopped = f"the reader stopped (exit code {result.returncode})"
+    for directory in output_dirs:
+        outputs.setdefault(directory, {"output_dir": directory, "not_parsed": stopped})
+    return outputs
 
 
 def refresh_group(
@@ -551,6 +568,7 @@ def refresh_group(
         }
         if scheduler.get("terminal"):
             update["finished"] = scheduler.get("summary")
+            update["job_state"] = scheduler.get("state")
             if not member.get("output_dir"):
                 try:
                     update["output_dir"] = output_dir_for(member)
@@ -558,10 +576,12 @@ def refresh_group(
                     LOGGER.exception("Phase-diagram output directory lookup failed.")
         updates[member["key"]] = update
 
+    # The static of every ended job is read, whatever state SLURM ended it in
+    # (item 1, 28 Dec 2026); up to v1.11.0 (feb3628) only a SUCCESS job's.
     to_read = []
     for member in record["members"]:
         merged = {**member, **updates.get(member["key"], {})}
-        if merged.get("finished") == "SUCCESS" and merged.get("output_dir") and merged.get("outputs") is None:
+        if merged.get("finished") in ENDED_SUMMARIES and merged.get("output_dir") and merged.get("outputs") is None:
             to_read.append(merged["output_dir"])
     outputs = read_outputs(to_read) if to_read else {}
 
@@ -571,14 +591,25 @@ def refresh_group(
             if update:
                 stored_member.update(update)
             finished = stored_member.get("finished")
-            if finished == "SUCCESS":
-                found = outputs.get(stored_member.get("output_dir"))
-                if found is not None:
-                    stored_member["outputs"] = found
-                    stored_member["state"] = MEMBER_SUCCESS
+            if (
+                finished not in ENDED_SUMMARIES
+                or stored_member.get("outputs") is not None
+                or stored_member["state"] in TERMINAL_MEMBER_STATES
+            ):
+                continue
+            found = outputs.get(stored_member.get("output_dir"))
+            if found is not None and found.get("not_parsed"):
+                stored_member["message"] = f"Not read yet ({found['not_parsed']}); refresh again."
+            elif found is not None and found.get("not_converged"):
+                stored_member["outputs"] = found
+                stored_member["state"] = MEMBER_FAILURE
+                stored_member["message"] = found["not_converged"]
+            elif found is not None:
+                stored_member["outputs"] = found
+                stored_member["state"] = MEMBER_SUCCESS
             elif finished == "FAILURE":
                 stored_member["state"] = MEMBER_FAILURE
-                stored_member["message"] = "The static did not finish successfully on POWER."
+                stored_member["message"] = "The static's job ended without a readable result on POWER."
         if all(member["state"] in TERMINAL_MEMBER_STATES for member in stored["members"]):
             stored["status"] = STATUS_COMPLETE
         stored["updated_at"] = _now()
@@ -587,6 +618,16 @@ def refresh_group(
 
 
 # -------------------------------------------------------------------- hull
+
+
+def _member_label(member: dict) -> str:
+    source = member["source"]
+    if source.get("kind") != "bmd_run":
+        return str(source.get("material_id"))
+    label = f"BMD job {source.get('job_id')}"
+    if source.get("job_state"):
+        label += f" (relaxation job ended {source['job_state']})"
+    return label
 
 
 def hull_for_group(record: dict, *, with_plot: bool = True) -> dict:
@@ -616,28 +657,24 @@ def hull_for_group(record: dict, *, with_plot: bool = True) -> dict:
     for run in on_hull:
         member = labels[id(run)]
         source = member["source"]
-        label = (
-            f"BMD job {source.get('job_id')}"
-            if source.get("kind") == "bmd_run"
-            else str(source.get("material_id"))
-        )
+        label = _member_label(member)
         entries.append(
             HullEntry(
                 entry_id=member["key"],
                 composition=run.composition,
                 energy_ev=float(run.final_energy_ev),
                 label=label,
-                data={"job_id": run.job_id, "geometry_source": source.get("kind")},
+                data={
+                    "job_id": run.job_id,
+                    "geometry_source": source.get("kind"),
+                    "job_state": member.get("job_state") or (member.get("scheduler") or {}).get("state"),
+                },
             )
         )
     payload = build_hull(tuple(record["elements"]), entries, with_plot=with_plot)
     payload["excluded"] = [
         {
-            "label": (
-                f"BMD job {labels[id(run)]['source'].get('job_id')}"
-                if labels[id(run)]["source"].get("kind") == "bmd_run"
-                else labels[id(run)]["source"].get("material_id")
-            ),
+            "label": _member_label(labels[id(run)]),
             "formula": labels[id(run)]["formula"],
             "reasons": list(run.reasons),
         }
