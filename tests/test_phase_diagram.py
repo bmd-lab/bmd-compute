@@ -284,9 +284,19 @@ def test_the_plot_cut_is_stated_and_a_phase_above_it_stays_in_the_table():
     assert build_hull(("Cu", "Au"), _binary_entries(), with_plot=False)["plot_unstable_cutoff_ev"] is None
 
 
-def test_missing_endpoint_draws_no_diagram():
-    payload = build_hull(("Cu", "Au"), [e for e in _binary_entries() if e.entry_id != "b"])
+def test_a_missing_endpoint_returns_every_entry_without_hull_values():
+    # Audit item 27 (28 Dec 2026): rows with formula, energy and source; hull fields null
+    # (v1.11.0, feb3628: "missing_endpoints" with no rows).
+    entries = [e for e in _binary_entries() if e.entry_id != "b"]
+    payload = build_hull(("Cu", "Au"), entries)
     assert payload["status"] == "missing_endpoints" and payload["missing_endpoints"] == ["Au"]
+    assert sorted(row["entry_id"] for row in payload["rows"]) == sorted(e.entry_id for e in entries)
+    for row in payload["rows"]:
+        entry = next(e for e in entries if e.entry_id == row["entry_id"])
+        assert row["energy_per_atom_ev"] == pytest.approx(entry.energy_ev / sum(entry.composition.values()), abs=1e-6)
+        assert row["e_above_hull_mev"] is None and row["stable"] is None
+        assert row["formation_energy_per_atom_ev"] is None and row["decomposition"] is None
+    assert payload["stable"] == [] and "plot_json" not in payload
 
 
 def test_no_entries():
@@ -926,6 +936,10 @@ def test_complete_page_lists_a_run_with_another_potcar_as_excluded(client, store
     assert "data-phase-diagram-mixed" not in html and "Not built" not in html
     assert "POTCAR Cu for Cu, the standard is Cu_pv" in html
     assert "data-phase-diagram-missing" in html
+    # Audit item 27: the compatible statics are still listed, with empty hull columns.
+    assert "The compatible statics are listed with their energies" in html
+    assert "data-phase-diagram-table" in html and "data-phase-diagram-row=" in html
+    assert "data-phase-diagram-stable" not in html
 
 
 def test_gas_label_on_diagrams_with_a_gas_element(store):

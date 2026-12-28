@@ -1004,9 +1004,10 @@ def _phonopy_header(path: str | None) -> dict:
     return header
 
 
-def _require_finite(values, description: str) -> None:
-    if not all(math.isfinite(value) for value in values):
-        raise ValueError(f"{description} contains non-finite values (NaN or Infinity).")
+# Non-finite values (NaN, Infinity) in Phonopy's output drop only those points:
+# each is written as null and listed under ``non_finite_points``, and the rest
+# of the band structure or DOS is returned (audit item 14, 28 Dec 2026). Up to
+# v1.11.0 (feb3628) one such value made the whole file "could not be read".
 
 
 def _phonon_path_labels(band_data: dict, symprec: float | None) -> dict:
@@ -1062,9 +1063,20 @@ def _phonon_band_structure_payload(path: str, symprec: float | None) -> tuple[di
         raise ValueError("phonon_band_structure.yaml has no complete set of phonon frequencies.")
     distances = [float(qpoint["distance"]) for qpoint in qpoints]
     positions = [[float(value) for value in qpoint["q-position"]] for qpoint in qpoints]
-    _require_finite([value for row in frequencies for value in row], "phonon_band_structure.yaml frequencies")
-    _require_finite(distances, "phonon_band_structure.yaml distances")
-    _require_finite([value for row in positions for value in row], "phonon_band_structure.yaml q-positions")
+    non_finite_points: list[dict] = []
+    for q, (distance, position) in enumerate(zip(distances, positions)):
+        bad = [name for name, ok in (("distance", math.isfinite(distance)),
+                                      ("q-position", all(math.isfinite(v) for v in position))) if not ok]
+        if bad:
+            # Without its place on the path the whole q-point is dropped.
+            non_finite_points.extend({"qpoint": q, "field": name} for name in bad)
+            distances[q] = None
+            frequencies[q] = [None] * branch_count
+            continue
+        for branch, value in enumerate(frequencies[q]):
+            if not math.isfinite(value):
+                non_finite_points.append({"qpoint": q, "branch": branch, "field": "frequency"})
+                frequencies[q][branch] = None
 
     segment_sizes = [int(value) for value in (data.get("segment_nqpoint") or [len(qpoints)])]
     if sum(segment_sizes) != len(qpoints):
@@ -1115,7 +1127,9 @@ def _phonon_band_structure_payload(path: str, symprec: float | None) -> tuple[di
         start_label = _label_for_qpoint(positions[first], labels)
         end_label = _label_for_qpoint(positions[last], labels)
         start_x = _round_float(distances[first])
-        if index == 0:
+        if start_x is None:
+            pass  # a dropped q-point has no place on the axis
+        elif index == 0 or not tickvals:
             tickvals.append(start_x)
             ticktext.append(start_label)
         elif (index - 1) in gap_after:
@@ -1125,24 +1139,27 @@ def _phonon_band_structure_payload(path: str, symprec: float | None) -> tuple[di
             else:
                 tickvals.append(start_x)
                 ticktext.append(start_label)
-        tickvals.append(_round_float(distances[last]))
-        ticktext.append(end_label)
+        if distances[last] is not None:
+            tickvals.append(_round_float(distances[last]))
+            ticktext.append(end_label)
         path_labels.append(f"{start_label or '?'}-{end_label or '?'}")
 
-    all_frequencies = [value for row in frequencies for value in row]
+    all_frequencies = [value for row in frequencies for value in row if value is not None]
     gamma_indices = [
         index for index, position in enumerate(positions) if _same_qpoint(position, (0.0, 0.0, 0.0))
     ]
     gamma_frequencies = (
-        [_round_float(value) for value in sorted(frequencies[gamma_indices[0]])]
+        [_round_float(value) for value in sorted(v for v in frequencies[gamma_indices[0]] if v is not None)]
         if gamma_indices
         else None
     )
     negative = [value for value in all_frequencies if value < 0]
     # The lowest frequency on the path and where it occurs (the first q-point
     # where it does), as plain values: no threshold and no label.
-    lowest_index = min(range(len(frequencies)), key=lambda index: min(frequencies[index]))
-    lowest_position = positions[lowest_index]
+    finite_rows = [index for index, row in enumerate(frequencies) if any(v is not None for v in row)]
+    lowest_index = (min(finite_rows, key=lambda index: min(v for v in frequencies[index] if v is not None))
+                    if finite_rows else None)
+    lowest_position = positions[lowest_index] if lowest_index is not None else None
 
     summary = {
         "available": True,
@@ -1154,11 +1171,12 @@ def _phonon_band_structure_payload(path: str, symprec: float | None) -> tuple[di
         "discontinuities": len(gap_after),
         "labels_resolved": all(ticktext),
         "gamma_frequencies_thz": gamma_frequencies,
-        "min_frequency_thz": _round_float(min(all_frequencies)),
-        "max_frequency_thz": _round_float(max(all_frequencies)),
+        "min_frequency_thz": _round_float(min(all_frequencies)) if all_frequencies else None,
+        "max_frequency_thz": _round_float(max(all_frequencies)) if all_frequencies else None,
         "negative_frequency_values": len(negative),
         "min_frequency_q_position": lowest_position,
-        "min_frequency_q_label": _label_for_qpoint(lowest_position, labels) or None,
+        "min_frequency_q_label": (_label_for_qpoint(lowest_position, labels) or None) if lowest_position else None,
+        "non_finite_points": non_finite_points,
     }
     visualization = {
         "id": "phonon_band_structure",
@@ -1207,21 +1225,34 @@ def _phonon_dos_payload(path: str) -> tuple[dict, dict | None]:
             densities.append(float(columns[1]))
     if len(frequencies) < 2:
         raise ValueError("phonon_dos.yaml contains no phonon DOS data.")
-    _require_finite(frequencies, "phonon_dos.yaml frequencies")
-    _require_finite(densities, "phonon_dos.yaml DOS values")
+    non_finite_points: list[dict] = []
+    for index in range(len(frequencies)):
+        if not math.isfinite(frequencies[index]):
+            non_finite_points.append({"point": index, "field": "frequency"})
+            frequencies[index] = None
+            densities[index] = None  # a value without its frequency has no place on the axis
+        elif not math.isfinite(densities[index]):
+            non_finite_points.append({"point": index, "field": "dos"})
+            densities[index] = None
+    finite_frequencies = [value for value in frequencies if value is not None]
+    if not finite_frequencies:
+        raise ValueError("phonon_dos.yaml has no finite frequency.")
+    # Trapezoids between neighbouring points that both have values; a dropped point leaves a gap.
     integral = sum(
         0.5 * (densities[index] + densities[index + 1]) * (frequencies[index + 1] - frequencies[index])
         for index in range(len(frequencies) - 1)
+        if None not in (densities[index], densities[index + 1], frequencies[index], frequencies[index + 1])
     )
     summary = {
         "available": True,
         "source": os.path.basename(path),
         "method": method,
         "points": len(frequencies),
-        "frequency_min_thz": _round_float(min(frequencies)),
-        "frequency_max_thz": _round_float(max(frequencies)),
+        "frequency_min_thz": _round_float(min(finite_frequencies)),
+        "frequency_max_thz": _round_float(max(finite_frequencies)),
         "units": "states/THz per primitive cell",
         "integrated_modes": _round_float(integral, 3),
+        "non_finite_points": non_finite_points,
     }
     visualization = {
         "id": "phonon_dos",
