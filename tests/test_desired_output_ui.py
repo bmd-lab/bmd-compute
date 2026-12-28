@@ -114,20 +114,24 @@ def test_desired_output_options_are_backend_owned_and_beginner_facing():
         )
         for option in desired_outputs
     }
+    # BMD standard 3: the r2SCAN standard, PBEsol pre-relax -> r2SCAN relax ->
+    # r2SCAN static (v1.11.0: PBE relax, PBE relax, PBE static).
     assert _stage_pairs(workflows["relaxed_energy"]) == [
-        ("relax", "pbe"),
-        ("relax", "pbe"),
-        ("static", "pbe"),
+        ("relax", "pbesol"),
+        ("relax", "r2scan"),
+        ("static", "r2scan"),
     ]
     # Energy only stays a valid identifier with its single-point meaning, but is
     # not offered in the browser menu.
     assert "energy_only" not in workflows
+    # BMD standard 3: the r2SCAN static (v1.11.0: PBE static).
     assert _stage_pairs(desired_output_workflow_spec("energy_only")) == [
-        ("static", "pbe")
+        ("static", "r2scan")
     ]
+    # BMD standard 3: PBEsol pre-relax -> r2SCAN relax (v1.11.0: two PBE passes).
     assert _stage_pairs(workflows["relaxed_structure"]) == [
-        ("relax", "pbe"),
-        ("relax", "pbe"),
+        ("relax", "pbesol"),
+        ("relax", "r2scan"),
     ]
     assert _stage_pairs(workflows["electronic_dos"]) == [
         ("relax", "pbe"),
@@ -149,9 +153,14 @@ def test_desired_output_options_are_backend_owned_and_beginner_facing():
     assert workflows["custom"] is None
 
     legacy_recipes = {recipe["value"] for recipe in options["recipes"]}
-    assert {"relax_static", "double_relax", "dos", "band_structure"}.issubset(
+    # Decision A2: the PBE "Geometry Optimisation + Static Energy" and "Double
+    # Geometry Optimisation" presets were removed; the Custom BMD Standard
+    # Geometry Relaxation recipe is the PBEsol -> r2SCAN pair (v1.11.0:
+    # relax_static, double_relax, dos, band_structure).
+    assert {"geometry_relaxation", "dos", "band_structure"}.issubset(
         legacy_recipes
     )
+    assert not {"relax_static", "double_relax"} & legacy_recipes
 
 
 def test_rendered_normal_selector_uses_desired_output_not_workflow_recipes():
@@ -253,15 +262,20 @@ def test_default_desired_output_cards_keep_bmd_stage_theories_visible():
         (stage["stage_type"], stage["theory"])
         for stage in relaxed_context["selected_workflow"]["stages"]
     ] == [
-        ("relax", "pbe"),
-        ("relax", "pbe"),
+        # BMD standard 3: PBEsol -> r2SCAN (v1.11.0: two PBE passes).
+        ("relax", "pbesol"),
+        ("relax", "r2scan"),
     ]
+    # The theories now differ, so each stage names its theory (v1.11.0:
+    # "Geometry Optimisation" twice), and the stage directories are the
+    # generic stage_NN ones; relax_01/relax_02 belong to the PBE pair
+    # (v1.11.0: relax_01, relax_02).
     assert calculation_plan_from_workflow_spec(relaxed_workflow) == [
-        "Geometry Optimisation",
-        "Geometry Optimisation",
+        "Geometry Optimisation (PBEsol)",
+        "Geometry Optimisation (r2SCAN)",
     ]
-    assert workflow_stage_directories(relaxed_workflow) == ("relax_01", "relax_02")
-    assert workflow_result_stage_directory(relaxed_workflow) == "relax_02"
+    assert workflow_stage_directories(relaxed_workflow) == ("stage_01", "stage_02")
+    assert workflow_result_stage_directory(relaxed_workflow) == "stage_02"
 
     assert dos_context["selected_workflow"]["desired_output"] == "electronic_dos"
     assert [
@@ -310,9 +324,11 @@ def test_desired_output_previews_use_current_authoritative_workflows():
     structure = parse_structure(SI_POSCAR)
     expected_stage_markers = {
         "energy_only": ["ISPIN = 1", "NSW = 0"],
+        # BMD standard 3: PBEsol -> r2SCAN (v1.11.0: two PBE passes).
         "relaxed_structure": [
-            "# Stage 1 - Geometry Optimisation (PBE)",
-            "# Stage 2 - Geometry Optimisation (PBE)",
+            "# Stage 1 - Geometry Optimisation (PBEsol)",
+            "# Stage 2 - Geometry Optimisation (r2SCAN)",
+            "METAGGA = R2scan",
             "ISPIN = 1",
             "IBRION = 2",
             "ISIF = 3",
@@ -372,13 +388,27 @@ def test_relaxed_structure_workflow_construction_chains_second_relax_to_first():
         resources={"ntasks": 24},
     )
 
+    # BMD standard 3: the PBEsol -> r2SCAN pair keeps Relaxed structure's run
+    # name but has no geometry-convergence controller and generic stage
+    # directories (v1.11.0: relax_01, relax_02, geometry_convergence).
     assert flow.name == "Si-relaxed_double_relax"
-    # The adaptive geometry-convergence controller follows the final pass.
-    assert flow.metadata["bmd_stage_directories"] == ("relax_01", "relax_02", "geometry_convergence")
-    assert [job.name for job in flow.jobs] == ["relax_01", "relax_02", "geometry_convergence"]
+    assert flow.metadata["bmd_stage_directories"] == ("stage_01", "stage_02")
+    assert [job.name for job in flow.jobs] == ["stage_01", "stage_02"]
     assert flow.jobs[0].function_args == (structure,)
     second_relax_structure = flow.jobs[1].function_args[0]
     assert repr(second_relax_structure).endswith(", .structure)")
+
+    # The PBE two-pass relaxation (electronic_dos) still chains its second pass
+    # to the first and is followed by the adaptive geometry-convergence controller.
+    dos_flow = build_atomate2_flow_for_workflow_spec(
+        structure,
+        _planned(structure, desired_output_workflow_spec("electronic_dos")),
+        label="Si-dos",
+        resources={"ntasks": 24},
+    )
+    assert [job.name for job in dos_flow.jobs][:3] == ["stage_01", "stage_02", "geometry_convergence"]
+    assert dos_flow.jobs[0].function_args == (structure,)
+    assert repr(dos_flow.jobs[1].function_args[0]).endswith(", .structure)")
 
 
 def test_build_route_can_reconstruct_desired_output_without_recipe_fallback():

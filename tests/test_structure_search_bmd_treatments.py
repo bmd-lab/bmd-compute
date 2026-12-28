@@ -59,8 +59,15 @@ def _ladder(elements, counts=None):
 
 
 def _ordinary_stage_incars(structure, *, without_soc=False):
-    """INCARs of an ordinary BMD Relaxed Energy calculation of ``structure`` under the composition-level
+    """INCARs of ordinary BMD PBE calculations of ``structure`` under the composition-level
     treatments a search carries (pass 1, static), MAGMOM kept.
+
+    BMD standard 3: Relaxed Energy is now r2SCAN, while the search still mirrors BMD's PBE
+    stages (two-pass PBE relaxation, PBE static) until a later PR. Pass 1 is therefore the
+    first PBE relaxation of the Electronic DOS, and the static (and the applied treatments,
+    SOC included) the PBE static of the phase-diagram static recipe, which differs from a
+    PBE static only by stripping D3 that these 3D prototypes never get
+    (v1.11.0: pass 1 and static of Relaxed Energy, then PBE).
 
     ``without_soc``: the same calculation with every treatment BMD applies except SOC
     (what the ranking step carries); the applied treatments are still those BMD decides.
@@ -74,17 +81,27 @@ def _ordinary_stage_incars(structure, *, without_soc=False):
     from backend.calculations.registry import desired_output_workflow_spec
     from backend.generated_inputs import generated_input_stage_previews
 
-    resolved = resolve_composition_treatments(structure, desired_output_workflow_spec("relaxed_energy"))
-    workflow = resolved.resolved_workflow
-    if without_soc:
-        workflow = replace(workflow, stages=tuple(
-            replace(stage, modifiers=frozenset(m for m in stage.modifiers if m is not Modifier.SOC))
-            for stage in workflow.stages
-        ))
-    workflow = freeze_plane_wave_cutoffs(structure, workflow, potcar_functional="PBE_64")
-    previews = generated_input_stage_previews(structure, workflow, potcar_functional="PBE_64")
-    incar = lambda i: {k: incar_policy._plain(v) for k, v in dict(previews[i]["input_set"].incar).items()}  # noqa: E731
-    return incar(0), incar(2), [t.consideration_id for t in resolved.applied_treatments]
+    def stage_incar(desired_output, index):
+        base = desired_output_workflow_spec(desired_output)
+        if desired_output == "phase_diagram_static":
+            # Its stage only: the recipe's own spin guard is for full-structure plans, while the
+            # search carries element-screen spin (as v1.11.0's Relaxed Energy static did here).
+            base = replace(base, recipe=None)
+        resolved = resolve_composition_treatments(structure, base)
+        workflow = resolved.resolved_workflow
+        if without_soc:
+            workflow = replace(workflow, stages=tuple(
+                replace(stage, modifiers=frozenset(m for m in stage.modifiers if m is not Modifier.SOC))
+                for stage in workflow.stages
+            ))
+        workflow = freeze_plane_wave_cutoffs(structure, workflow, potcar_functional="PBE_64")
+        previews = generated_input_stage_previews(structure, workflow, potcar_functional="PBE_64")
+        incar = {k: incar_policy._plain(v) for k, v in dict(previews[index]["input_set"].incar).items()}
+        return incar, resolved
+
+    pass_1, _ = stage_incar("electronic_dos", 0)
+    static, resolved = stage_incar("phase_diagram_static", 0)
+    return pass_1, static, [t.consideration_id for t in resolved.applied_treatments]
 
 
 def _expected_ladder_steps(pass_1, static, elements):

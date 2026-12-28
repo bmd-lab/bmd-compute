@@ -40,6 +40,8 @@ class Purpose(_IntentEnum):
 class Theory(_IntentEnum):
     PBE = "pbe"
     R2SCAN = "r2scan"
+    # The PBEsol pre-relaxation of the r2SCAN standard (MP24PreRelaxMaker).
+    PBESOL = "pbesol"
     HSE06 = "hse06"
 
 

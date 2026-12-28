@@ -38,7 +38,22 @@ not modify workflows, generated inputs, or execution state.
 """
 
 
-POLICY_VERSION = 8
+POLICY_VERSION = 9
+# Policy v9 (r2SCAN spec PR 4, sections 4.1 and 8.1): considerations follow
+# the functional of the plan's stages. The r2SCAN standard has no Hubbard U,
+# so the DFT+U consideration is raised only when the plan has a PBE
+# Geometry Optimisation or Static Energy stage (a PBE exception: Custom PBE
+# precursors, phonons, the phase-diagram static until PR 5), the stages the
+# U rule acts on; a plan with no such stage gets none. Phonons refuse a
+# structure the U rule would treat whatever the plan: that refusal reads the
+# DFT+U evaluation itself. The dispersion considerations are raised on every
+# plan: BMD places dispersion only on PBE stages (section 4.2), and on a plan
+# with no PBE stage the consideration is shown as the r2SCAN standard's
+# stated limitation (decision C). Spin (always on) and SOC are unchanged
+# (section 4.3). The composition-level considerations of a structure search
+# are unchanged here; the search ladder moves in PR 6. Records made under
+# v1-v8 stay readable: every consideration ID is kept.
+DFT_U_ONLY_ON_PLANS_WITH_A_PBE_RELAX_OR_STATIC_FROM_VERSION = 9
 DFT_U_CONSIDERATION_ID = DFT_U_POLICY_CONSIDERATION_ID
 DFT_U_RECOMMENDED_STATUS = "recommended_for_consideration"
 DFT_U_SUPPRESSED_STATUS = "suppressed_by_d0_gate"
@@ -546,9 +561,28 @@ def _method_considerations_from_evidence(
     if soc_detections:
         considerations.append(_heavy_element_soc_consideration(soc_detections, workflow_spec))
 
-    if dft_u_evaluation is not None and dft_u_evaluation.get("mp_rule_triggered"):
+    if (
+        dft_u_evaluation is not None
+        and dft_u_evaluation.get("mp_rule_triggered")
+        and (
+            composition_only
+            or POLICY_VERSION < DFT_U_ONLY_ON_PLANS_WITH_A_PBE_RELAX_OR_STATIC_FROM_VERSION
+            or _plan_has_a_pbe_relax_or_static(workflow_spec)
+        )
+    ):
         considerations.append(_dft_u_consideration(dft_u_evaluation, workflow_spec))
     return tuple(considerations)
+
+
+def _plan_has_a_pbe_relax_or_static(workflow_spec: WorkflowSpec | None) -> bool:
+    # Policy v9. With no plan (observation only) the consideration is raised,
+    # as before v9: nothing yet says which functional the stages will use.
+    if workflow_spec is None:
+        return True
+    return any(
+        stage.theory is Theory.PBE and stage.stage_type in {StageType.RELAX, StageType.STATIC}
+        for stage in workflow_spec.stages
+    )
 
 
 def method_consideration_payload(

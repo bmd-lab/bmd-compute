@@ -511,9 +511,16 @@ def freeze_plane_wave_cutoffs(
     stages = []
     changed = False
     newly_resolved: set[int] = set()
+    from backend.calculations.r2scan_standard import implicit_job
+
     for index, stage in enumerate(workflow.stages):
-        if stage.stage_type not in _CUTOFF_STAGE_TYPES or (
-            only_missing and stage_cutoff_record(stage) is not None
+        if (
+            stage.stage_type not in _CUTOFF_STAGE_TYPES
+            # The r2SCAN standard's jobs use MP24's fixed ENCUT 680 eV from
+            # the input set; BMD's cutoff rule does not apply to them
+            # (r2SCAN spec section 2.7).
+            or implicit_job(stage) is not None
+            or (only_missing and stage_cutoff_record(stage) is not None)
         ):
             stages.append(stage)
             continue
@@ -585,6 +592,21 @@ _PROTOCOL_SUGGESTION = (
 
 def validate_stage_options(stage: StageSpec) -> None:
     options = dict(stage.options or {})
+    from backend.calculations.r2scan_standard import implicit_job
+
+    if implicit_job(stage) is not None:
+        bmd_keys = sorted(key for key in (PROTOCOL_OPTION_KEY, CUTOFF_OPTION_KEY, _CONVERGENCE_OPTION_KEY) if key in options)
+        if bmd_keys:
+            # MP24's own settings apply to the r2SCAN standard's jobs (fixed
+            # ENCUT 680 eV, EDIFFG -0.02); BMD's PBE relaxation protocol,
+            # cutoff rule and adaptive convergence would be ignored.
+            raise _validation_error(
+                "The BMD PBE geometry relaxation options do not apply to r2SCAN or PBEsol stages, "
+                "which run the r2SCAN standard's own settings.",
+                suggestion="Remove the BMD Geometry Relaxation option from this stage.",
+                code="geometry_relaxation_option_on_r2scan_standard",
+                options=bmd_keys,
+            )
     if PROTOCOL_OPTION_KEY in options:
         value = options[PROTOCOL_OPTION_KEY]
         if (

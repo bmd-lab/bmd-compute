@@ -6,7 +6,7 @@ browser, and an omitted resource in a machine-API request means Automatic.
 Explicit values are kept exactly, subject to the existing validation.
 
 The estimator lives in `backend/calculations/automatic_resources.py`. Policy
-`bmd_compute.automatic_resources`, version 3. The calibration data and the
+`bmd_compute.automatic_resources`, version 4 (v1.11.0 reproduces version 3). The calibration data and the
 script that fits it are in `reference/resource_calibration/`. The browser and the machine API
 both reach it through `main.resolve_resources_for_workflow`, which is called
 from `build_submission_state_from_structure`, so there is one authority. BMD Run
@@ -26,7 +26,7 @@ Automatic CPUs are 24, a conservative initial selection rather than a
 performance prediction. Automatic NCORE is unchanged (`NCORE = 4` on eligible
 stages).
 
-Automatic memory (version 3) is an empirical upper envelope of the measured
+Automatic memory (since version 3) is an empirical upper envelope of the measured
 job peak memory, built from the same plan-time descriptors as the walltime:
 
 ```text
@@ -45,7 +45,8 @@ the measured peak (median 1.29).
 |---|---|
 | PBE (with spin, SOC, DFT+U or D3) inside the measured range | 1.5 x M |
 | PBE outside the measured range: X above 6.2e9, P above 3.4e8, more than 64 atoms or 315 bands, or DOS/band-structure stages | 3 x M (*extrapolated*) |
-| HSE06, meta-GGA or other non-PBE; descriptors unavailable | 128 GB (*fallback*: no memory model measured) |
+| HSE06; descriptors unavailable | 128 GB (*fallback*: no memory model measured) |
+| r2SCAN and PBEsol (the r2SCAN standard, version 4) | 128 GB (*fallback*), or 1.5 x M of the PBE model for the same cell when that is larger (up to 512 GB): a meta-GGA run needs at least what PBE does |
 
 How the request is built:
 
@@ -82,7 +83,7 @@ for preview, digest and execution: INCAR, KPOINTS, POSCAR and POTCAR symbols.
 |---|---|
 | electrons | `NELECT`, or POTCAR valence (ZVAL, pymatgen POTCAR summary statistics) per species |
 | bands | `NBANDS`, or VASP's default rule (spin and SOC aware, using the INCAR MAGMOM), x1.2 for DOS and band-structure stages, rounded up to the band groups of the CPUs and NCORE |
-| k-points | irreducible k-points of the automatic mesh from spglib (symprec 1e-5). The full mesh is used with SOC, with ISYM <= 0, or with moments that differ within a species. Explicit and line-mode lists are counted. |
+| k-points | irreducible k-points of the automatic mesh from spglib (symprec 1e-5). The full mesh is used with SOC, with ISYM <= 0, or with moments that differ within a species. Explicit and line-mode lists are counted. A stage that sets `KSPACING` and writes no KPOINTS file (the r2SCAN standard) is counted on VASP's Gamma-centred mesh `N_i = max(1, ceil(|b_i| / KSPACING))` (`b_i` with the 2π factor) at 0.22 Å⁻¹, whatever the preview shows (version 4, below). |
 | FFT grid | per axis, `4 G_cut abs(a) / 2 pi` from ENCUT and the lattice lengths, rounded up to an even 2-3-5-7-smooth size |
 | other | spin, SOC, hybrid functional, DFT+U, dispersion, stage type, relaxation degrees of freedom and NSW, phonon displacement count |
 
@@ -99,6 +100,16 @@ Validation against the 2026-10-16 telemetry:
 - The descriptors reproduce the recorded grids:
   - Si2: 20 k-points, 32^3 FFT grid;
   - Si64 phonon supercell: 6 k-points, 168 bands, 96^3 FFT grid.
+
+**KSPACING stages (version 4).** The r2SCAN standard's jobs take `KSPACING`
+from the previous job's band gap at run time (`methodology.md` section 4), so
+the plan cannot know the mesh. They are sized at 0.22 Å⁻¹: the densest mesh
+atomate2's `auto_kspacing` can choose, and what it uses when the previous
+job's gap is unknown or zero. The record gives the spacing as
+`kspacing_sized_at`. Custodian's `dentet` correction can rerun a static on a
+mesh up to about 20 % denser; the r2SCAN stages are extrapolated (below),
+which covers that. Up to version 3 such stages could not be sized and got the
+72 h fallback.
 
 ### Calibrated PBE model
 
@@ -138,7 +149,7 @@ Stages outside the calibrated domain are clearly identified as conservative fall
 
 | Class | Applies to | Allowance |
 |---|---|---|
-| `extrapolated` | PBE outside the ranges above, PBE DOS or band-structure stages, meta-GGA | 2 x the model (3 x with more than 64 atoms or 315 bands, because orthogonalisation grows with the square of the bands and D does not contain it); the workflow gets at least 24 h |
+| `extrapolated` | PBE outside the ranges above, PBE DOS or band-structure stages, meta-GGA (r2SCAN) and PBEsol, sized on the PBE descriptor until the V0 validation runs measure them | 2 x the model (3 x with more than 64 atoms or 315 bands, because orthogonalisation grows with the square of the bands and D does not contain it); the workflow gets at least 24 h |
 | `hybrid_fallback` | HSE06, D <= 2e10 (the range of every completed HSE06 run) | 36 h per stage |
 | `hybrid_fallback` | HSE06, D <= 1e11 | 7 days per stage |
 | `hybrid_fallback` | HSE06 with SOC, or beyond | 21 days per stage |
@@ -171,7 +182,7 @@ It also shows the deciding memory stage and its basis.
 
 | Covered by measurements (calibrated) | Extrapolated (model with a larger margin) | Fallback (no model) |
 |---|---|---|
-| PBE static, relaxation and phonon-displacement stages up to 64 atoms, 315 bands, 9261 k-points and D 8.5e10 (walltime). Memory additionally needs X up to 6.2e9 and P up to 3.4e8. | PBE beyond those ranges (for example Si40 `energy_only` on the static k-point standard, the Si64 static, the α-Fe2O3 static on its 504-k-point mesh, the Bi2Se3 PBE+SOC static, Si216), and PBE DOS and band-structure stages | HSE06 (fixed walltime tiers, 128 GB), meta-GGA memory, and stages whose inputs cannot be sized |
+| PBE static, relaxation and phonon-displacement stages up to 64 atoms, 315 bands, 9261 k-points and D 8.5e10 (walltime). Memory additionally needs X up to 6.2e9 and P up to 3.4e8. | PBE beyond those ranges (for example a Si40 PBE static on the static k-point standard, the Si64 static, the α-Fe2O3 static on its 504-k-point mesh, the Bi2Se3 PBE+SOC static, Si216), and PBE DOS and band-structure stages | HSE06 (fixed walltime tiers, 128 GB), r2SCAN and PBEsol memory (128 GB, or the PBE model when larger), and stages whose inputs cannot be sized |
 | Measured chemistries: Si (1–64 atoms), MgO, NiO, Au (SOC), Bi2Se3 (PBE relaxation), a magnetic metal (24 atoms), a magnetic oxide (30 atoms, SOC) | | |
 
 ### Before and after (24 CPUs, everything Automatic)

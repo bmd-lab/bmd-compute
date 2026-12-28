@@ -14,6 +14,7 @@ from backend.calculations.dft_u_policy import (
     POLICY_ID as DFT_U_POLICY_ID,
     POLICY_VERSION as DFT_U_POLICY_VERSION,
     PARAMETER_SOURCE as DFT_U_PARAMETER_SOURCE,
+    evaluate_dft_u,
 )
 from backend.calculations.admission import (
     ADMISSION_POLICY_ID,
@@ -207,7 +208,14 @@ def resolve_default_treatments(
 
     normalized_base = validate_workflow_spec(base_workflow)
     payload = _method_consideration_payload(structure, workflow=normalized_base)
-    return _resolve_from_payload(normalized_base, payload, desired_output=desired_output)
+    # From method-consideration policy v9 a structure's own plan carries no
+    # DFT+U consideration, so the phonon refusal reads the rule directly.
+    return _resolve_from_payload(
+        normalized_base,
+        payload,
+        desired_output=desired_output,
+        phonon_dft_u_evaluation=evaluate_dft_u(structure),
+    )
 
 
 def resolve_composition_treatments(
@@ -245,6 +253,7 @@ def _resolve_from_payload(
     payload: Mapping[str, Any],
     *,
     desired_output: str | None,
+    phonon_dft_u_evaluation: Mapping[str, Any] | None = None,
 ) -> ResolvedDefaultWorkflow:
     phase_diagram = phase_diagram_recipe.is_phase_diagram_recipe(normalized_base.recipe)
     dimensionality = dict(
@@ -277,7 +286,7 @@ def _resolve_from_payload(
     _reject_phonons_requiring_excluded_treatments(
         normalized_base,
         consideration_ids,
-        _dft_u_evaluation(payload),
+        phonon_dft_u_evaluation if phonon_dft_u_evaluation is not None else _dft_u_evaluation(payload),
         spin_screen_elements=spin_screen_elements,
         desired_output=desired_output,
     )

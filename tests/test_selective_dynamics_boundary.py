@@ -214,7 +214,10 @@ def test_build_rejects_constrained_structures_for_every_managed_output(output, t
 
 
 def test_custom_workflow_cannot_bypass_the_boundary():
-    custom = WorkflowSpec([StageSpec(StageType.RELAX, Theory.PBE), StageSpec(StageType.STATIC, Theory.PBE)])
+    # Decision D1: a Custom PBE relax -> PBE static is now refused before the
+    # selective-dynamics check, so use the r2SCAN pair D1 accepts (v1.11.0:
+    # [PBE relax, PBE static]).
+    custom = WorkflowSpec([StageSpec(StageType.RELAX, Theory.PBESOL), StageSpec(StageType.RELAX, Theory.R2SCAN)])
     response = build(FROZEN_POSCAR, workflow="custom", workflow_spec=custom)
     assert response.status_code == 400
     assert response.context["calculation_error"]["diagnostic"]["code"] == SELECTIVE_DYNAMICS_UNSUPPORTED_CODE

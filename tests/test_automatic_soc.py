@@ -261,7 +261,7 @@ def runtime_input_set(submission_spec: dict, stage_index: int):
 
 
 @pytest.mark.parametrize(("poscar", "symbol"), [(BI_POSCAR, "Bi"), (PT_POSCAR, "Pt")])
-def test_heavy_element_static_energy_runs_pbe_static_soc_from_default_moments(poscar, symbol):
+def test_heavy_element_static_energy_runs_r2scan_static_soc_from_default_moments(poscar, symbol):
     response = build_route(poscar, workflow="energy_only")
     context = response.context
 
@@ -269,7 +269,8 @@ def test_heavy_element_static_energy_runs_pbe_static_soc_from_default_moments(po
     stages = context["selected_workflow"]["stages"]
     assert len(stages) == 1
     assert stages[0]["stage_type"] == "static"
-    assert stages[0]["theory"] == "pbe"
+    # BMD standard 3: Energy only is the r2SCAN static (v1.11.0: PBE).
+    assert stages[0]["theory"] == "r2scan"
     assert "soc" in stages[0]["modifiers"]
     # Always-on spin reaches SOC stages too (method considerations policy v8).
     assert "spin_polarized" in stages[0]["modifiers"]
@@ -307,8 +308,9 @@ def test_heavy_element_static_energy_runs_pbe_static_soc_from_default_moments(po
 
 def test_magnetic_heavy_element_structure_keeps_nonzero_soc_starting_moments():
     resolution = resolve("energy_only", FEPT_POSCAR)
+    # BMD standard 3: the r2SCAN static (v1.11.0: PBE).
     assert signature(resolution.resolved_workflow) == [
-        ("static", "pbe", ("soc", "spin_polarized")),
+        ("static", "r2scan", ("soc", "spin_polarized")),
     ]
 
     preview = preview_generated_inputs(
@@ -350,13 +352,15 @@ def test_nonmagnetic_custom_soc_uses_zero_moments_and_spin_choice_restores_them(
 def test_layered_heavy_element_static_energy_combines_soc_and_d3_on_one_stage():
     resolution = resolve("energy_only", BI2SE3_POSCAR)
 
+    # policy 9: Energy only is the r2SCAN static, which takes SOC but never
+    # D3 (dispersion is applied only to PBE relax/static stages) (v1.11.0: PBE
+    # static with dispersion, SOC and spin; options {"dispersion": dftd3-bj}).
     assert signature(resolution.resolved_workflow) == [
-        ("static", "pbe", ("dispersion", "soc", "spin_polarized")),
+        ("static", "r2scan", ("soc", "spin_polarized")),
     ]
-    assert resolution.resolved_workflow.stages[0].options == {"dispersion": {"method": "dftd3-bj"}}
+    assert "dispersion" not in resolution.resolved_workflow.stages[0].options
     assert [treatment.consideration_id for treatment in resolution.applied_treatments] == [
         "spin.always_on",
-        DISPERSION_CONSIDERATION_ID,
         SOC_CONSIDERATION_ID,
     ]
 
@@ -366,9 +370,44 @@ def test_layered_heavy_element_static_energy_combines_soc_and_d3_on_one_stage():
         resources={"ntasks": 24},
     )
     assert preview["vasp_executable"] == "vasp_ncl"
-    assert "IVDW = 12" in preview["incar"]
+    assert "IVDW" not in preview["incar"]
     assert "LSORBIT = True" in preview["incar"]
     assert magmom_components(preview["incar"]) == [0.0, 0.0, 0.6] * 15
+
+    # No automatic plan puts SOC and D3 on one stage any more; the
+    # combination is still generated for a Custom PBE static that precedes a
+    # PBE DOS (decision D1), through a non-SOC static (same D3) that restores
+    # the fixed-density chain (v1.11.0: the automatic Energy only static above).
+    custom = WorkflowSpec(
+        [
+            StageSpec(
+                StageType.STATIC,
+                Theory.PBE,
+                {Modifier.SOC, Modifier.DISPERSION, Modifier.SPIN_POLARIZED},
+                options={"dispersion": {"method": "dftd3-bj"}},
+            ),
+            StageSpec(
+                StageType.STATIC,
+                Theory.PBE,
+                {Modifier.DISPERSION},
+                options={"dispersion": {"method": "dftd3-bj"}},
+            ),
+            StageSpec(StageType.DOS, Theory.PBE),
+        ],
+        recipe="custom",
+    )
+    custom_preview = preview_generated_inputs(
+        parse_structure(BI2SE3_POSCAR), custom, resources={"ntasks": 24}
+    )
+    assert [item["executable"] for item in custom_preview["vasp_executables"]] == [
+        "vasp_ncl",
+        "vasp_std",
+        "vasp_std",
+    ]
+    soc_d3_stage = custom_preview["incar"].split("# Stage ")[1]
+    assert "IVDW = 12" in soc_d3_stage
+    assert "LSORBIT = True" in soc_d3_stage
+    assert magmom_components(soc_d3_stage) == [0.0, 0.0, 0.6] * 15
 
     validate_workflow_spec(
         WorkflowSpec(
@@ -594,10 +633,16 @@ def test_relaxed_structure_keeps_relaxations_non_soc_and_reports_it():
 
 
 def test_custom_workflow_is_not_given_automatic_soc():
-    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)], recipe="custom")
+    # Decision D1: a Custom PBE static must precede a PBE DOS (v1.11.0: a lone
+    # Custom PBE static, now refused).
+    workflow = WorkflowSpec(
+        [StageSpec(StageType.STATIC, Theory.PBE), StageSpec(StageType.DOS, Theory.PBE)],
+        recipe="custom",
+    )
     response = build_route(BI_POSCAR, workflow="custom", workflow_spec=workflow)
 
     assert response.context["selected_workflow"]["stages"][0]["modifiers"] == []
+    assert response.context["selected_workflow"]["stages"][1]["modifiers"] == []
     soc = considerations_by_id(response.context)[SOC_CONSIDERATION_ID]
     assert soc["automatic_application_state"] == AUTOMATIC_APPLICATION_ADVISORY
     assert "LSORBIT" not in response.context["generated_inputs"]["incar"]

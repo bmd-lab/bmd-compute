@@ -31,9 +31,17 @@ HSE06_SUPPORTED_STAGES = frozenset(
     }
 )
 
+# The r2SCAN standard's jobs (MP24, r2SCAN spec section 2.3): an r2SCAN
+# relaxation and static, and the PBEsol pre-relaxation. Nothing else is
+# offered at these theories.
+R2SCAN_SUPPORTED_STAGES = frozenset({CalculationStage.RELAX, CalculationStage.STATIC})
+PBESOL_SUPPORTED_STAGES = frozenset({CalculationStage.RELAX})
+
 _THEORY_DEFAULT_POTCAR_FUNCTIONAL = {
     Theory.PBE: "PBE_64",
     Theory.HSE06: "PBE_64",
+    Theory.R2SCAN: "PBE_64",
+    Theory.PBESOL: "PBE_64",
 }
 
 _PURPOSE_STAGES = {
@@ -113,6 +121,10 @@ def theory_supported_stages(theory: Theory | str) -> frozenset[CalculationStage]
         return frozenset(CalculationStage)
     if normalized is Theory.HSE06:
         return HSE06_SUPPORTED_STAGES
+    if normalized is Theory.R2SCAN:
+        return R2SCAN_SUPPORTED_STAGES
+    if normalized is Theory.PBESOL:
+        return PBESOL_SUPPORTED_STAGES
 
     return frozenset()
 

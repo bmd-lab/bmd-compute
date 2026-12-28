@@ -31,6 +31,7 @@ from backend.calculations.models import Modifier, StageType, Theory
 from backend.calculations.registry import desired_output_workflow_spec
 from backend.generated_inputs import preview_generated_inputs
 from backend.structure_dimensionality import observe_structure_dimensionality
+from conftest import planned
 
 
 # --- model structures -------------------------------------------------------
@@ -244,8 +245,10 @@ def test_molecular_components_are_whole_molecules():
 
 # --- considerations ---------------------------------------------------------
 
-def test_policy_version_is_8_and_keeps_the_v7_zero_dimensional_rule():
-    assert POLICY_VERSION == 8  # v7 added the 0D rule; v8 made spin always on
+def test_policy_version_is_9_and_keeps_the_v7_zero_dimensional_rule():
+    # v7 added the 0D rule; v8 made spin always on; v9 (r2SCAN switch) limits
+    # D3 to PBE relax/static stages (v1.11.0: policy 8).
+    assert POLICY_VERSION == 9
 
 
 @pytest.mark.parametrize(
@@ -281,7 +284,8 @@ def test_zero_dimensional_consideration_records_trigger_references_and_limitatio
     assert trigger["method"]["id"] == "pymatgen.crystalnn_larsen_dimensionality"
     assert "molecular solid" in consideration.reason
     assert "Consider enabling a dispersion correction" in consideration.reason
-    assert consideration.policy_source["policy_version"] == 8
+    # policy 9: version bump, the 0D rule is unchanged (v1.11.0: 8).
+    assert consideration.policy_source["policy_version"] == 9
     assert consideration.policy_source["rule_id"] == (
         DISPERSION_ZERO_DIMENSIONAL_CONNECTIVITY_CONSIDERATION_ID
     )
@@ -314,7 +318,10 @@ def test_two_dimensional_consideration_is_unchanged_apart_from_the_policy_versio
 
 # --- automatic D3 in BMD-managed Desired Outputs ----------------------------
 
-def _resolve(structure, desired_output="relaxed_energy"):
+# BMD standard 3: D3 is applied only to PBE relax/static stages, so the
+# r2SCAN Relaxed Energy never takes it; the default is the electronic DOS,
+# whose two PBE relaxations still do (v1.11.0: relaxed_energy).
+def _resolve(structure, desired_output="electronic_dos"):
     return resolve_default_treatments(
         structure,
         desired_output_workflow_spec(desired_output),
@@ -331,7 +338,9 @@ def _pbe_d3_stages(workflow):
     ]
 
 
-@pytest.mark.parametrize("desired_output", ["relaxed_structure", "relaxed_energy"])
+# BMD standard 3: the PBE relaxations of the DOS and band structure outputs
+# (v1.11.0: relaxed_structure, relaxed_energy, now r2SCAN without D3).
+@pytest.mark.parametrize("desired_output", ["electronic_dos", "electronic_band_structure"])
 @pytest.mark.parametrize(
     ("factory", "consideration_id"),
     [(alpha_n2, DISPERSION_ZERO_DIMENSIONAL_CONSIDERATION_ID),
@@ -374,15 +383,19 @@ def test_d3_is_not_applied_to_three_or_one_dimensional_structures(factory):
 
 def test_zero_dimensional_d3_reaches_the_generated_incar():
     structure = alpha_n2()
-    result = _resolve(structure, "energy_only")
+    # BMD standard 3: D3 reaches the PBE relaxations of the electronic DOS
+    # (v1.11.0: the energy_only PBE static, now r2SCAN without D3).
+    result = _resolve(structure, "electronic_dos")
 
-    preview = preview_generated_inputs(structure, result.resolved_workflow, resources={"ntasks": 24})
+    preview = preview_generated_inputs(
+        structure, planned(structure, result.resolved_workflow), resources={"ntasks": 24}
+    )
     assert "IVDW = 12" in preview["incar"]
 
     silicon_structure = silicon()
     silicon_preview = preview_generated_inputs(
         silicon_structure,
-        _resolve(silicon_structure, "energy_only").resolved_workflow,
+        planned(silicon_structure, _resolve(silicon_structure, "electronic_dos").resolved_workflow),
         resources={"ntasks": 24},
     )
     assert "IVDW" not in silicon_preview["incar"]

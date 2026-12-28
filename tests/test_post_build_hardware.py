@@ -33,7 +33,14 @@ def _request(path):
     return Request({"type": "http", "method": "POST", "path": path, "headers": []})
 
 
-def _build(*, workflow="energy_only", workflow_spec_json=None, cpus="", memory_gb="", walltime="", queue=None):
+# The hardware cases need a single PBE static sized by the measured PBE
+# envelope. BMD standard 3: energy_only is the r2SCAN static (128 GB memory
+# fallback, 24 h extrapolated-workflow floor), so the default build is the PBE
+# phase-diagram static (v1.11.0: energy_only, a PBE static then).
+DEFAULT_WORKFLOW = "phase_diagram_static"
+
+
+def _build(*, workflow=DEFAULT_WORKFLOW, workflow_spec_json=None, cpus="", memory_gb="", walltime="", queue=None):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return main.build_workflow(
@@ -149,7 +156,10 @@ def test_successful_build_shows_three_recommended_values_and_nothing_else():
     # Recalculated from the BMD Standard Geometry Relaxation stage descriptors
     # (ENCUT 550 eV with the SYNTHETIC test metadata; two relaxation passes).
     # Worst case including the adaptive geometry convergence (probe, refinement, probe).
-    [("relaxed_structure", "4 hours 45 min"), ("phonons", "7 hours 15 min"), ("electronic_band_structure", "3 days 5 hours")],
+    # BMD standard 3: relaxed_structure is the PBEsol -> r2SCAN pair, sized as
+    # extrapolated stages and so held at the 24 h extrapolated-workflow floor
+    # (automatic resources 4; v1.11.0: "4 hours 45 min" for the PBE two-pass).
+    [("relaxed_structure", "24 hours"), ("phonons", "7 hours 15 min"), ("electronic_band_structure", "3 days 5 hours")],
 )
 def test_summary_shows_the_resolved_values_for_each_workflow(workflow, walltime):
     context = _build(workflow=workflow).context
@@ -249,7 +259,7 @@ def test_prepare_cannot_use_resources_that_were_not_approved(monkeypatch, posted
             submission_attempt_id=identity["attempt_id"],
             submission_identity_token=identity["identity_token"],
             workflow_spec_json=None,
-            workflow="energy_only",
+            workflow=DEFAULT_WORKFLOW,
             method=None,
             planned_resources=built["selected_resources"]["planned_token"],
             **posted,

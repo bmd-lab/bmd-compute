@@ -45,7 +45,10 @@ ADVERSARIAL_VALUES = [
 
 
 def _flow_spec():
-    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)])
+    # Decision D1 refuses a Custom PBE static with no PBE analysis after it,
+    # so the browser routes below would never reach submission; the r2SCAN
+    # static is the standard single static (v1.11.0: PBE static).
+    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.R2SCAN)])
     return {
         "workflow": "static",
         "workflow_spec": workflow.to_dict(),
@@ -113,7 +116,7 @@ def test_browser_created_at_cannot_control_prepared_submission(monkeypatch, payl
         structure=POSCAR,
         fmt="poscar",
         purpose="static",
-        theory="pbe",
+        theory="r2scan",
         modifiers=None,
         cpus="24",
         memory_gb="128",
@@ -148,7 +151,7 @@ def test_browser_created_at_cannot_control_submitted_submission(monkeypatch):
         structure=POSCAR,
         fmt="poscar",
         purpose="static",
-        theory="pbe",
+        theory="r2scan",
         modifiers=None,
         cpus="24",
         memory_gb="128",

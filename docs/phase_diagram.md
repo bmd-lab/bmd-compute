@@ -43,7 +43,9 @@ relaxed a structure (GGA, GGA+U or r2SCAN geometries are all accepted). The
 
 1. **Unlock.** Phase diagram is locked for a compound until it has a completed
    BMD calculation whose workflow includes the BMD Standard Geometry
-   Relaxation (for example Relaxed Energy or Relaxed structure). The user
+   Relaxation (for example Electronic density of states; from BMD standard 3
+   Relaxed Energy and Relaxed structure are the r2SCAN standard and do not
+   unlock it while the phase-diagram static is PBE, until spec PR 5). The user
    starts from that job ID (`/phase-diagram`, or the link on the finished
    relaxation's results). The final relaxed structure (CONTCAR of the last
    relaxation, or of the geometry the adaptive convergence accepted) is used

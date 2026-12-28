@@ -89,9 +89,19 @@ def _plan(structure, desired_output=RECIPE):
 
 
 def _final_incar(plan):
+    return _stage_incar(plan, -1)
+
+
+def _stage_incar(plan, index):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return dict(plan_stage_previews(plan)[-1]["input_set"].incar)
+        return dict(plan_stage_previews(plan)[index]["input_set"].incar)
+
+
+# BMD standard 3: the ordinary plan that still takes D3 is the electronic DOS,
+# whose two PBE relaxations get it; Relaxed Energy is now r2SCAN and never
+# does (v1.11.0: relaxed_energy, PBE throughout).
+ORDINARY_D3 = "electronic_dos"
 
 
 def _assert_no_dispersion(plan):
@@ -115,8 +125,10 @@ def test_recipe_is_a_hidden_single_static_desired_output():
     assert [stage.stage_type.value for stage in workflow.stages] == ["static"]
     assert RECIPE in BROWSER_HIDDEN_DESIRED_OUTPUTS
     assert RECIPE not in {option["value"] for option in _desired_output_options()}
-    # A workflow identified by stage shape alone is still energy_only.
-    assert desired_output_from_workflow_spec(workflow) == "energy_only"
+    # BMD standard 3: energy_only is now an r2SCAN static, so a lone PBE static
+    # identified by stage shape alone is this recipe (v1.11.0: energy_only).
+    assert desired_output_from_workflow_spec(workflow) == RECIPE
+    assert desired_output_from_workflow_spec(desired_output_workflow_spec("energy_only")) == "energy_only"
 
 
 # --- spin ------------------------------------------------------------------------
@@ -218,9 +230,10 @@ def test_low_dimensional_phases_get_no_dispersion(name, build, dimension):
 
 
 def test_the_2d_trigger_is_removed_and_recorded():
-    ordinary = _plan(_graphite(), "relaxed_energy")
+    ordinary = _plan(_graphite(), ORDINARY_D3)
     assert any(Modifier.DISPERSION in stage.modifiers for stage in ordinary.workflow_spec.stages)
-    assert int(_final_incar(ordinary)["IVDW"]) == 12
+    # The first PBE relaxation (v1.11.0: the final stage of relaxed_energy).
+    assert int(_stage_incar(ordinary, 0)["IVDW"]) == 12
     policy = _assert_no_dispersion(_plan(_graphite()))
     assert policy["dispersion"]["removed_triggers"] == [TWO_D]
     assert policy["dispersion"]["removed_from_stages"] == [1]
@@ -250,7 +263,7 @@ def forced_triggers(monkeypatch):
     [("0D molecular O2", _molecular_o2), ("1D chain", _chain), ("2D graphite", _graphite), ("3D Cu", lambda: _fcc("Cu", 3.61))],
 )
 def test_no_dispersion_even_when_every_trigger_fires(forced_triggers, name, build):
-    ordinary = _plan(build(), "relaxed_energy")
+    ordinary = _plan(build(), ORDINARY_D3)
     # The forced triggers really do add D3 to ordinary workflows...
     assert any(Modifier.DISPERSION in stage.modifiers for stage in ordinary.workflow_spec.stages)
     # ...and the phase-diagram static removes it, recording both triggers.
@@ -261,7 +274,7 @@ def test_no_dispersion_even_when_every_trigger_fires(forced_triggers, name, buil
 def test_the_zero_dimensional_trigger_is_removed_and_recorded():
     """#101 (now on main) adds D3 for 0D structures under its own consideration ID."""
 
-    ordinary = _plan(_molecular_o2(), "relaxed_energy")
+    ordinary = _plan(_molecular_o2(), ORDINARY_D3)
     applied = ordinary.submission_spec["flow_spec"]["automatic_treatments"]["applied_treatments"]
     assert ZERO_D in [t["consideration_id"] for t in applied]
     assert any(Modifier.DISPERSION in stage.modifiers for stage in ordinary.workflow_spec.stages)

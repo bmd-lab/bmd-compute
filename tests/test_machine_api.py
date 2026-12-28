@@ -463,10 +463,14 @@ def test_valid_poscar_request_returns_the_bounded_plan_contract(client, tokens):
         "walltime": "manual",
     }
     stage = payload["scientific_inputs"]["stages"][0]
-    assert stage["stage_type"] == "static" and stage["theory"] == "pbe"
+    # BMD standard 3: energy_only is the r2SCAN static (v1.11.0: PBE).
+    assert stage["stage_type"] == "static" and stage["theory"] == "r2scan"
     assert stage["vasp_executable"] == "vasp_std"
     assert stage["potcar_symbols"] == ["Si"]
-    assert stage["kpoints"]["num_kpts"] == 0
+    # MP24StaticSet samples k-space by KSPACING (0.22 with no previous job), so
+    # no KPOINTS file is written (v1.11.0: an automatic KPOINTS with num_kpts 0).
+    assert stage["kpoints"] is None
+    assert stage["incar"]["settings"]["KSPACING"] == 0.22
     assert payload["policies"]["new_calculation_admission"]["version"] >= 1
 
 
@@ -563,9 +567,19 @@ PARITY_CASES = {
     "hse06_dos_without_soc": (SI_POSCAR, "electronic_dos", None),
     "hse06_dos_soc_omitted": (BI2SE3_POSCAR, "electronic_dos", None),
     "hse06_band_structure_soc_omitted": (BI2SE3_POSCAR, "electronic_band_structure", None),
-    "pbe_dft_u": (NIO_POSCAR, "energy_only", None),
-    "custom_pbe_soc": (SI_POSCAR, None, {"stages": [custom_stage("static", "pbe", ["soc"])]}),
-    "custom_hse06": (SI_POSCAR, None, {"stages": [custom_stage("relax", "pbe"), custom_stage("static", "hse06")]}),
+    # Policy 9: the r2SCAN energy_only takes no +U, so DFT+U parity uses the PBE
+    # phase-diagram static (v1.11.0: energy_only).
+    "pbe_dft_u": (NIO_POSCAR, "phase_diagram_static", None),
+    # D1: a Custom PBE static must precede a PBE DOS/band/phonon, none of which
+    # takes SOC, so the Custom SOC static is r2SCAN (v1.11.0: custom_pbe_soc, a PBE static).
+    "custom_r2scan_soc": (SI_POSCAR, None, {"stages": [custom_stage("static", "r2scan", ["soc"])]}),
+    # D1: the relaxation before the Custom HSE06 static is the PBEsol -> r2SCAN
+    # pair (v1.11.0: one PBE relaxation).
+    "custom_hse06": (
+        SI_POSCAR,
+        None,
+        {"stages": [custom_stage("relax", "pbesol"), custom_stage("relax", "r2scan"), custom_stage("static", "hse06")]},
+    ),
     "pbe_phonons": (SI_POSCAR, "phonons", None),
     "pbe_relaxed_energy": (SI_POSCAR, "relaxed_energy", None),
     "pbe_relaxed_energy_d3_soc": (BI2SE3_POSCAR, "relaxed_energy", None),
@@ -658,8 +672,17 @@ def test_admission_regression_guard_applies_to_the_api_too(client, tokens, monke
     "custom",
     [
         {"stages": [custom_stage("static", "hse06", ["soc"])]},
-        {"stages": [custom_stage("relax", "pbe"), custom_stage("static", "hse06", ["soc"])]},
-        {"stages": [custom_stage("relax", "pbe"), custom_stage("static", "hse06", ["soc"]), custom_stage("dos", "hse06", ["soc"])]},
+        # D1 refuses a Custom PBE relaxation before HSE06 first, so the
+        # precursor is the PBEsol -> r2SCAN pair (v1.11.0: a PBE relaxation).
+        {"stages": [custom_stage("relax", "pbesol"), custom_stage("relax", "r2scan"), custom_stage("static", "hse06", ["soc"])]},
+        {
+            "stages": [
+                custom_stage("relax", "pbesol"),
+                custom_stage("relax", "r2scan"),
+                custom_stage("static", "hse06", ["soc"]),
+                custom_stage("dos", "hse06", ["soc"]),
+            ]
+        },
     ],
 )
 def test_hse06_soc_is_not_admitted(client, tokens, custom):
@@ -671,7 +694,9 @@ def test_hse06_soc_is_not_admitted(client, tokens, custom):
 
 
 def test_pbe_soc_is_admitted_and_runs_vasp_ncl(client, tokens):
-    response = post_plan(client, tokens["plan"], plan_body(BI2SE3_POSCAR))
+    # BMD standard 3: the PBE static that takes SOC is the phase-diagram static
+    # (v1.11.0: energy_only, now the r2SCAN static).
+    response = post_plan(client, tokens["plan"], plan_body(BI2SE3_POSCAR, desired_output="phase_diagram_static"))
     assert response.status_code == 200
     stage = response.json()["workflow"]["stages"][0]
     assert stage["theory"] == "pbe" and "soc" in stage["modifiers"]
@@ -724,12 +749,15 @@ def test_heavy_element_band_structure_keeps_hse06_and_records_the_soc_omission(c
 
 
 def test_automatic_dft_u_record_is_preserved(client, tokens):
+    # No U (method considerations policy 9, r2SCAN spec PR 4): the plan is the
+    # r2SCAN standard, which has no +U, so it carries no DFT+U record, no
+    # LDAU and no frozen parameters. v1.11.0 reproduces the PBE+U plan.
     payload = post_plan(client, tokens["plan"], plan_body(NIO_POSCAR)).json()
-    record = payload["automatic_treatments"]["dft_u"]
-    assert record is not None
-    stage = payload["scientific_inputs"]["stages"][0]
-    assert stage["incar"]["settings"].get("LDAU") is True
-    assert payload["workflow"]["stages"][0]["options"], "frozen DFT+U parameters travel with the stage"
+    assert payload["automatic_treatments"]["dft_u"] is None
+    for stage in payload["scientific_inputs"]["stages"]:
+        assert stage["incar"]["settings"].get("LDAU") is not True
+    for stage in payload["workflow"]["stages"]:
+        assert "dft_u" not in (stage.get("options") or {})
 
 
 # ----------------------------------------------------------------- 6. plan digest
@@ -778,7 +806,9 @@ def test_plan_digest_is_deterministic_across_requests_and_poscar_comments(client
         {"resources": {"walltime": "24:00:00"}},
         {"desired_output": "relaxed_structure"},
         {"structure": SI_POSCAR.replace("0.25 0.25 0.25", "0.26 0.25 0.25")},
-        {"custom": {"stages": [custom_stage("static", "pbe", ["soc"])]}},
+        # D1: a lone Custom PBE static is refused, so the Custom variant is the
+        # r2SCAN static with SOC (v1.11.0: a PBE static with SOC).
+        {"custom": {"stages": [custom_stage("static", "r2scan", ["soc"])]}},
     ],
 )
 def test_meaningful_changes_alter_the_plan_digest(client, tokens, variant):
@@ -1082,9 +1112,11 @@ def test_non_phonon_digest_material_is_unchanged(desired_output):
         previews = plan_stage_previews(plan)
     base = {"index", "vasp_executable", "incar", "kpoints_text", "poscar_sha256", "potcar_symbols"}
     for stage, preview in zip(plan_digest_module.stage_input_material(previews), previews):
-        # Geometry Optimisation stages also carry the relaxation methodology
+        # PBE Geometry Optimisation stages also carry the relaxation methodology
         # (BMD Standard Geometry Relaxation); no other stage gains material.
-        if preview["stage_spec"].stage_type.value == "relax":
+        # BMD standard 3: the r2SCAN-standard relaxations (PBEsol, r2SCAN) have
+        # no geometry_relaxation option (v1.11.0: every relax stage was PBE).
+        if preview["stage_spec"].stage_type.value == "relax" and preview["stage_spec"].theory.value == "pbe":
             assert set(stage) == base | {"geometry_relaxation"}
         else:
             assert set(stage) == base

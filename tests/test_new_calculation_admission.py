@@ -61,17 +61,20 @@ HSE06_SOC_CUSTOM_WORKFLOWS = {
     "hse06_static_soc": custom_json(
         StageSpec(StageType.STATIC, Theory.HSE06, {Modifier.SOC}),
     ),
-    "pbe_relax_hse06_static_soc": custom_json(
-        StageSpec(StageType.RELAX, Theory.PBE),
+    # Decision D1 refuses a Custom PBE relaxation with no PBE DOS/band/phonon
+    # after it before admission runs, which would mask the HSE06 + SOC refusal;
+    # the chains below start from an r2SCAN relaxation (v1.11.0: PBE relax).
+    "r2scan_relax_hse06_static_soc": custom_json(
+        StageSpec(StageType.RELAX, Theory.R2SCAN),
         StageSpec(StageType.STATIC, Theory.HSE06, {Modifier.SOC}),
     ),
     "hse06_soc_dos_chain": custom_json(
-        StageSpec(StageType.RELAX, Theory.PBE),
+        StageSpec(StageType.RELAX, Theory.R2SCAN),
         StageSpec(StageType.STATIC, Theory.HSE06, {Modifier.SOC}),
         StageSpec(StageType.DOS, Theory.HSE06, {Modifier.SOC}),
     ),
     "hse06_soc_band_chain": custom_json(
-        StageSpec(StageType.RELAX, Theory.PBE),
+        StageSpec(StageType.RELAX, Theory.R2SCAN),
         StageSpec(StageType.STATIC, Theory.HSE06, {Modifier.SOC}),
         StageSpec(StageType.BAND_STRUCTURE, Theory.HSE06, {Modifier.SOC}),
     ),
@@ -322,8 +325,12 @@ def test_admission_runs_after_automatic_treatments_are_resolved(monkeypatch):
 @pytest.mark.parametrize(
     "values",
     [
-        {"workflow": "custom", "workflow_spec_json": custom_json(StageSpec(StageType.STATIC, Theory.PBE, {Modifier.SOC}))},
-        {"purpose": "static", "theory": "pbe", "modifiers": ["soc"]},
+        # Decision D1 refuses a standalone Custom PBE SOC static, and no Custom
+        # PBE SOC static chain is valid (a PBE DOS or band structure cannot take
+        # SOC, and one without SOC cannot restart from an SOC density). The PBE
+        # + SOC static that remains is the managed phase_diagram_static of a
+        # heavy-element structure (v1.11.0: Custom [PBE static + SOC], Si).
+        {"workflow": "phase_diagram_static", "structure": soc_cases.BI_POSCAR},
     ],
 )
 def test_pbe_soc_static_remains_supported_and_runs_vasp_ncl(values):
@@ -339,6 +346,16 @@ def test_pbe_soc_static_remains_supported_and_runs_vasp_ncl(values):
     assert stage["custodian_vasp_job_kwargs"] == {"auto_gamma": False}
 
 
+def test_legacy_purpose_fields_meet_decision_d1():
+    # The legacy purpose/theory fields name a Custom workflow, so a lone PBE
+    # SOC static is refused as in the stage JSON (decision D1). v1.11.0 built
+    # it (this was the second case of the test above).
+    response = build(purpose="static", theory="pbe", modifiers=["soc"])
+
+    assert response.status_code == 400
+    assert response.context["calculation_error"]["diagnostic"]["code"] == "custom_pbe_stage_without_pbe_analysis"
+
+
 def test_pbe_soc_static_prepares_through_the_remote_boundary(monkeypatch):
     identity = valid_identity()
     prepared = []
@@ -349,11 +366,10 @@ def test_pbe_soc_static_prepares_through_the_remote_boundary(monkeypatch):
         or main.remembered_successful_preparation(submission_spec),
     )
 
-    response = prepare(
-        identity,
-        workflow="custom",
-        workflow_spec_json=custom_json(StageSpec(StageType.STATIC, Theory.PBE, {Modifier.SOC})),
-    )
+    # Decision D1: the PBE + SOC static that remains is the managed
+    # phase_diagram_static of a heavy-element structure (v1.11.0: Custom
+    # [PBE static + SOC], Si).
+    response = prepare(identity, workflow="phase_diagram_static", structure=soc_cases.BI_POSCAR)
 
     assert response.status_code == 200
     assert len(prepared) == 1

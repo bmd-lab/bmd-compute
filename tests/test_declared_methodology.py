@@ -58,6 +58,13 @@ RELAX_PASS_1 = {"EDIFF": 1e-6, "EDIFFG": -0.01}
 RELAX_PASS_2 = {"EDIFF": 1e-7, "EDIFFG": -0.001}
 PBE_STATIC = {"ENCUT": 620, "ALGO": "Normal", "ISMEAR": -5, "SIGMA": 0.05, "NEDOS": 4001, "LORBIT": 11}
 HSE06 = {"LHFCALC": True, "AEXX": 0.25, "HFSCREEN": 0.2}
+# The r2SCAN standard (BMD standard 3; methodology.md section 3): the MP24 sets' values.
+MP24_COMMON = {
+    "ENCUT": 680, "ENAUG": 1360, "EDIFF": 1e-5, "ALGO": "Normal", "PREC": "Accurate", "LREAL": False,
+    "LASPH": True, "LMIXTAU": True, "LMAXMIX": 6, "NELM": 200, "SIGMA": 0.05, "KSPACING": 0.22,
+}
+MP24_RELAX = {**MP24_COMMON, "IBRION": 2, "ISIF": 3, "EDIFFG": -0.02, "NSW": 99, "ISMEAR": 0}
+MP24_STATIC = {**MP24_COMMON, "NSW": 0, "ISMEAR": -5, "LELF": True, "KPAR": 1}
 HSE06_STATIC = {**HSE06, "ENCUT": 620, "ALGO": "Damped", "TIME": 0.4, "PRECFOCK": "Accurate", "ISMEAR": 0, "SIGMA": 0.05}
 HSE06_DOS = {**HSE06, "ENCUT": 620, "ALGO": "Normal", "PRECFOCK": "Fast", "ISMEAR": -5, "NEDOS": 4001, "NELMIN": 5}
 HSE06_BAND = {**HSE06, "ENCUT": 620, "ALGO": "Normal", "PRECFOCK": "Fast", "ISMEAR": 0, "SIGMA": 0.01, "NELMIN": 5}
@@ -99,9 +106,10 @@ def custom(*stage_specs):
 @pytest.mark.parametrize(
     ("desired_output", "sequence"),
     [
-        ("energy_only", [("static", "pbe")]),
-        ("relaxed_structure", [("relax", "pbe"), ("relax", "pbe")]),
-        ("relaxed_energy", [("relax", "pbe"), ("relax", "pbe"), ("static", "pbe")]),
+        # BMD standard 3: the r2SCAN standard's jobs (v1.11.0 ran PBE here).
+        ("energy_only", [("static", "r2scan")]),
+        ("relaxed_structure", [("relax", "pbesol"), ("relax", "r2scan")]),
+        ("relaxed_energy", [("relax", "pbesol"), ("relax", "r2scan"), ("static", "r2scan")]),
         ("electronic_dos", [("relax", "pbe"), ("relax", "pbe"), ("static", "hse06"), ("dos", "hse06")]),
         (
             "electronic_band_structure",
@@ -145,8 +153,10 @@ def _resolved_previews(structure, desired_output):
 def test_two_dimensional_structure_gets_automatic_d3_bj_on_pbe_relax_and_static_only():
     structure = sns2_structure()  # layered SnS2: two-dimensional bonded connectivity
 
+    # The r2SCAN standard takes no dispersion correction (method considerations
+    # policy 9, decision C); v1.11.0 gave the PBE Energy only IVDW = 12.
     (static,) = _resolved_previews(structure, "energy_only")
-    assert static["input_set"].incar["IVDW"] == 12
+    assert "IVDW" not in static["input_set"].incar
 
     first_pass, relax, hse_static, dos = _resolved_previews(structure, "electronic_dos")
     assert first_pass["input_set"].incar["IVDW"] == 12
@@ -188,11 +198,26 @@ def test_d3_bj_is_ivdw_12_and_d3_zero_damping_is_ivdw_11():
 
 
 def test_pbe_relaxation_and_static():
-    first_pass, final_pass = stages(SI, desired_output_workflow_spec("relaxed_structure"))
+    # From BMD standard 3 the PBE relaxation is the declared PBE exceptions'
+    # (here the HSE06 DOS's) and the PBE static the phase-diagram static's;
+    # v1.11.0 checked them on Relaxed structure and Energy only.
+    first_pass, final_pass, _, _ = stages(SI, desired_output_workflow_spec("electronic_dos"))
     assert_incar(first_pass["input_set"].incar, {**RELAX_COMMON, **PBE_RELAX, **RELAX_PASS_1, "ISPIN": 1})
     assert_incar(final_pass["input_set"].incar, {**RELAX_COMMON, **PBE_RELAX, **RELAX_PASS_2, "ISPIN": 1})
-    (static,) = stages(SI, desired_output_workflow_spec("energy_only"))
+    (static,) = stages(SI, desired_output_workflow_spec("phase_diagram_static"))
     assert_incar(static["input_set"].incar, {**COMMON, **PBE_STATIC, "NSW": 0, "ISPIN": 1})
+
+
+def test_r2scan_standard_stages():
+    pre_relax, relax, static = stages(SI, desired_output_workflow_spec("relaxed_energy"))
+    assert_incar(pre_relax["input_set"].incar, {**MP24_RELAX, "GGA": "Ps"})
+    assert "METAGGA" not in pre_relax["input_set"].incar
+    assert_incar(relax["input_set"].incar, {**MP24_RELAX, "METAGGA": "R2scan"})
+    assert_incar(static["input_set"].incar, {**MP24_STATIC, "METAGGA": "R2scan"})
+    for preview in (pre_relax, relax, static):
+        assert preview["input_set"].kpoints is None  # VASP builds the mesh from KSPACING
+        for key in ("LDAU", "IVDW", "ADDGRID"):
+            assert key not in preview["input_set"].incar, key
 
 
 def test_ions_only_relaxation_uses_isif_2():
@@ -271,15 +296,32 @@ def test_band_structure_paths():
 def test_potcars_follow_the_pinned_atomate2_mapping_with_pbe_64():
     from atomate2.vasp.sets.base import _BASE_VASP_SET
 
+    # The PBE stages of the declared exceptions (here the phase-diagram
+    # static; v1.11.0 checked Energy only) keep atomate2's mapping.
     for structure, expected in ((NIO, {"Ni": "Ni", "O": "O"}), (TIO2, {"Ti": "Ti_sv", "O": "O"})):
-        (preview,) = stages(structure, desired_output_workflow_spec("energy_only"))
+        (preview,) = stages(structure, desired_output_workflow_spec("phase_diagram_static"))
         input_set = preview["input_set"]
         mapping = dict(zip(input_set.poscar.site_symbols, str(input_set.potcar).split()))
         assert mapping == expected
         assert mapping == {element: _BASE_VASP_SET["POTCAR"][element] for element in mapping}
-    potcar = build_route(NIO, workflow="energy_only").context["submission_spec"]["potcar"]
+    potcar = build_route(NIO, workflow="phase_diagram_static").context["submission_spec"]["potcar"]
     assert potcar["functional"] == "PBE_64"
     assert potcar["symbols"] == ["Ni", "O"]
+
+
+def test_r2scan_standard_potcars_are_the_mp24_mapping_on_pbe_64():
+    from pymatgen.io.vasp.sets import MP24RelaxSet
+
+    mp24 = MP24RelaxSet().CONFIG["POTCAR"]
+    for structure, expected in ((NIO, {"Ni": "Ni_pv", "O": "O"}), (TIO2, {"Ti": "Ti_pv", "O": "O"})):
+        (preview,) = stages(structure, desired_output_workflow_spec("energy_only"))
+        input_set = preview["input_set"]
+        mapping = dict(zip(input_set.poscar.site_symbols, str(input_set.potcar).split()))
+        assert mapping == expected
+        assert mapping == {element: mp24[element] for element in mapping}
+    potcar = build_route(NIO, workflow="energy_only").context["submission_spec"]["potcar"]
+    assert potcar["functional"] == "PBE_64"
+    assert potcar["symbols"] == ["Ni_pv", "O"]
 
 
 # --- 6. Starting magnetic moments -----------------------------------------------------------------

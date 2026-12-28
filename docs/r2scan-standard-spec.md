@@ -446,12 +446,26 @@ dispersion correction. All five steps read the MP24 POTCAR file.
 
 ### 4.1 DFT+U: removed under r2SCAN
 
-- No automatic +U on any r2SCAN stage. `dft_u_policy.py` stays, unchanged,
-  for two uses: reading and rebuilding historical records exactly, and
-  explicit Custom PBE+U stages (user-managed, as now).
+- No automatic +U on any r2SCAN stage. `dft_u_policy.py` stays for reading
+  historical records, explicit Custom PBE+U stages (user-managed, as now) and
+  the phonon refusal. *Amendment, 27 Dec 2026:* its run-time comparison of
+  generated +U inputs with the values recorded at preparation is removed,
+  under Lee Burton's rule "Code no path can reach after v2.0.0 is removed
+  together with its tests": no v2.0.0 ordinary plan carries an automatic
+  +U record, and an older submission runs the runtime package shipped with
+  it. v1.11.0 reproduces the check. The rest of the automatic +U machinery
+  stays while the structure search reaches it and is removed in PR 6
+  (section 10), once the search carries no +U.
 - The resolver records the decision: consideration `dftu.mp_oxide_fluoride`
-  is no longer raised for Desired Outputs; method considerations policy
-  8 → 9. The DFT+U row of `methodology.md` section 2 becomes "not applied
+  is raised only on a plan with a PBE Geometry Optimisation or Static
+  Energy stage (method considerations policy 8 → 9). *Amendment, 27 Dec
+  2026 (supervisor, on Lee Burton's dispersion rule of decision C):*
+  considerations follow the functional of the plan's stages. A plan with
+  no PBE stage gets no +U consideration; a PBE exception plan keeps
+  v1.11.0's behaviour, so a Custom PBE DOS of a transition-metal oxide still
+  shows the DFT+U advisory. Reason: plain PBE gets such oxides
+  qualitatively wrong (NiO comes out metallic), and a student must not
+  receive that result without the advisory. The DFT+U row of `methodology.md` section 2 becomes "not applied
   (r2SCAN standard, `BMD_STANDARD_VERSION` 3)" with a history line.
 - The search's composition resolver (`resolve_composition_treatments`) stops
   returning +U, so search steps carry no `LDAU*` (INCAR policy 6).
@@ -719,8 +733,8 @@ over".
 | `bmd_compute.static_energy_cutoff` | 1 (620 floor) | no longer reached by a Desired Output (fixed 680 eV, MP24) |
 | `bmd_compute.geometry_relaxation` | 1 | used only by the PBE phonon exception |
 | `bmd_compute.geometry_convergence` | 1 | dropped (section 2.7) |
-| method considerations | 8 | 9 (+U and dispersion not raised) |
-| `bmd_compute.dft_u` | 1 | 1, unchanged; reached only by explicit Custom PBE+U |
+| method considerations | 8 | 9 (+U raised only on plans with a PBE Geometry Optimisation or Static Energy stage; dispersion raised on every plan, shown as the stated limitation when the plan has no PBE stage) |
+| `bmd_compute.dft_u` | 1 | 1; automatic +U placement reached by no v2.0.0 Desired Output (phonons refuse such structures); the advisory on Custom PBE plans and explicit Custom PBE+U remain |
 | `bmd_compute.phase_diagram_static` | 1 | 2 (`MP24StaticMaker`) |
 | `bmd_compute.static_kpoints`, `static_smearing` | 1, 2 | used only by the Custom PBE DOS and band structure |
 | `bmd_compute.vasp` (Custodian) | 1 | 2 (atomate2's defaults less `FrozenJobErrorHandler`, section 4.5) |
@@ -849,8 +863,8 @@ supervisor before coding; only Lee merges, tags and deploys.
    MP24Relax, step 5 MP24Static without output-only flags, no D3, MP24
    POTCARs; Custodian's `tet`, `dentet` and `KspacingMetalHandler`
    reproduced by the launcher; decisions Q-D1 to Q-D4, section 11),
-   admission 5, finalists; the USPEX execution kit frozen to v1.11.0 (D2,
-   section 11). A design note comes first: USPEX writes KPOINTS
+   admission 5, finalists. (The USPEX execution kit was frozen to v1.11.0
+   in PR 4: D2, section 11.) A design note comes first: USPEX writes KPOINTS
    from `KresolStart`, and VASP ignores `KSPACING` when a KPOINTS file is
    present, so the launch bridge must apply MP24's gap-dependent mesh per
    candidate.
@@ -953,7 +967,8 @@ additional expense in the method isnt nice but is better implemented there."
 - **D2, the USPEX execution kit**
   (`reference/uspex_pilot/staging_validation/`). It is frozen to v1.11.0:
   on v2.0.0 it refuses to run, with a message that it reproduces the
-  v1.11.0 acceptance search and must be run from the v1.11.0 tag. Its
+  v1.11.0 acceptance search and must be run from the v1.11.0 tag. (Landed
+  in PR 4, before the search moves in PR 6.) Its
   evidence tables are records of finished runs and are not rewritten. A new
   r2SCAN acceptance search is V6, with its own approval.
 - **Cost.** The extra cost of the MP24 method (r2SCAN, the `_pv`/`_sv`/`_h`

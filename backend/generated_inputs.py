@@ -285,6 +285,24 @@ def _input_set_for_stage(
     workflow: WorkflowSpec | None = None,
     index: int | None = None,
 ):
+    from backend.calculations import r2scan_standard
+    from backend.calculations.resources import ncore_for_execution_resources, stage_allows_automatic_ncore
+
+    if r2scan_standard.implicit_job(stage) is not None:
+        # The r2SCAN standard's job: the same generator the run uses. With no
+        # previous job here, KSPACING shows MP24's value for an unknown gap
+        # (0.22); at run time jobs 2 and 3 take it from the previous gap.
+        generator = r2scan_standard.input_set_generator(
+            stage,
+            ncore=(
+                ncore_for_execution_resources(resources)
+                if stage_allows_automatic_ncore(stage.stage_type)
+                else None
+            ),
+            magmom_structure=structure,
+        )
+        return generator.get_input_set(structure, potcar_spec=True)
+
     user_incar = dict(incar or {})
     user_incar.update(dict(stage.options or {}).get("incar") or {})
     user_incar = apply_stage_artifact_incar_settings(

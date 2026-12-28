@@ -1,5 +1,12 @@
 # USPEX steps 4C and 4D: staging, promotion and submission acceptance on POWER (one Si search)
 
+> **Frozen to v1.11.0 (decision D2, r2SCAN spec section 11).** From v2.0.0 (BMD standard 3, the r2SCAN
+> switch) `run_staging_validation.py` refuses every subcommand before it reads, plans, stages or submits
+> anything. To reproduce a v1.11.0 acceptance search, run this kit from the v1.11.0 tag (feb3628), where the
+> driver, `power_preflight.sh`, `power_evidence.sh`, `power_acceptance_evidence.sh` and their tests are. The
+> procedure below is the record of how the kit was run; the RESULTS files are records of finished runs and are
+> unchanged. A new r2SCAN acceptance search is V6 of the r2SCAN spec, with its own approval.
+
 Parts B and C validate managed remote staging and promotion end to end on
 POWER for one Si structure search and **stop at remote `STAGED` /
 `SEARCH_PREPARED`**: nothing is submitted, no `sbatch`, no USPEX, no VASP.

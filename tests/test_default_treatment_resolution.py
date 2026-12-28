@@ -194,7 +194,8 @@ def test_si_desired_output_static_has_only_always_on_spin_and_is_deterministic()
         SPIN_CONSIDERATION_ID
     ]
     assert first.advisory_consideration_ids == ()
-    assert signature(first.resolved_workflow) == [("static", "pbe", ("spin_polarized",))]
+    # BMD standard 3: energy_only is the r2SCAN static (v1.11.0: PBE).
+    assert signature(first.resolved_workflow) == [("static", "r2scan", ("spin_polarized",))]
     assert base.to_dict() == base_before
     assert structure.as_dict() == structure_before
 
@@ -211,15 +212,17 @@ def test_si_desired_output_static_has_only_always_on_spin_and_is_deterministic()
 @pytest.mark.parametrize(
     ("desired_output", "expected"),
     [
+        # BMD standard 3: r2SCAN static (v1.11.0: PBE static).
         (
             "energy_only",
-            [("static", "pbe", ("spin_polarized",))],
+            [("static", "r2scan", ("spin_polarized",))],
         ),
+        # BMD standard 3: PBEsol pre-relax + r2SCAN relax (v1.11.0: PBE two-pass).
         (
             "relaxed_structure",
             [
-                ("relax", "pbe", ("spin_polarized",)),
-                ("relax", "pbe", ("spin_polarized",)),
+                ("relax", "pbesol", ("spin_polarized",)),
+                ("relax", "r2scan", ("spin_polarized",)),
             ],
         ),
         (
@@ -251,15 +254,19 @@ def test_spin_consideration_applies_to_current_desired_outputs(desired_output, e
 @pytest.mark.parametrize(
     ("desired_output", "expected"),
     [
+        # policy 9: no D3 on the r2SCAN standard, which has no PBE stage
+        # (v1.11.0: dispersion on the PBE static).
         (
             "energy_only",
-            [("static", "pbe", ("dispersion", "spin_polarized"))],
+            [("static", "r2scan", ("spin_polarized",))],
         ),
+        # policy 9: no D3 on the PBEsol/r2SCAN relaxations (v1.11.0: dispersion
+        # on both PBE passes).
         (
             "relaxed_structure",
             [
-                ("relax", "pbe", ("dispersion", "spin_polarized")),
-                ("relax", "pbe", ("dispersion", "spin_polarized")),
+                ("relax", "pbesol", ("spin_polarized",)),
+                ("relax", "r2scan", ("spin_polarized",)),
             ],
         ),
         (
@@ -287,8 +294,13 @@ def test_dispersion_consideration_applies_only_to_bmd_pbe_stages(desired_output,
 
     assert signature(workflow) == expected
     for stage, options in zip(workflow.stages, stage_options(workflow)):
-        # The BMD Standard Geometry Relaxation marks its passes; nothing else is added.
-        options = {key: value for key, value in options.items() if key != "geometry_relaxation"}
+        # The BMD Standard Geometry Relaxation marks its passes, and (BMD
+        # standard 3) the r2SCAN standard marks its MP24 job; nothing else is added.
+        options = {
+            key: value
+            for key, value in options.items()
+            if key not in {"geometry_relaxation", "r2scan_standard"}
+        }
         if Modifier.DISPERSION in stage.modifiers:
             assert options == {"dispersion": {"method": "dftd3-bj"}}
         else:
@@ -332,15 +344,27 @@ def test_automatic_resolution_changes_the_actual_generated_vasp_inputs():
     assert "ISPIN = 2" in fe_preview["incar"]
     assert "MAGMOM = 1*5.0" in fe_preview["incar"]
 
-    sns2_workflow = resolved_workflow("energy_only", SNS2_POSCAR)
+    # BMD standard 3: D3 reaches the PBE relaxations of the electronic DOS;
+    # the r2SCAN energy_only static never takes it (v1.11.0: energy_only, PBE
+    # static with IVDW = 12).
+    from backend.calculations.geometry_relaxation import freeze_plane_wave_cutoffs
+
+    sns2 = parse_structure(SNS2_POSCAR)
+    sns2_workflow = resolved_workflow("electronic_dos", SNS2_POSCAR)
     sns2_preview = preview_generated_inputs(
-        parse_structure(SNS2_POSCAR),
-        sns2_workflow,
+        sns2,
+        freeze_plane_wave_cutoffs(sns2, sns2_workflow, potcar_functional="PBE_64"),
         resources={"ntasks": 24},
     )
-    assert "IVDW = 12" in sns2_preview["incar"]
+    assert "IVDW = 12" in stage_sections(sns2_preview["incar"])[0]
     assert "ISPIN = 2" in sns2_preview["incar"]
     assert "MAGMOM = 3*0.6" in sns2_preview["incar"]
+    r2scan_preview = preview_generated_inputs(
+        sns2,
+        resolved_workflow("energy_only", SNS2_POSCAR),
+        resources={"ntasks": 24},
+    )
+    assert "IVDW" not in r2scan_preview["incar"]
 
 
 def test_soc_is_applied_automatically_with_spin_for_desired_output():
@@ -373,7 +397,12 @@ def test_soc_is_applied_automatically_with_spin_for_desired_output():
     ],
 )
 def test_custom_workflow_is_not_automatically_mutated(poscar, consideration_id, forbidden_modifier):
-    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)], recipe="custom")
+    # Decision D1: a Custom PBE static must precede a PBE DOS (v1.11.0: a lone
+    # Custom PBE static, now refused).
+    workflow = WorkflowSpec(
+        [StageSpec(StageType.STATIC, Theory.PBE), StageSpec(StageType.DOS, Theory.PBE)],
+        recipe="custom",
+    )
     before = workflow.to_dict()
 
     response = build_route(poscar, workflow="custom", workflow_spec=workflow)
@@ -381,6 +410,7 @@ def test_custom_workflow_is_not_automatically_mutated(poscar, consideration_id, 
     assert response.status_code == 200
     assert response.context["selected_workflow"]["desired_output"] == "custom"
     assert response.context["selected_workflow"]["stages"][0]["modifiers"] == []
+    assert response.context["selected_workflow"]["stages"][1]["modifiers"] == []
     assert forbidden_modifier not in json.dumps(
         response.context["selected_workflow"],
         sort_keys=True,
@@ -421,17 +451,27 @@ def test_desired_output_ignores_stale_manual_modifier_json_for_current_structure
 
 
 def test_changing_structure_recomputes_from_base_recipe_without_stale_modifiers():
-    base = desired_output_workflow_spec("energy_only")
+    # BMD standard 3: the electronic DOS, whose PBE relaxations still take
+    # structure-dependent D3 (v1.11.0: energy_only, now r2SCAN without D3).
+    base = desired_output_workflow_spec("electronic_dos")
 
     fe = resolve_default_treatments(parse_structure(FE_POSCAR), base)
     si = resolve_default_treatments(parse_structure(SI_POSCAR), base)
     sns2 = resolve_default_treatments(parse_structure(SNS2_POSCAR), base)
 
-    assert signature(fe.resolved_workflow) == [("static", "pbe", ("spin_polarized",))]
+    hse06 = [("static", "hse06", ("spin_polarized",)), ("dos", "hse06", ("spin_polarized",))]
+    assert signature(fe.resolved_workflow) == [
+        ("relax", "pbe", ("spin_polarized",)),
+        ("relax", "pbe", ("spin_polarized",)),
+    ] + hse06
     assert signature(sns2.resolved_workflow) == [
-        ("static", "pbe", ("dispersion", "spin_polarized"))
-    ]
-    assert signature(si.resolved_workflow) == [("static", "pbe", ("spin_polarized",))]
+        ("relax", "pbe", ("dispersion", "spin_polarized")),
+        ("relax", "pbe", ("dispersion", "spin_polarized")),
+    ] + hse06
+    assert signature(si.resolved_workflow) == [
+        ("relax", "pbe", ("spin_polarized",)),
+        ("relax", "pbe", ("spin_polarized",)),
+    ] + hse06
 
 
 def test_changing_desired_output_recomputes_stage_applicability_from_base_recipe():
@@ -537,7 +577,12 @@ def test_custom_workflow_remains_advisory_when_dimensionality_analysis_fails(mon
         "backend.calculations.method_considerations.observe_structure_dimensionality",
         dimensionality_failure,
     )
-    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)], recipe="custom")
+    # Decision D1: a Custom PBE static must precede a PBE DOS (v1.11.0: a lone
+    # Custom PBE static, now refused).
+    workflow = WorkflowSpec(
+        [StageSpec(StageType.STATIC, Theory.PBE), StageSpec(StageType.DOS, Theory.PBE)],
+        recipe="custom",
+    )
 
     response = build_route(SI_POSCAR, workflow="custom", workflow_spec=workflow)
 

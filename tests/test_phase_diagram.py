@@ -398,13 +398,15 @@ def _poscar(structure):
 
 
 def test_a_finished_relaxation_unlocks_with_its_relaxed_structure():
-    spec = _relaxed_energy_spec(_cuau_l10())
+    # BMD standard 3: the PBE BMD Standard Geometry Relaxation is the HSE06
+    # DOS's until spec PR 5 (v1.11.0 used Relaxed Energy, now r2SCAN).
+    spec = _relaxed_energy_spec(_cuau_l10(), "electronic_dos")
     read = []
     run = source_run.load_source_run(
         "4242", monitor=_monitor(spec), read_text=lambda path: read.append(path) or _poscar(_cuau_l10())
     )
     assert run.elements == ("Au", "Cu") and run.formula == "CuAu"
-    assert run.d3_in_relaxation is False and run.recipe == "relaxed_energy"
+    assert run.d3_in_relaxation is False and run.recipe == "electronic_dos"
     assert read == [run.contcar_path] and run.contcar_path.endswith("/CONTCAR")
     assert run.contcar_path.startswith("/bmd-db/guest/flows/run_x/")
 
@@ -415,6 +417,8 @@ def test_a_finished_relaxation_unlocks_with_its_relaxed_structure():
         ("abc", None, "numeric SLURM job ID"),
         ("4242", ("relaxed_energy", "RUNNING"), "has not completed successfully"),
         ("4242", ("energy_only", "SUCCESS"), "did not use the BMD Standard Geometry Relaxation"),
+        # The r2SCAN standard does not unlock the PBE phase-diagram static (until spec PR 5).
+        ("4242", ("relaxed_energy", "SUCCESS"), "did not use the BMD Standard Geometry Relaxation"),
     ],
 )
 def test_phase_diagram_is_locked_otherwise(job, monitor_args, message):

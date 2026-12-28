@@ -290,8 +290,9 @@ def protocol_descriptions() -> dict[str, Any]:
                 stage_type.value for stage_type in geometry_relaxation._CUTOFF_STAGE_TYPES
             ),
             "applies_to": (
-                "every new calculation's Geometry Optimisation, phonon force and Static Energy stages, "
-                "BMD-managed or Custom (a Static Energy runs at max(620 eV, this cutoff))"
+                "every new calculation's PBE Geometry Optimisation, phonon force and Static Energy "
+                "stages, BMD-managed or Custom (a Static Energy runs at max(620 eV, this cutoff)); "
+                "r2SCAN and PBEsol stages use the MP24 makers' ENCUT (680 eV), not this rule"
             ),
             "resolved": "per structure at planning, from the POTCARs the executable input generators select, and frozen into the workflow",
         },
@@ -313,12 +314,13 @@ def _relax_stage_defaults_description() -> dict[str, Any]:
     executable_defaults = relax_definition["base_bmd_incar_amendments"]["executable_defaults"]
     return {
         "statement": (
-            "For new calculations, every Geometry Optimisation stage runs with the resolved "
+            "For new calculations, every PBE Geometry Optimisation stage runs with the resolved "
             "plane-wave cutoff, the protocol's common settings and pass convergence. These "
             "replace the relax stage's executable_defaults for the settings listed here; the "
             "replaced stage-default values are shown in replaced_stage_default_values and are "
             "used only to rebuild workflows recorded before the protocol existed. A protocol "
-            "setting whose value is null is left unset."
+            "setting whose value is null is left unset. Relaxations in any other theory run the "
+            "BMD standard's settings instead (protocols.bmd_standard)."
         ),
         "stage_type": "relax",
         "settings_replaced_for_new_calculations": replaced,

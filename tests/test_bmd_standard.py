@@ -73,7 +73,11 @@ OUTPUTS = ("energy_only", "phase_diagram_static", "relaxed_energy", "electronic_
 CUSTOM = {
     "custom_static_then_pbe_dos": WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE),
                                                StageSpec(StageType.DOS, Theory.PBE)]),
-    "custom_static_gamma_only": WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE, {Modifier.GAMMA_ONLY})]),
+    # D1 (r2SCAN spec PR 4): a Custom PBE static only as a PBE DOS precursor.
+    "custom_static_gamma_only_then_pbe_dos": WorkflowSpec([
+        StageSpec(StageType.STATIC, Theory.PBE, {Modifier.GAMMA_ONLY}),
+        StageSpec(StageType.DOS, Theory.PBE, {Modifier.GAMMA_ONLY}),
+    ]),
 }
 # Combinations BMD refuses (phonons of SOC / spin / +U materials) or that a
 # molecule in a box does not need for this guard.
@@ -208,6 +212,13 @@ def test_inherited_defaults_are_the_upstream_values():
     assert PhononDisplacementMaker().input_set_generator.user_incar_settings["EDIFF"] == (
         bmd_standard.inherited_default("phonon_force_EDIFF")
     )
+    from pymatgen.io.vasp.sets import MP24RelaxSet, MP24StaticSet
+
+    for generator in (MP24RelaxSet(), MP24StaticSet()):
+        incar = generator.config_dict["INCAR"]
+        assert incar["ENCUT"] == bmd_standard.inherited_default("mp24_encut_ev")
+        assert incar["KSPACING"] == bmd_standard.inherited_default("mp24_kspacing_without_gap")
+    assert MP24RelaxSet().config_dict["INCAR"]["EDIFFG"] == bmd_standard.inherited_default("mp24_relax_EDIFFG")
     for entry in INHERITED_DEFAULTS.values():
         assert entry["source"] and entry["applies_to"]
 
@@ -221,12 +232,24 @@ def test_generated_inputs_carry_the_declared_inherited_values(generated):
     assert _incar(generated["Si/phonons"], "Phonon Force Calculations")["EDIFF"] == (
         bmd_standard.inherited_default("phonon_force_EDIFF")
     )
-    relax = generated["Si/relaxed_energy"][0]
+    # The PBE relaxation of the phonon exception (Relaxed Energy is the r2SCAN
+    # standard from v2.0.0, r2SCAN spec PR 4, and uses KSPACING).
+    relax = generated["Si/phonons"][0]
     expected = Kpoints.automatic_density_by_vol(SI, bmd_standard.inherited_default("relaxation_reciprocal_density"))
     assert relax["kpoints"].splitlines()[3].split() == [str(n) for n in expected.kpts[0]]  # integers kept
     dos = generated["Si/custom_static_then_pbe_dos"][1]
     expected = Kpoints.automatic_density_by_vol(SI, bmd_standard.inherited_default("pbe_dos_reciprocal_density"))
     assert dos["kpoints"].splitlines()[3].split() == [str(n) for n in expected.kpts[0]]
+    # The r2SCAN standard (version 3): MP24's values, set by atomate2/pymatgen.
+    for name in ("Si", "Li2O", "Au", "Fe2O3"):
+        stages = generated[f"{name}/relaxed_energy"]
+        assert len(stages) == 3, name
+        for stage in stages:
+            assert stage["incar"]["ENCUT"] == bmd_standard.inherited_default("mp24_encut_ev"), name
+        # The previews have no previous job, so every job shows the 0.22 mesh.
+        assert stages[0]["incar"]["KSPACING"] == bmd_standard.inherited_default("mp24_kspacing_without_gap")
+        for stage in stages[:2]:
+            assert stage["incar"]["EDIFFG"] == bmd_standard.inherited_default("mp24_relax_EDIFFG"), name
 
 
 # ----------------------------------------------------------- D5: static cutoff
@@ -242,10 +265,14 @@ def test_static_energy_cutoff_rule():
 
 def test_standalone_static_runs_at_its_own_plane_wave_cutoff(generated):
     # Li_sv: ceil(1.3 x 499.034 / 50) x 50 = 650 eV > 620 eV.
-    for output in ("energy_only", "phase_diagram_static", "custom_static_gamma_only"):
+    # The PBE statics (r2SCAN spec PR 4: Energy only is the r2SCAN standard at
+    # MP24's fixed 680 eV, which this rule no longer reaches).
+    for output in ("phase_diagram_static", "custom_static_gamma_only_then_pbe_dos"):
         assert _incar(generated[f"Li2O/{output}"], "Static Energy")["ENCUT"] == 650
     for name in ("Si", "Au", "Fe2O3", "N2_box"):
-        assert _incar(generated[f"{name}/energy_only"], "Static Energy")["ENCUT"] == 620
+        assert _incar(generated[f"{name}/phase_diagram_static"], "Static Energy")["ENCUT"] == 620
+    for name in ("Si", "Li2O", "Au", "Fe2O3", "N2_box"):
+        assert _incar(generated[f"{name}/energy_only"], "Static Energy")["ENCUT"] == 680
 
 
 def test_pbe_dos_keeps_the_cutoff_of_the_static_it_restarts_from(generated):
@@ -256,14 +283,19 @@ def test_pbe_dos_keeps_the_cutoff_of_the_static_it_restarts_from(generated):
 
 def test_static_after_a_relaxation_is_unchanged(generated):
     # The adaptive refinement cutoff (650 + 150) still governs Relaxed Energy.
-    assert _incar(generated["Li2O/relaxed_energy"], "Static Energy")["ENCUT"] == 800
+    # The static after the PBE relaxations (the HSE06 DOS until PR 7; Relaxed
+    # Energy is the r2SCAN standard from v2.0.0, r2SCAN spec PR 4).
+    assert _incar(generated["Li2O/electronic_dos"], "Static Energy")["ENCUT"] == 800
 
 
 def test_every_static_stage_is_planned_with_a_cutoff_record(enmax):
-    workflow = _resolve(LI2O, "energy_only")
+    # The PBE Static Energy (r2SCAN spec PR 4: the r2SCAN standard's static
+    # carries no cutoff record; its ENCUT is MP24's, section 2.7).
+    workflow = _resolve(LI2O, "phase_diagram_static")
     record = stage_cutoff_record(workflow.stages[0])
     assert record is not None and record["ENCUT"] == 650
     assert {row["symbol"] for row in record["potcars"]} == {"Li_sv", "O"}
+    assert stage_cutoff_record(_resolve(LI2O, "energy_only").stages[0]) is None
 
 
 def test_a_static_recorded_without_the_rule_keeps_the_flat_floor(enmax):
@@ -442,16 +474,31 @@ def test_guard_i_search_ranking_is_the_bmd_static_minus_documented_differences(e
         assert ranking["ENCUT"] == bmd_standard.static_energy_cutoff(record["ENCUT"])
 
 
-def test_guard_iii_phase_diagram_static_is_energy_only_minus_dispersion(generated):
+def _pbe_static_energy(structure):
+    """The PBE Static Energy with BMD's automatic treatments: v1.11.0's Energy only."""
+
+    import main
+    from backend.calculations.default_treatments import resolve_default_treatments
+
+    resolution = resolve_default_treatments(structure, WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)]))
+    return _stage_inputs(structure, main.with_plane_wave_cutoffs(structure, resolution.resolved_workflow))
+
+
+def test_guard_iii_phase_diagram_static_is_energy_only_minus_dispersion(generated, enmax):
+    # Until PR 5 the phase-diagram static is the PBE Static Energy minus
+    # dispersion; Energy only is the r2SCAN standard from v2.0.0 (r2SCAN spec
+    # PR 4), so the comparison is with v1.11.0's Energy only shape. PR 5 moves
+    # both onto MP24StaticMaker.
+    pbe_static = {name: _incar(_pbe_static_energy(SYSTEMS[name]), "Static Energy") for name in SYSTEMS}
     for name in ("Si", "Li2O", "Au", "Fe2O3", "N2_box"):
-        energy_only = _incar(generated[f"{name}/energy_only"], "Static Energy")
+        energy_only = pbe_static[name]
         phase_diagram = _incar(generated[f"{name}/phase_diagram_static"], "Static Energy")
         dispersion = {key for key in set(energy_only) | set(phase_diagram) if key == "IVDW" or key.startswith("VDW_")}
         for key in (set(energy_only) | set(phase_diagram)) - dispersion:
             assert energy_only.get(key) == phase_diagram.get(key), (name, key)
         assert "IVDW" not in phase_diagram
     # SOC statics (Au) start from identical moments.
-    assert _incar(generated["Au/energy_only"], "Static Energy").get("MAGMOM") == _incar(
+    assert pbe_static["Au"].get("MAGMOM") == _incar(
         generated["Au/phase_diagram_static"], "Static Energy"
     ).get("MAGMOM")
 

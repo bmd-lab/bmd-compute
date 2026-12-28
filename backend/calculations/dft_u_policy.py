@@ -235,7 +235,7 @@ def generated_dft_u_settings(input_set) -> dict[str, Any]:
     }
 
 
-def verify_generated_dft_u(input_set, frozen: Mapping[str, Any], expected=None) -> None:
+def verify_generated_dft_u(input_set, frozen: Mapping[str, Any]) -> None:
     """Raise DftUFreezeError unless the generated INCAR matches the frozen values."""
 
     actual = generated_dft_u_settings(input_set)
@@ -253,27 +253,6 @@ def verify_generated_dft_u(input_set, frozen: Mapping[str, Any], expected=None) 
             continue
         if not _same_numbers(actual[key], wanted):
             problems.append(f"{key} is {actual[key]!r}, expected {wanted!r}")
-    for key in (
-        "poscar_symbols",
-        "potcar_symbols",
-        "LDAU",
-        "LDAUTYPE",
-        "LDAUL",
-        "LDAUU",
-        "LDAUJ",
-        "LMAXMIX",
-    ):
-        if not expected or key not in expected:
-            continue
-        wanted = expected[key]
-        if key in ("LDAUL", "LDAUU", "LDAUJ"):
-            matches = _same_numbers(actual[key], wanted or [])
-        else:
-            matches = actual[key] == wanted
-        if not matches:
-            problems.append(
-                f"{key} is {actual[key]!r}, but preparation recorded {wanted!r}"
-            )
     if problems:
         raise DftUFreezeError(
             "Generated DFT+U settings disagree with the frozen BMD Compute "
@@ -333,11 +312,7 @@ def _frozen_generator_class_for(base_class):
         def get_input_set(self, *args: Any, **kwargs: Any):
             input_set = super().get_input_set(*args, **kwargs)
             frozen = dict(self.bmd_frozen_dft_u or {})
-            verify_generated_dft_u(
-                input_set,
-                frozen["parameters"],
-                frozen.get("expected_generated"),
-            )
+            verify_generated_dft_u(input_set, frozen["parameters"])
             return input_set
 
     name = f"FrozenDftU{base_class.__name__}"
@@ -441,8 +416,9 @@ def prepared_dft_u_record(
 
     ``generated_stages`` records, for every stage carrying frozen parameters,
     the +U INCAR tags, LMAXMIX, POSCAR species order and POTCAR symbols that the
-    pinned generator produced. Runtime compares its own generated inputs with
-    these values and stops on any difference.
+    pinned generator produced, as a record of the prepared inputs. (Until
+    v2.0.0 the runtime also compared its own generated inputs with these
+    values; v1.11.0 reproduces that check.)
     """
 
     if evaluation is None:

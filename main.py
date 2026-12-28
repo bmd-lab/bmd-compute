@@ -892,13 +892,18 @@ def workflow_spec_from_form(
         # options are rejected here, before any preview or preparation.
         return canonical_custom_workflow_spec(WorkflowSpec.from_dict(data))
 
-    return workflow_spec_from_calculation_spec(
-        calculation_spec_from_form(
-            purpose=purpose,
-            theory=theory,
-            modifiers=modifiers,
-            workflow=workflow,
-            method=method,
+    # Legacy purpose/theory/method fields also name a client-chosen (Custom)
+    # workflow, so they meet the same Custom rules, decision D1 included: a
+    # lone PBE relaxation or static is refused here as in the stage JSON.
+    return validate_user_workflow_spec(
+        workflow_spec_from_calculation_spec(
+            calculation_spec_from_form(
+                purpose=purpose,
+                theory=theory,
+                modifiers=modifiers,
+                workflow=workflow,
+                method=method,
+            )
         )
     )
 
@@ -1121,7 +1126,34 @@ def method_considerations_context(
         consideration["browser_summary"] = _method_consideration_browser_summary(
             consideration
         )
+        if (
+            consideration.get("id") in R2SCAN_DISPERSION_LIMITATION_CONSIDERATION_IDS
+            and workflow is not None
+            and Theory.PBE not in workflow_theories
+        ):
+            # Decision C (Lee Burton, 27 Dec 2026): on a plan with no PBE
+            # stage nothing can act on the dispersion consideration, so it is
+            # shown as the r2SCAN standard's stated limitation (spec 4.4 (ii)).
+            # Plans with PBE stages (phonons, Custom) keep the consideration.
+            consideration["presentation"] = "limitation"
+            consideration["browser_display_name"] = R2SCAN_DISPERSION_LIMITATION_TITLE
+            consideration["browser_summary"] = R2SCAN_DISPERSION_LIMITATION_TEXT
     return rendered
+
+
+R2SCAN_DISPERSION_LIMITATION_CONSIDERATION_IDS = frozenset(
+    {
+        "dispersion.two_dimensional_connectivity",
+        "dispersion.zero_dimensional_connectivity",
+    }
+)
+R2SCAN_DISPERSION_LIMITATION_TITLE = "Limitation: no dispersion correction"
+R2SCAN_DISPERSION_LIMITATION_TEXT = (
+    "This structure looks layered or molecular. BMD's standard, r2SCAN, has no "
+    "long-range dispersion correction, so layered and molecular solids are "
+    "underbound: interlayer and intermolecular spacings come out too large and "
+    "binding too weak. No setting corrects this."
+)
 
 
 _DISPERSION_CONSIDERATION_DETECTED_TEXT = {

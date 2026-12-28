@@ -264,7 +264,13 @@ def test_restoring_the_label_alone_is_not_enough_when_other_inputs_differ(tmp_pa
 
 @requires_jsdom
 def test_editing_custom_stages_and_treatment_options_hides_all_outputs(tmp_path):
-    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)], recipe="custom")
+    # D1 (r2SCAN spec PR 4): a Custom PBE static is built only before a PBE
+    # analysis, so the built page is a PBE static then a PBE DOS (v1.11.0: a lone
+    # PBE static, now refused with 400). The edits are on the static (stage 0);
+    # the added stage is the third, so it is removed as stage 2 (v1.11.0: stage 1).
+    workflow = WorkflowSpec(
+        [StageSpec(StageType.STATIC, Theory.PBE), StageSpec(StageType.DOS, Theory.PBE)], recipe="custom"
+    )
     html = render(built_response(soc_cases.SI_POSCAR, workflow="custom", workflow_spec=workflow))
     states = run_page(
         html,
@@ -274,7 +280,7 @@ def test_editing_custom_stages_and_treatment_options_hides_all_outputs(tmp_path)
             {"op": "theory", "stage": 0, "value": "hse06", "label": "HSE06"},
             {"op": "theory", "stage": 0, "value": "pbe", "label": "PBE again"},
             {"op": "add", "label": "stage added"},
-            {"op": "remove", "stage": 1, "label": "stage removed"},
+            {"op": "remove", "stage": 2, "label": "stage removed"},
         ],
         tmp_path,
     )
@@ -425,10 +431,23 @@ def test_legacy_energy_only_page_keeps_its_identity_and_restores_its_build(tmp_p
     # JSON for a managed Desired Output and resolves the automatic treatments
     # itself (policy v8: always-on spin), so the built spec carries
     # Spin Polarised and the posted one does not.
+    # BMD standard 3 (r2SCAN spec PR 4): the browser posts r2SCAN standard stages
+    # unmarked, and the server names each stage's job with
+    # r2scan_standard.implicit_job, so the posted stages are the managed ones
+    # without the r2scan_standard marker and map back to the same job
+    # (v1.11.0: the PBE static, posted exactly as the managed spec).
+    from backend.calculations import r2scan_standard
+
     selected = response.context["selected_workflow"]
-    assert json.loads(states[0]["values"]["workflow_spec_json"]) == json.loads(
-        selected["hidden_desired_output_workflow_spec"]
-    )
+    posted = json.loads(states[0]["values"]["workflow_spec_json"])
+    managed = json.loads(selected["hidden_desired_output_workflow_spec"])
+    unmarked = json.loads(json.dumps(managed))
+    for stage in unmarked["stages"]:
+        stage["options"].pop("r2scan_standard")
+    assert {**posted, "stages": [{**stage, "options": stage.get("options") or {}} for stage in posted["stages"]]} == unmarked
+    assert [
+        r2scan_standard.implicit_job(StageSpec.from_dict(stage)) for stage in posted["stages"]
+    ] == [stage["options"]["r2scan_standard"]["job"] for stage in managed["stages"]]
     assert json.loads(selected["json"])["stages"][0]["modifiers"] == ["spin_polarized"]
     assert states[0]["options"] == STANDARD_OUTPUTS + ["custom", "energy_only"]
     assert all_shown(states[0])

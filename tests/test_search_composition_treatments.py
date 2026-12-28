@@ -158,4 +158,5 @@ def test_composition_payload_never_evaluates_connectivity(monkeypatch):
         "dftu.mp_oxide_fluoride",
     ]
     assert payload["structure_observations"] == {}
-    assert payload["policy_version"] == 8
+    # policy 9 (r2SCAN switch); the composition-level rules are unchanged (v1.11.0: 8).
+    assert payload["policy_version"] == 9

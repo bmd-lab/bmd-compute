@@ -2162,7 +2162,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                                             <div>
                                                 <label>Level of Theory</label>
                                                 <select data-stage-theory {% if not is_custom_workflow %}disabled{% endif %}>
-                                                    {% for option in calculation_options.theories %}
+                                                    {% for option in calculation_options.stage_theories or calculation_options.theories %}
                                                     <option
                                                         value="{{ option.value }}"
                                                         {% if stage.theory == option.value %}selected{% endif %}
@@ -2211,7 +2211,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
 
                                 <div class="workflow-controls">
                                     <button type="button" class="secondary-button" id="add-workflow-stage" {% if not is_custom_workflow %}hidden{% endif %}>Add Stage</button>
-                                    <button type="button" class="secondary-button" id="add-geometry-relaxation" title="Two Geometry Optimisation passes with BMD's standard convergence (bmd_compute.geometry_relaxation/1)" {% if not is_custom_workflow %}hidden{% endif %}>Add BMD Geometry Relaxation (two passes)</button>
+                                    <button type="button" class="secondary-button" id="add-geometry-relaxation" title="The BMD standard relaxation: a PBEsol pre-relaxation, then an r2SCAN relaxation" {% if not is_custom_workflow %}hidden{% endif %}>Add BMD Standard Relaxation (PBEsol, then r2SCAN)</button>
                                 </div>
                             </div>
                         </div>
@@ -2342,6 +2342,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
 
                 {% for consideration in method_considerations.considerations %}
                 {% set is_unsupported = consideration.presentation == "unsupported" %}
+                {% set is_limitation = consideration.presentation == "limitation" %}
                 <div
                     class="method-consideration-card{% if is_unsupported %} unsupported{% endif %}"
                     data-method-consideration-id="{{ consideration.id }}"
@@ -2351,6 +2352,8 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                         <div class="method-consideration-title">
                             {% if is_unsupported %}
                             <span class="step-mark unsupported" aria-label="Unsupported combination">!</span>
+                            {% elif is_limitation %}
+                            <span class="step-mark advisory" aria-label="Stated limitation">i</span>
                             {% else %}
                             <span class="step-mark advisory" aria-label="Advisory">!</span>
                             {% endif %}
@@ -3801,7 +3804,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     var stageTypes = options.stage_types || [];
-    var theories = options.theories || [];
+    var theories = options.stage_theories || options.theories || [];
     var modifiers = options.modifiers || [];
     var desiredOutputs = options.desired_outputs || [];
     // The BMD Standard Geometry Relaxation: its two stages come from the
@@ -3819,9 +3822,14 @@ document.addEventListener("DOMContentLoaded", function () {
         return option && option.pass ? option.pass : null;
     }
 
+    // A Custom PBE relaxation's pass markers (the PBE BMD Standard Geometry
+    // Relaxation of the declared PBE exceptions); since BMD standard 3 the
+    // "geometry_relaxation" recipe above is the r2SCAN standard's pair.
+    var pbePassOptions = options.pbe_relaxation_pass_options || [];
+
     function protocolOption(pass) {
-        for (var index = 0; index < protocolStages.length; index += 1) {
-            var option = (protocolStages[index].options || {}).geometry_relaxation;
+        for (var index = 0; index < pbePassOptions.length; index += 1) {
+            var option = pbePassOptions[index];
             if (option && option.pass === pass) {
                 return JSON.parse(JSON.stringify(option));
             }
