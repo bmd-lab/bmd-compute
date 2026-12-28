@@ -21,7 +21,7 @@ import pytest
 
 from backend.structure_search.bridge import protocol
 from backend.structure_search.bridge.launcher import LauncherSettings, run_search
-from backend.structure_search.bridge.master import bridge_script_path
+from backend.structure_search.bridge.master import DEFAULT_BRIDGE_HEARTBEAT_SECONDS, bridge_script_path
 
 REPO = Path(__file__).resolve().parents[1]
 PROBE = REPO / "reference" / "uspex_pilot" / "validity_probe"
@@ -76,7 +76,8 @@ def _fake_probe(tmp_path: Path, injections: str, *, step_validity: bool = True, 
         "PATH": "/usr/bin:/bin",
         "BMD_BRIDGE_SPOOL": str(spool),
         "BMD_BRIDGE_POLL_SECONDS": "0.05",
-        "BMD_BRIDGE_HEARTBEAT_SECONDS": "5",
+        # The production default (300 s); up to f35c39f 5 s, which a stalled launcher could exceed.
+        "BMD_BRIDGE_HEARTBEAT_SECONDS": str(DEFAULT_BRIDGE_HEARTBEAT_SECONDS),
     }
     status = run_search(
         [sys.executable, str(FIXTURES / "fake_uspex_calcfolds.py"), "--search-dir", str(search),
