@@ -1,10 +1,14 @@
-"""The finalist SOC static's start moments must collapse to about zero (method considerations v8).
+"""The finalist SOC static's final moments, reported plainly (method considerations v8).
 
-SOC statics start from pymatgen's default moments (0.6 uB for Au); a
-non-magnetic finalist must end with them gone. The check records the final
-total (OSZICAR) and largest site moment (OUTCAR) and flags anything left for
-review. The text below is the format of the Au V5 finalist static (POWER job
-24176016_3, vasp_ncl 6.4.1), which ended at zero.
+SOC statics start from pymatgen's default moments (0.6 uB for Au). The
+record holds the final total (OSZICAR) and the largest site moment (OUTCAR)
+as VASP wrote them, with no BMD threshold or label (version 2; Lee Burton,
+28 Dec 2026). History: up to v1.11.0 (feb3628), version 1 labelled them
+``collapsed`` or ``moment_remains_review`` against provisional tolerances;
+test_the_v5_finalist_static_collapsed, test_a_remaining_moment_is_flagged_for_review
+and test_without_a_final_moment_nothing_is_assessed checked those labels and
+are replaced below. The text below is the format of the Au V5 finalist
+static (POWER job 24176016_3, vasp_ncl 6.4.1), which ended at zero.
 """
 
 from __future__ import annotations
@@ -31,33 +35,39 @@ def _outcar(site_values):
     return "\n".join(blocks)
 
 
-def test_the_v5_finalist_static_collapsed():
+def test_the_v5_finalist_static_reports_its_zero_moments():
     record = finalists.soc_moment_check(OSZICAR.format(mx="-0.0000", my="0.0000", mz="0.0000"),
                                         _outcar([[0, 0], [0, 0], [0, 0]]), natoms=2)
-    assert record["status"] == "collapsed"
+    assert record["status"] == "reported" and record["version"] == 2
     assert record["final_total_moment_mub"] == [0.0, 0.0, 0.0]
     assert record["max_site_moment_mub"] == 0.0
-    assert record["tolerances"]["status"] == "provisional"
+    assert "tolerances" not in record
 
 
-@pytest.mark.parametrize("total, sites", [
-    (("0.0000", "0.0000", "0.1000"), [[0, 0], [0, 0], [0.05, 0.05]]),   # 0.05 uB/atom total
-    (("0.0000", "0.0000", "0.0000"), [[0.3, -0.3], [0, 0], [0, 0]]),     # antiparallel site moments
+@pytest.mark.parametrize("total, sites, per_atom, site_max", [
+    (("0.0000", "0.0000", "0.1000"), [[0, 0], [0, 0], [0.05, 0.05]], 0.05, 0.05),
+    (("0.0000", "0.0000", "0.0000"), [[0.3, -0.3], [0, 0], [0, 0]], 0.0, 0.3),     # antiparallel site moments
 ])
-def test_a_remaining_moment_is_flagged_for_review(total, sites):
+def test_remaining_moments_are_reported_as_plain_values_without_a_label(total, sites, per_atom, site_max):
     mx, my, mz = total
     record = finalists.soc_moment_check(OSZICAR.format(mx=mx, my=my, mz=mz), _outcar(sites), natoms=2)
-    assert record["status"] == "moment_remains_review"
+    assert record["status"] == "reported"
+    assert record["final_total_moment_abs_mub_per_atom"] == pytest.approx(per_atom)
+    assert record["max_site_moment_mub"] == pytest.approx(site_max)
+    assert set(record) == {"check", "version", "status", "final_total_moment_mub",
+                           "final_total_moment_abs_mub_per_atom", "max_site_moment_mub", "start_moments"}
 
 
-def test_without_a_final_moment_nothing_is_assessed():
-    assert finalists.soc_moment_check("DAV: 1 -1.0\n", None, natoms=2)["status"] == "not_assessed"
+def test_without_a_final_moment_nothing_is_reported():
+    record = finalists.soc_moment_check("DAV: 1 -1.0\n", None, natoms=2)
+    assert (record["status"], record["reason"]) == ("not_reported", "no final 'mag=' entry in OSZICAR")
 
 
 def test_the_check_reads_a_finished_run(tmp_path):
     (tmp_path / "OSZICAR").write_text(OSZICAR.format(mx="0.0000", my="0.0000", mz="0.0010"))
     record = finalists.soc_moment_check_from_run(str(tmp_path), natoms=2)
-    assert record["status"] == "collapsed" and record["max_site_moment_mub"] is None
+    assert record["status"] == "reported" and record["max_site_moment_mub"] is None
+    assert record["final_total_moment_mub"] == [0.0, 0.0, 0.001]
     assert record["start_moments"]["status"] == "not_recorded"
 
 

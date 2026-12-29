@@ -238,21 +238,28 @@ def _finalists_paragraph(finalists: dict | None, finalist_evidence: dict | None,
         return None
     selection = finalists.get("selection") or {}
     dedup = selection.get("deduplication") or {}
-    tolerances = dedup.get("tolerances") or {}
-    versions = finalists.get("analysis_versions") or {}
-    if not versions:
-        notes.append("The pymatgen version that selected the finalists was not recorded (selected before "
-                     "analysis_versions was kept).")
-    core = versions.get("pymatgen-core")
-    pymatgen = software_mention("pymatgen", versions.get("pymatgen"), citations, notes,
-                                detail=f"pymatgen-core {core}" if core else None)
-    tol = _join([f"{label} {_number(tolerances[key])}" for key, label in
-                 (("ltol", "ltol"), ("stol", "stol"), ("angle_tol", "angle_tol")) if key in tolerances])
     margin = selection.get("energy_margin_mev_per_atom")
-    sentence = ("Every structurally distinct candidate"
-                + (f" within {_number(margin)} meV/atom of the lowest search energy per atom" if margin is not None else "")
-                + f" (duplicates grouped with the StructureMatcher of {pymatgen}" + (f", {tol}" if tol else "") + ")"
-                + " was recalculated as a single point at its search geometry, without a dispersion correction")
+    within = f" within {_number(margin)} meV/atom of the lowest search energy per atom" if margin is not None else ""
+    if (selection.get("policy_version") or 1) >= 2:
+        # Selection policy 2 (Lee Burton, 28 Dec 2026): BMD groups no candidates.
+        sentence = ("Every candidate" + within
+                    + " (no grouping by BMD; USPEX's fingerprint tolerance was the only duplicate removal)"
+                    + " was recalculated as a single point at its search geometry, without a dispersion correction")
+    else:
+        # Records of selection policy 1 (v1.11.0, feb3628, and earlier): StructureMatcher groups.
+        tolerances = dedup.get("tolerances") or {}
+        versions = finalists.get("analysis_versions") or {}
+        if not versions:
+            notes.append("The pymatgen version that selected the finalists was not recorded (selected before "
+                         "analysis_versions was kept).")
+        core = versions.get("pymatgen-core")
+        pymatgen = software_mention("pymatgen", versions.get("pymatgen"), citations, notes,
+                                    detail=f"pymatgen-core {core}" if core else None)
+        tol = _join([f"{label} {_number(tolerances[key])}" for key, label in
+                     (("ltol", "ltol"), ("stol", "stol"), ("angle_tol", "angle_tol")) if key in tolerances])
+        sentence = ("Every structurally distinct candidate" + within
+                    + f" (duplicates grouped with the StructureMatcher of {pymatgen}" + (f", {tol}" if tol else "") + ")"
+                    + " was recalculated as a single point at its search geometry, without a dispersion correction")
     members = finalists["members"]
     finished = [m for m in members if (m.get("outputs") or {}).get("energy_ev_per_atom") is not None]
     settings_phrases = []

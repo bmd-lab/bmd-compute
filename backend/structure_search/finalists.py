@@ -22,8 +22,9 @@ Output ``phase_diagram_static``), with every other treatment BMD applies, SOC
 included; no extra relaxation (lab decision, Lee Burton, 16 Dec 2026, superseding the
 Relaxed Energy part of 9 Dec 2026).
 
-This module selects the finalists (:func:`select_finalists`, every distinct
-structure within :data:`ENERGY_MARGIN_MEV_PER_ATOM` of the lowest), turns a
+This module selects the finalists (:func:`select_finalists`, every
+candidate within :data:`ENERGY_MARGIN_MEV_PER_ATOM` of the lowest, none grouped
+by BMD; selection policy 2, 28 Dec 2026), turns a
 USPEX individual into the ordinary request and records where the structure
 came from. The search's own energies remain
 search-grade fitness values; they are carried in ``origin`` for traceability
@@ -65,7 +66,7 @@ def final_evaluation_record() -> dict[str, Any]:
         ),
         "soc_start_moments": {
             "rule": "SOC statics start from pymatgen's default moments (method considerations v8) and VASP "
-                    "evolves them; each finalist SOC static is checked for the moments collapsing to about zero",
+                    "evolves them; each finalist SOC static reports its final moments as VASP wrote them",
             "check": SOC_MOMENT_CHECK_ID,
             "check_version": SOC_MOMENT_CHECK_VERSION,
             "applied_by": "finalists.soc_moment_check_from_run on the finalist's finished static",
@@ -154,27 +155,29 @@ def final_evaluation_requests(
 
 
 # ---------------------------------------------------------------------------
-# Finalist selection (policy bmd_compute.structure_search_finalist_selection v1)
+# Finalist selection (policy bmd_compute.structure_search_finalist_selection v2)
 # ---------------------------------------------------------------------------
 
 SELECTION_POLICY_ID = "bmd_compute.structure_search_finalist_selection"
-SELECTION_POLICY_VERSION = 1
-# Every distinct structure within this margin of the lowest search energy per
-# atom is a finalist; there is no fixed count (lab decision D2, Lee Burton,
-# 16 Dec 2026). The ranking energies (INCAR policy v4, the BMD Static
-# standard) agree to about 0.5 meV/atom across cell shapes, and drift strain
-# in a search geometry only raises a candidate's energy, by up to a few
-# meV/atom (+4.6 for the Au pilot's sheared family).
+# Version 2 (Lee Burton, 28 Dec 2026; D-036 (3)(e) as revised): BMD groups no
+# candidates. Every candidate within the margin is a finalist and gets its own
+# final static. Lee: "yes remove the bmd grouping. its also implicit when you
+# report that uspex found a structure that its internal mechanisms were being
+# used, warts and all". The only duplicate removal is USPEX's own
+# fingerprint tolerance (toleranceFing, USPEX 25.0 manual section 4.9).
+# History: version 1 (v1.11.0, feb3628) grouped the candidates within the
+# margin with pymatgen's StructureMatcher (ltol 0.1, stol 0.2, angle_tol 3)
+# and gave each group one finalist, its lowest member.
+SELECTION_POLICY_VERSION = 2
+# Every candidate within this margin of the lowest search energy per atom is
+# a finalist; there is no fixed count (lab decision D2, Lee Burton, 16 Dec
+# 2026). The ranking energies (INCAR policy v4, the BMD Static standard)
+# agree to about 0.5 meV/atom across cell shapes, and drift strain in a
+# search geometry only raises a candidate's energy, by up to a few meV/atom
+# (+4.6 for the Au pilot's sheared family).
 ENERGY_MARGIN_MEV_PER_ATOM = 5.0
 # More finalists than this are recorded with a warning, never truncated.
 WARN_ABOVE_COUNT = 10
-# pymatgen StructureMatcher tolerances for "the same structure". Tighter than
-# pymatgen's defaults (0.2 / 0.3 / 5), so distinct structures are not merged:
-# a duplicate costs one extra static, a wrong merge could drop the answer.
-# On the 17 structures of the Au pilot (attempt 4efaa264) they give the six
-# strained-fcc copies one group, {g1_n08, g1_n04, g2_n17, g1_n03} one group,
-# and g1_n06, g2_n11 and g1_n09 their own (tests/test_structure_search_finalist_selection.py).
-MATCHER_TOLERANCES: Mapping[str, float] = {"ltol": 0.1, "stol": 0.2, "angle_tol": 3.0}
 _MARGIN_TOLERANCE_EV = 1e-9
 
 
@@ -185,15 +188,15 @@ def selection_record() -> dict[str, Any]:
         "policy_id": SELECTION_POLICY_ID,
         "policy_version": SELECTION_POLICY_VERSION,
         "rule": (
-            "every structurally distinct candidate whose search energy per atom (ranking step, "
-            f"the BMD Static standard) is within {ENERGY_MARGIN_MEV_PER_ATOM} meV/atom of the lowest; "
-            "no fixed count"
+            "every candidate whose search energy per atom (ranking step, the BMD Static standard) is "
+            f"within {ENERGY_MARGIN_MEV_PER_ATOM} meV/atom of the lowest; no fixed count; each gets its "
+            "own final static"
         ),
         "energy_margin_mev_per_atom": ENERGY_MARGIN_MEV_PER_ATOM,
         "deduplication": {
-            "method": "pymatgen StructureMatcher (primitive cells, volume scaled)",
-            "tolerances": dict(MATCHER_TOLERANCES),
-            "representative": "the group's lowest search energy per atom",
+            "method": "none by BMD",
+            "uspex": "USPEX's own fingerprint tolerance (toleranceFing, USPEX 25.0 manual section 4.9) "
+                     "is the only duplicate removal",
         },
         "warn_above_count": WARN_ABOVE_COUNT,
         "truncation": "never",
@@ -204,21 +207,25 @@ def selection_record() -> dict[str, Any]:
             "rule": "every distinct structure within 5 meV/atom of the lowest is a finalist (no fixed count); "
                     "this replaces the five-lowest count of 6 Nov 2026",
         },
+        "grouping_decision": {
+            "topic": "Finalist grouping",
+            "date": "2026-12-28",
+            "decided_by": "Lee Burton",
+            "rule": "BMD groups no finalists; every candidate within the margin gets its own final static. "
+                    "Replaces the StructureMatcher grouping of selection policy 1",
+        },
     }
 
 
-def select_finalists(candidates, structures: Mapping[Any, Any]) -> dict[str, Any]:
+def select_finalists(candidates) -> dict[str, Any]:
     """Choose the finalists of a search (:func:`selection_record`).
 
     ``candidates`` are rows with ``key`` (any hashable identifier, such as
-    ``(results_folder, id)``) and ``energy_ev_per_atom``; ``structures``
-    maps each key within the margin to its structure. Candidates without an
-    energy are ignored. Returns the finalists (one per structure group,
-    lowest energy first) with every group member, relative energies in
-    meV/atom and any warning.
+    ``(results_folder, id)``) and ``energy_ev_per_atom``. Candidates without
+    an energy are ignored. Returns every candidate within the margin as a
+    finalist, lowest energy first, with its relative energy in meV/atom, and
+    any warning. BMD groups none of them (selection policy 2).
     """
-
-    from pymatgen.analysis.structure_matcher import StructureMatcher
 
     scored = sorted(
         (row for row in candidates if row.get("energy_ev_per_atom") is not None),
@@ -230,36 +237,18 @@ def select_finalists(candidates, structures: Mapping[Any, Any]) -> dict[str, Any
     lowest = float(scored[0]["energy_ev_per_atom"])
     margin_ev = ENERGY_MARGIN_MEV_PER_ATOM / 1000.0
     within = [row for row in scored if float(row["energy_ev_per_atom"]) - lowest <= margin_ev + _MARGIN_TOLERANCE_EV]
-    missing = [row["key"] for row in within if row["key"] not in structures]
-    if missing:
-        raise ValueError(f"No structure for candidate(s) within the margin: {missing}")
-
-    matcher = StructureMatcher(**MATCHER_TOLERANCES)
-    groups: list[list[Mapping[str, Any]]] = []
-    for row in within:  # lowest energy first, so each group's first member is its representative
-        for group in groups:
-            if matcher.fit(structures[group[0]["key"]], structures[row["key"]]):
-                group.append(row)
-                break
-        else:
-            groups.append([row])
-
-    def relative(row) -> float:
-        return round((float(row["energy_ev_per_atom"]) - lowest) * 1000.0, 3)
-
     finalists = [
         {
-            "key": group[0]["key"],
-            "energy_ev_per_atom": float(group[0]["energy_ev_per_atom"]),
-            "relative_mev_per_atom": relative(group[0]),
-            "members": [{"key": row["key"], "relative_mev_per_atom": relative(row)} for row in group],
+            "key": row["key"],
+            "energy_ev_per_atom": float(row["energy_ev_per_atom"]),
+            "relative_mev_per_atom": round((float(row["energy_ev_per_atom"]) - lowest) * 1000.0, 3),
         }
-        for group in groups
+        for row in within
     ]
     warnings = []
     if len(finalists) > WARN_ABOVE_COUNT:
         warnings.append(
-            f"{len(finalists)} distinct structures lie within {ENERGY_MARGIN_MEV_PER_ATOM} meV/atom of the "
+            f"{len(finalists)} candidates lie within {ENERGY_MARGIN_MEV_PER_ATOM} meV/atom of the "
             f"lowest (more than {WARN_ABOVE_COUNT}); all are finalists."
         )
     return {
@@ -276,7 +265,6 @@ def _selection_header() -> dict[str, Any]:
         "policy_id": SELECTION_POLICY_ID,
         "policy_version": SELECTION_POLICY_VERSION,
         "energy_margin_mev_per_atom": ENERGY_MARGIN_MEV_PER_ATOM,
-        "matcher_tolerances": dict(MATCHER_TOLERANCES),
     }
 
 
@@ -284,32 +272,29 @@ def select_finalists_from_search(calculation_dir: str) -> dict[str, Any]:
     """:func:`select_finalists` for a finished USPEX search directory.
 
     Candidates are :func:`backend.structure_search.results.summarise_search`'s
-    ranked candidates (each kept-best lineage once, energies from the ranking
-    step); keys are ``(results_folder, id)``.
+    ranked candidates (every member of each kept-best lineage, energies from
+    the ranking step); keys are ``(results_folder, id)``. Every finalist must
+    have a structure in the search's output, since its final static starts
+    from it; a missing one raises ``USPEXResultsError`` (``load_structures``).
     """
 
     from backend.structure_search.results import load_structures, summarise_search
 
-    summary = summarise_search(calculation_dir, max_candidates=10**9)
+    summary = summarise_search(calculation_dir)
     rows = [
         {"key": (row["results_folder"], int(row["id"])), "energy_ev_per_atom": row["energy_ev_per_atom"]}
         for row in summary["candidates"]
         if row.get("energy_ev_per_atom") is not None
     ]
     if not rows:
-        return select_finalists([], {})
-    lowest = min(float(row["energy_ev_per_atom"]) for row in rows)
-    margin_ev = ENERGY_MARGIN_MEV_PER_ATOM / 1000.0
+        return select_finalists([])
+    selection = select_finalists(rows)
     needed: dict[str, list[int]] = {}
-    for row in rows:
-        if float(row["energy_ev_per_atom"]) - lowest <= margin_ev + _MARGIN_TOLERANCE_EV:
-            folder, individual = row["key"]
-            needed.setdefault(folder, []).append(individual)
-    structures: dict[Any, Any] = {}
+    for entry in selection["finalists"]:
+        folder, individual = entry["key"]
+        needed.setdefault(folder, []).append(individual)
     for folder, ids in needed.items():
-        for individual, structure in load_structures(calculation_dir, ids, results_folder=folder).items():
-            structures[(folder, individual)] = structure
-    selection = select_finalists(rows, structures)
+        load_structures(calculation_dir, ids, results_folder=folder)  # raises if one is missing
     selection["warnings"] = list(summary.get("warnings", [])) + selection["warnings"]
     return selection
 
@@ -319,11 +304,9 @@ def select_finalists_from_search(calculation_dir: str) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 SOC_MOMENT_CHECK_ID = "bmd_compute.structure_search_finalist_soc_moments"
-SOC_MOMENT_CHECK_VERSION = 1
-# Provisional thresholds (lab review pending): a moment this small is the
-# numerical remainder of the 0.6 uB starts, not magnetism.
-SOC_MOMENT_TOTAL_TOLERANCE_MUB_PER_ATOM = 0.01
-SOC_MOMENT_SITE_TOLERANCE_MUB = 0.05
+# Version 2: plain moments, no threshold or label (v1.11.0: version 1, with
+# provisional tolerances 0.01 uB/atom and 0.05 uB and a collapsed/review label).
+SOC_MOMENT_CHECK_VERSION = 2
 
 _FLOAT = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[EeDd][-+]?\d+)?"
 
@@ -382,37 +365,34 @@ def _start_magmom(text: str | None) -> list[float] | None:
 
 def soc_moment_check(oszicar_text: str, outcar_text: str | None, *, natoms: int,
                      incar_text: str | None = None) -> dict[str, Any]:
-    """Whether a finalist's SOC static ended with its start moments collapsed to about zero.
+    """The final moments of a finalist's SOC static, as VASP reported them.
 
     Under method considerations v8 an automatic SOC static starts from
     pymatgen's default moments (0.6 uB for elements without a listed value,
-    e.g. Au) and VASP lets them evolve. For a non-magnetic finalist they
-    should collapse to about zero; a remaining moment is either real
-    magnetism or a spurious SCF solution, and is flagged for review, never
-    silently accepted. The record keeps the final total moment (OSZICAR) and
-    the largest site moment (OUTCAR). Evidence only: the energy is not
-    changed or rejected here. ``start_moments`` is the ``MAGMOM`` the run
-    actually started from (INCAR, else OUTCAR's echo), not the policy.
+    e.g. Au) and VASP lets them evolve. The record keeps the final total
+    moment (OSZICAR), its magnitude per atom and the largest site moment
+    (OUTCAR), with no BMD threshold or label (version 2; Lee Burton, 28 Dec
+    2026). Up to v1.11.0 (feb3628), version 1 labelled the moments
+    ``collapsed`` or ``moment_remains_review`` against provisional tolerances
+    (0.01 uB/atom total, 0.05 uB per site). The energy is never changed or
+    rejected here. ``start_moments`` is the ``MAGMOM`` the run actually
+    started from (INCAR, else OUTCAR's echo), not the policy.
     """
 
     total = _final_total_moment(oszicar_text)
     sites = _final_site_moments(outcar_text) if outcar_text else None
     if total is None:
-        return {"check": SOC_MOMENT_CHECK_ID, "version": SOC_MOMENT_CHECK_VERSION, "status": "not_assessed",
+        return {"check": SOC_MOMENT_CHECK_ID, "version": SOC_MOMENT_CHECK_VERSION, "status": "not_reported",
                 "reason": "no final 'mag=' entry in OSZICAR"}
     total_abs = math.sqrt(sum(x * x for x in total))
     site_max = None if sites is None else max((math.sqrt(sum(x * x for x in site)) for site in sites), default=0.0)
-    collapsed = (total_abs / max(int(natoms), 1) <= SOC_MOMENT_TOTAL_TOLERANCE_MUB_PER_ATOM
-                 and (site_max is None or site_max <= SOC_MOMENT_SITE_TOLERANCE_MUB))
     return {
         "check": SOC_MOMENT_CHECK_ID,
         "version": SOC_MOMENT_CHECK_VERSION,
-        "status": "collapsed" if collapsed else "moment_remains_review",
+        "status": "reported",
         "final_total_moment_mub": total,
         "final_total_moment_abs_mub_per_atom": total_abs / max(int(natoms), 1),
         "max_site_moment_mub": site_max,
-        "tolerances": {"total_mub_per_atom": SOC_MOMENT_TOTAL_TOLERANCE_MUB_PER_ATOM,
-                       "site_mub": SOC_MOMENT_SITE_TOLERANCE_MUB, "status": "provisional"},
         "start_moments": _start_moments_record(incar_text, outcar_text),
     }
 
@@ -443,7 +423,6 @@ __all__ = [
     "ENERGY_MARGIN_MEV_PER_ATOM",
     "FINAL_EVALUATION_DESIRED_OUTPUT",
     "FINAL_EVALUATION_PLANNER",
-    "MATCHER_TOLERANCES",
     "SELECTION_POLICY_ID",
     "SELECTION_POLICY_VERSION",
     "WARN_ABOVE_COUNT",

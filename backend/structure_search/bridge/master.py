@@ -127,7 +127,6 @@ def build_master_command(
     search_dir: str | Path,
     xdg_cache_home: str | Path,
     spool_dir: str | Path,
-    bridge_timeout_seconds: int,
     bind: str | Path = DEFAULT_BIND,
     uspex_path: str = DEFAULT_USPEX_PATH,
     bridge_poll_seconds: int | float = DEFAULT_BRIDGE_POLL_SECONDS,
@@ -142,8 +141,10 @@ def build_master_command(
     ``image`` the unpacked sandbox directory (``.sif`` files are rejected;
     see the module docstring). ``search_dir`` is
     the USPEX run directory (it holds ``INPUT.txt`` and the CalcFolds).
-    ``bridge_timeout_seconds`` is how long one relaxation step may wait in
-    total, queueing included; 0 means no limit. ``bridge_heartbeat_seconds``
+    A relaxation step has no time limit of its own: it waits for its VASP run, queueing
+    included, for as long as the job's SLURM walltime allows (item 2, Lee Burton, 28 Dec
+    2026; up to v1.11.0, feb3628, ``bridge_timeout_seconds`` gave up after 4 h with exit
+    124). ``bridge_heartbeat_seconds``
     must be several times the launcher's ``heartbeat_interval_seconds``.
     """
 
@@ -165,8 +166,6 @@ def build_master_command(
         )
     if not PurePosixPath(uspex_path).is_absolute():
         raise ValueError("uspex_path must be an absolute path inside the image")
-    if not isinstance(bridge_timeout_seconds, int) or bridge_timeout_seconds < 0:
-        raise ValueError("bridge_timeout_seconds must be a non-negative integer")
     if not isinstance(bridge_heartbeat_seconds, int) or bridge_heartbeat_seconds < 1:
         raise ValueError("bridge_heartbeat_seconds must be a positive integer")
     if not bridge_poll_seconds > 0:
@@ -176,7 +175,6 @@ def build_master_command(
         **CONTAINER_LOCALE_ENVIRONMENT,
         "XDG_CACHE_HOME": str(paths["xdg_cache_home"]),
         "BMD_BRIDGE_SPOOL": str(paths["spool_dir"]),
-        "BMD_BRIDGE_TIMEOUT_SECONDS": str(bridge_timeout_seconds),
         "BMD_BRIDGE_POLL_SECONDS": str(bridge_poll_seconds),
         "BMD_BRIDGE_HEARTBEAT_SECONDS": str(bridge_heartbeat_seconds),
     }

@@ -197,7 +197,7 @@ from:
 | Composition, cell sizes, population, generations, `stopCrit`, pressure, seed, USPEX version | the frozen `search_plan.json`, checked against the attempt's plan digest |
 | Every ladder step's settings (functional, cutoff, smearing, convergence criteria, treatments) and `KresolStart` | the plan's INCARs and k-point record: nothing is hard-coded, so the text follows the plan through a change of the BMD standard |
 | Executed INCARs (compared with the plan), per-candidate DFT-D3 decisions, VASP version | POWER, read-only, in one command: the step-evidence archive `bmd_evidence/steps/` and a surviving CalcFold `vasprun.xml` (`publication_methods/search_evidence.py`) |
-| Finalist selection (margin, StructureMatcher tolerances) and the pymatgen versions that ran it | the finalists record (`analysis_versions`, recorded at selection from this release on) |
+| Finalist selection (margin; for policy 1 records, the StructureMatcher tolerances) and the pymatgen versions recorded with it | the finalists record (`analysis_versions`, recorded at selection from this release on) |
 | Finalist statics' executed settings | each finished static's `vasprun.xml`, read with `evidence.py` in the same command |
 
 `stopCrit` is worded for the search type the plan records (USPEX

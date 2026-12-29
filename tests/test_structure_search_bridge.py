@@ -56,8 +56,10 @@ def test_bridge_exit_codes_match_protocol_module():
     shell_codes = dict(re.findall(r"^(EXIT_[A-Z_]+)=(\d+)$", text, flags=re.MULTILINE))
     assert shell_codes == {
         name: str(getattr(protocol, name))
-        for name in ("EXIT_USAGE", "EXIT_LAUNCHER_LOST", "EXIT_STOPPED", "EXIT_TIMEOUT", "EXIT_SIGNAL")
+        for name in ("EXIT_USAGE", "EXIT_LAUNCHER_LOST", "EXIT_STOPPED", "EXIT_SIGNAL")
     }
+    # EXIT_TIMEOUT (124) was removed with the per-step time limit (v1.11.0, feb3628, had it).
+    assert not hasattr(protocol, "EXIT_TIMEOUT") and "BMD_BRIDGE_TIMEOUT_SECONDS" not in text
     assert f"#   {protocol.EXIT_REJECTED}    the launcher rejected" in text
 
 
@@ -69,14 +71,15 @@ def test_bridge_usage_errors_exit_120_without_writing_a_request(tmp_path):
     spool = tmp_path / "spool"
     for sub in protocol.SPOOL_SUBDIRS:
         (spool / sub).mkdir(parents=True)
-    good = {"PATH": "/usr/bin:/bin", "BMD_BRIDGE_SPOOL": str(spool), "BMD_BRIDGE_TIMEOUT_SECONDS": "5"}
+    good = {"PATH": "/usr/bin:/bin", "BMD_BRIDGE_SPOOL": str(spool)}
     cases = [
         ([], good),
         (["0"], good),
         (["x"], good),
         (["1", "2"], good),
         (["1"], {**good, "BMD_BRIDGE_SPOOL": "relative/spool"}),
-        (["1"], {key: value for key, value in good.items() if key != "BMD_BRIDGE_TIMEOUT_SECONDS"}),
+        # v1.11.0 (feb3628) also refused a missing BMD_BRIDGE_TIMEOUT_SECONDS; it is gone.
+        (["1"], {key: value for key, value in good.items() if key != "BMD_BRIDGE_SPOOL"}),
         (["1"], {**good, "BMD_BRIDGE_POLL_SECONDS": "fast"}),
         (["1"], {**good, "BMD_BRIDGE_HEARTBEAT_SECONDS": "0"}),
     ]
@@ -91,7 +94,6 @@ def test_bridge_without_spool_directories_reports_launcher_lost(tmp_path):
     env = {
         "PATH": "/usr/bin:/bin",
         "BMD_BRIDGE_SPOOL": str(tmp_path / "no-spool"),
-        "BMD_BRIDGE_TIMEOUT_SECONDS": "5",
     }
     completed = _run_bridge(["1"], tmp_path, env)
     assert completed.returncode == protocol.EXIT_LAUNCHER_LOST

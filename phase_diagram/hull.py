@@ -56,23 +56,12 @@ def _plot_json(phase_diagram) -> str | None:
         return None
 
 
-def refused_hull(elements: tuple[str, ...], messages: list[str]) -> dict:
-    """Payload for a hull that is not built because its statics disagree on +U or POTCAR."""
-
-    return {
-        "status": "mixed_treatments",
-        "elements": list(elements),
-        "conflicts": list(messages),
-        "rows": [],
-        "stable": [],
-    }
-
-
 def build_hull(elements: tuple[str, ...], entries: list[HullEntry], *, with_plot: bool = True) -> dict:
     """Build the phase diagram; returns a template-ready payload.
 
-    ``status`` is ``"ok"``, ``"missing_endpoints"`` or ``"empty"``
-    (``refused_hull`` gives ``"mixed_treatments"``).
+    ``status`` is ``"ok"``, ``"missing_endpoints"`` or ``"empty"``. (Up to v1.11.0,
+    feb3628, ``refused_hull`` also gave ``"mixed_treatments"`` when runs disagreed on
+    POTCAR; such runs are now excluded one by one.)
     """
 
     if not entries:

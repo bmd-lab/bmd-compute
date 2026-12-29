@@ -181,6 +181,20 @@ def test_finalists_paragraph_and_unfinished_finalists(plan):
     assert any("selected the finalists was not recorded" in n for n in unrecorded["notes"])
 
 
+def test_finalists_of_selection_policy_2_say_bmd_grouped_none(plan):
+    # Selection policy 2 (Lee Burton, 28 Dec 2026): no StructureMatcher, so no pymatgen mention
+    # or tolerances; the policy 1 record above (v1.11.0, feb3628) keeps its own sentence.
+    finalists = _finalists()
+    finalists["selection"] = {"policy_version": 2, "energy_margin_mev_per_atom": 5.0,
+                              "deduplication": {"method": "none by BMD"}}
+    methods = _methods(plan, finalists=finalists)
+    final = methods["paragraphs"][2]
+    assert ("Every candidate within 5 meV/atom of the lowest search energy per atom (no grouping by BMD; "
+            "USPEX's fingerprint tolerance was the only duplicate removal) was recalculated") in final
+    assert "StructureMatcher" not in final and "ltol" not in final
+    assert not any("selected the finalists was not recorded" in n for n in methods["notes"])
+
+
 def test_the_text_is_deterministic(plan):
     assert _methods(plan) == _methods(copy.deepcopy(plan))
 

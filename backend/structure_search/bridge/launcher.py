@@ -445,15 +445,21 @@ class LauncherSettings:
     KPOINTS file in preference to ``KSPACING``) and appends ``KSPACING``:
     the rule's fixed value for its first step, and for later steps the value
     ``kspacing_check`` computed from the candidate's previous step when that
-    step counted (:func:`next_step_kspacing_record`). Without that record the
-    step is refused (status 126). For a step in ``corrections["steps"]`` the
+    step counted (:func:`next_step_kspacing_record`). When that check did not
+    complete (no usable record), the step runs at the first step's value (0.22,
+    MP24's mesh without a previous gap) and the fallback is recorded (Q5, Lee
+    Burton, 28 Dec 2026; up to v1.11.0, feb3628, the step was refused with status
+    126). For a step in ``corrections["steps"]`` the
     launcher runs ``custodian_check`` after each VASP run: when Custodian's
     handlers correct the INCAR, the outputs (backed up by Custodian) are
     archived under ``<search>/bmd_step_corrections/<id>/`` and VASP runs
     again in the same CalcFold, until no handler fires. A step that needs
     a correction Custodian cannot make, or more than
-    ``corrections["max_corrections"]``, finishes with status 125.
-    ``check_python`` (default: the job's own Python) runs both checks.
+    ``corrections["max_corrections"]``, finishes with status 125. A Custodian check
+    that does not complete is recorded ``not_completed``: no correction is applied
+    and the step finishes on VASP's own status (Q5; v1.11.0 gave 125).
+    ``check_python`` (default: the job's own Python) runs both checks, each to
+    completion within the job's walltime (v1.11.0 stopped them after 600 s).
 
     ``step_validity`` (default on) applies the post-step validity check of
     ``backend.structure_search.step_validity``. Turn it off only for
@@ -487,7 +493,6 @@ class LauncherSettings:
     kspacing: Mapping | None = None
     corrections: Mapping | None = None
     check_python: Sequence[str] | None = None
-    check_timeout_seconds: float = 600.0
     step_mem: str | None = field(init=False)
     slot_first_cores: tuple[int, ...] | None = field(init=False)
 
@@ -523,7 +528,7 @@ class LauncherSettings:
             object.__setattr__(self, "corrections", _correction_rule(self.corrections))
         if self.mem is not None and not _MEMORY_PATTERN.match(self.mem):
             raise ValueError(f"mem must look like '200G' or '4000M' (not zero), got {self.mem!r}")
-        for seconds in ("poll_seconds", "heartbeat_interval_seconds", "kill_grace_seconds", "check_timeout_seconds"):
+        for seconds in ("poll_seconds", "heartbeat_interval_seconds", "kill_grace_seconds"):
             value = getattr(self, seconds)
             if not (isinstance(value, (int, float)) and math.isfinite(value) and value > 0):
                 raise ValueError(f"{seconds} must be a positive number")
@@ -737,7 +742,11 @@ def _kspacing_rule(rule: Mapping) -> dict:
     for step, row in steps.items():
         if "from_step" in row and step - 1 not in steps:
             raise ValueError(f"step {step} takes its KSPACING from step {step - 1}, which has none")
-    return {"steps": steps, "module": str(rule.get("checked_by") or KSPACING_CHECK_MODULE)}
+    # A later step whose gap check did not complete runs at the first step's value: MP24's mesh
+    # without a previous gap (Q5, Lee Burton, 28 Dec 2026).
+    not_completed = steps[min(steps)]["value"]
+    return {"steps": steps, "module": str(rule.get("checked_by") or KSPACING_CHECK_MODULE),
+            "not_completed_kspacing": not_completed}
 
 
 def _correction_rule(rule: Mapping) -> dict:
@@ -752,11 +761,13 @@ def _correction_rule(rule: Mapping) -> dict:
 
 
 def _run_check(command: Sequence[str] | None, module: str, args: Sequence[str], *, cwd: Path,
-               timeout: float, beat: Callable[[], None] | None = None) -> tuple[dict | None, str]:
+               beat: Callable[[], None] | None = None) -> tuple[dict | None, str]:
     """Run a child check (``python -m module args``); return its JSON object (or None) and an error text.
 
     ``beat`` is called about once a second while the check runs, so the launcher's heartbeat stays
     fresh and waiting bridges do not give up on it (a check loads pymatgen and can take a while).
+    The check runs to completion, within the job's walltime (Q5, Lee Burton, 28 Dec 2026; up to
+    v1.11.0, feb3628, it was stopped after 600 s).
     """
 
     argv = [*(command or [sys.executable]), "-m", module, *args]
@@ -768,16 +779,11 @@ def _run_check(command: Sequence[str] | None, module: str, args: Sequence[str], 
                                    cwd=str(cwd), stdin=subprocess.DEVNULL)
     except OSError as exc:
         return None, f"{module} could not run: {type(exc).__name__}: {exc}"
-    deadline = time.monotonic() + timeout
     while True:
         try:
             stdout, stderr = process.communicate(timeout=1.0)
             break
         except subprocess.TimeoutExpired:
-            if time.monotonic() >= deadline:
-                process.kill()
-                process.communicate()
-                return None, f"{module} could not run: it did not finish within {timeout} s"
             if beat is not None:
                 beat()
     try:
@@ -803,20 +809,19 @@ def _sha256_file(path: Path) -> str:
 
 
 def next_step_kspacing_record(calcfold: Path, next_step: int, *, module: str, request_id: str,
-                              command: Sequence[str] | None = None, timeout: float = 600.0,
+                              command: Sequence[str] | None = None,
                               beat: Callable[[], None] | None = None) -> dict:
     """Compute the next step's KSPACING from the step that just counted and leave it in the CalcFold.
 
     Runs ``kspacing_check`` on the CalcFold's ``vasprun.xml`` and ``OUTCAR``
     and writes its answer, with the producing request's id, to
     ``bmd_kspacing_step{next_step}.json``. A check that fails is written
-    too (``status`` other than ``computed``), so the next step is refused
-    with the reason. Returns the record.
+    too (``status`` other than ``computed``), so the next step records why it
+    ran at the fallback mesh. Returns the record.
     """
 
-    result, error = _run_check(command, module, [str(calcfold), str(next_step)], cwd=calcfold, timeout=timeout,
-                               beat=beat)
-    record = dict(result) if result is not None else {"status": "check_failed", "error": error}
+    result, error = _run_check(command, module, [str(calcfold), str(next_step)], cwd=calcfold, beat=beat)
+    record = dict(result) if result is not None else {"status": "not_completed", "error": error}
     record.update({"for_step": next_step, "from_request": request_id})
     _write_json_file(Path(calcfold) / KSPACING_RECORD_PATTERN.format(step=next_step), record)
     return record
@@ -830,16 +835,18 @@ def _clear_kspacing_records(calcfold: Path) -> list[str]:
     return removed
 
 
-def complete_candidate_kspacing(calcfold: Path, step: int, rule: Mapping) -> dict:
+def complete_candidate_kspacing(calcfold: Path, step: int, rule: Mapping, *,
+                                not_completed_kspacing: float) -> dict:
     """Set USPEX's KPOINTS aside and append this candidate's KSPACING to the step's INCAR.
 
-    ``rule`` is :func:`_kspacing_rule`'s ``steps[step]``. Returns the
-    ``kspacing_decision`` recorded with the launch and the step's evidence.
-    Refuses (:class:`CandidateIncarError`) when the INCAR already sets
-    KSPACING, or when the step takes its KSPACING from the previous step and
-    the CalcFold holds no computed record for it. Every KSPACING record in
-    the CalcFold is removed once read, so a later candidate in the same
-    CalcFold never finds one.
+    ``rule`` is :func:`_kspacing_rule`'s ``steps[step]`` and ``not_completed_kspacing`` its
+    ``not_completed_kspacing``. Returns the ``kspacing_decision`` recorded with the launch and
+    the step's evidence. When the step takes its KSPACING from the previous step and the
+    CalcFold holds no computed record for it (the gap check did not complete), the step runs at
+    ``not_completed_kspacing`` and the decision says so, with the reason (Q5, Lee Burton, 28 Dec
+    2026; up to v1.11.0, feb3628, such a step was refused). Refuses (:class:`CandidateIncarError`)
+    when the INCAR already sets KSPACING or cannot be read or written. Every KSPACING record in
+    the CalcFold is removed once read, so a later candidate in the same CalcFold never finds one.
     """
 
     calcfold = Path(calcfold)
@@ -849,19 +856,27 @@ def complete_candidate_kspacing(calcfold: Path, step: int, rule: Mapping) -> dic
         if "value" in rule:
             decision = {"source": "first MP24 job: no previous gap", "kspacing": float(rule["value"])}
         else:
+            record, problem = None, None
             try:
                 record = json.loads(record_path.read_text(encoding="utf-8"))
             except (OSError, ValueError) as exc:
-                raise CandidateIncarError(f"no KSPACING record of step {rule['from_step']} for step {step} "
-                                          f"({type(exc).__name__}); no default mesh is used") from None
-            if not isinstance(record, dict) or record.get("status") != "computed" or record.get("for_step") != step:
-                raise CandidateIncarError(f"the KSPACING record for step {step} is not usable: "
-                                          f"{json.dumps(record, sort_keys=True, default=str)[:400]}")
-            kspacing = record.get("kspacing")
-            if not isinstance(kspacing, (int, float)) or isinstance(kspacing, bool) or not kspacing > 0:
-                raise CandidateIncarError(f"the KSPACING record for step {step} gives {kspacing!r}")
-            decision = {"source": f"previous step's band gap (step {rule['from_step']})",
-                        "kspacing": float(kspacing), "record": record}
+                problem = f"no KSPACING record of step {rule['from_step']} for step {step} ({type(exc).__name__})"
+            if problem is None:
+                kspacing = record.get("kspacing") if isinstance(record, dict) else None
+                if not isinstance(record, dict) or record.get("status") != "computed" or record.get("for_step") != step:
+                    problem = (f"the KSPACING record for step {step} is not usable: "
+                               f"{json.dumps(record, sort_keys=True, default=str)[:400]}")
+                elif not isinstance(kspacing, (int, float)) or isinstance(kspacing, bool) or not kspacing > 0:
+                    problem = f"the KSPACING record for step {step} gives {kspacing!r}"
+            if problem is None:
+                decision = {"source": f"previous step's band gap (step {rule['from_step']})",
+                            "kspacing": float(kspacing), "record": record}
+            else:
+                decision = {"source": "gap check not_completed: MP24's mesh without a previous gap",
+                            "kspacing": float(not_completed_kspacing),
+                            "check": {"status": "not_completed", "reason": problem}}
+                if record is not None:
+                    decision["record"] = record
     finally:
         cleared = _clear_kspacing_records(calcfold)
     try:
@@ -1082,7 +1097,7 @@ class Launcher:
     def _check_beat(self) -> None:
         """Keep the loop's time-critical parts going while a check child runs (called about once a second).
 
-        A Custodian or KSPACING check can take up to ``check_timeout_seconds``. Meanwhile the
+        A Custodian or KSPACING check runs to completion, however long it takes. Meanwhile the
         heartbeat is written, cancel files are acted on and the SIGKILL escalation proceeds, as in a
         pass of the loop. Steps that finish meanwhile are collected after the check, by the loop:
         reaping here would nest one step's corrections inside another's.
@@ -1095,7 +1110,10 @@ class Launcher:
     def _handle_cancellations(self) -> None:
         for path in sorted((self.spool / protocol.CANCEL_DIR).iterdir()):
             request_id = path.name
-            status = protocol.EXIT_TIMEOUT
+            # The bridge writes the status it exits with (bmd_bridge.sh give_up). A cancel
+            # file without a readable one counts as a stop (v1.11.0, feb3628: 124, the
+            # removed per-step timeout).
+            status = protocol.EXIT_STOPPED
             try:
                 text = path.read_text(encoding="utf-8")
                 for line in text.splitlines():
@@ -1165,8 +1183,12 @@ class Launcher:
         appended to ``<CalcFold>/bmd_corrections.jsonl`` and journaled. Custodian's ``error.N.tar.gz``
         backups move to ``<search>/bmd_step_corrections/<id>/run<N>/``; then the run's outputs are
         removed from the CalcFold (they are in the backup), so the step's validity is judged on the
-        final run only. Never raises: a failure sets ``corrections_failed``, which finishes the step
-        with status 125.
+        final run only. Never raises. A check that does not complete, or a backup that cannot be
+        archived, is recorded ``not_completed``: no correction is applied and the step finishes on
+        VASP's own status (Q5, Lee Burton, 28 Dec 2026; up to v1.11.0, feb3628, both set
+        ``corrections_failed``). Custodian's own verdicts (a handler with no correction, or
+        ``max_corrections`` reached) still set ``corrections_failed``: status 125, as Custodian
+        would fail the job.
         """
 
         rule = self.settings.corrections
@@ -1176,13 +1198,13 @@ class Launcher:
         calcfold = running.calcfold
         result, error = _run_check(self.settings.check_python, rule["module"],
                                    [str(calcfold), str(running.log_path), json.dumps(running.custodian_state)],
-                                   cwd=calcfold, timeout=self.settings.check_timeout_seconds, beat=self._check_beat)
+                                   cwd=calcfold, beat=self._check_beat)
         entry = {"id": request_id, "step": running.request.step, "run": running.run,
                  "log": None if running.log_path is None else running.log_path.name}
         if result is None or result.get("status") != "checked":
-            running.corrections_failed = (f"Custodian's check of run {running.run} failed: "
-                                          f"{error or result.get('error')}")
-            entry.update(status="check_failed", error=running.corrections_failed)
+            entry.update(status="not_completed",
+                         error=f"Custodian's check of run {running.run} did not complete: "
+                               f"{error or result.get('error')}")
         else:
             running.custodian_state = dict(result.get("state") or {})
             corrections = list(result.get("corrections") or [])
@@ -1198,7 +1220,10 @@ class Launcher:
                     backups.append({**backup, "archived_to": str(archive / backup["file"])})
                 entry["backups"] = backups
             except OSError as exc:
-                running.corrections_failed = f"the backup of run {running.run} could not be archived: {exc}"
+                entry.update(status="not_completed", corrections_not_applied=corrections,
+                             error=f"the backup of run {running.run} could not be archived: {exc}")
+                corrections = []
+                entry["corrections"] = []
             if corrections and running.corrections_failed is None:
                 running.corrections_applied += len(corrections)
                 if any(not row.get("actions") for row in corrections):
@@ -1220,6 +1245,22 @@ class Launcher:
             return False  # cancelled while it was being checked: not run again
         return self._rerun(request_id, running)
 
+    def _correction_not_completed(self, request_id: str, running: _RunningStep, error: str) -> None:
+        """Record that a correction Custodian asked for could not be carried out (Q5 and audit item 6).
+
+        The step is not run again and finishes on VASP's own status, with whatever the CalcFold
+        holds (up to v1.11.0, feb3628, this set ``corrections_failed``: status 125, withheld).
+        """
+
+        entry = {"id": request_id, "step": running.request.step, "run": running.run,
+                 "status": "not_completed", "error": error}
+        running.corrections.append(entry)
+        try:
+            _append_line(running.calcfold / CORRECTIONS_RECORD_FILE, json.dumps(entry, sort_keys=True, default=str))
+        except OSError as exc:
+            self.journal("corrections_record_failed", id=request_id, error=str(exc))
+        self.journal("corrections", **entry)
+
     def _rerun(self, request_id: str, running: _RunningStep) -> bool:
         """Start the corrected step again in its CalcFold, as a new run of the same request."""
 
@@ -1228,7 +1269,8 @@ class Launcher:
             for name in CORRECTED_RUN_OUTPUTS:
                 (calcfold / name).unlink(missing_ok=True)
         except OSError as exc:
-            running.corrections_failed = f"the outputs of run {running.run} could not be removed: {exc}"
+            self._correction_not_completed(
+                request_id, running, f"the outputs of run {running.run} could not be removed: {exc}")
             return False
         running.log.close()
         running.run += 1
@@ -1253,7 +1295,7 @@ class Launcher:
                                        start_new_session=True)
         except OSError as exc:
             log.close()
-            running.corrections_failed = f"run {running.run} could not be started: {exc}"
+            self._correction_not_completed(request_id, running, f"run {running.run} could not be started: {exc}")
             return False
         running.process, running.log, running.log_path = process, log, log_path
         running.popen_wall, running.popen_monotonic, running.returned = popen_wall, popen_monotonic, None
@@ -1281,7 +1323,7 @@ class Launcher:
             # even with step validity off (the pilot path), so USPEX cannot read them.
             validity, validity_line = self._check_validity(request_id, running, returncode,
                                                            withhold_reason=running.corrections_failed)
-            if validity["classification"] != step_validity.VALID:
+            if not step_validity.counts(validity["classification"]):
                 if status == 0:
                     status = _VALIDITY_EXIT_STATUS[validity["classification"]]
                 if not reason:
@@ -1296,10 +1338,9 @@ class Launcher:
             try:
                 running.next_kspacing = next_step_kspacing_record(
                     running.calcfold, next_step, module=kspacing["module"], request_id=request_id,
-                    command=self.settings.check_python, timeout=self.settings.check_timeout_seconds,
-                    beat=self._check_beat)
+                    command=self.settings.check_python, beat=self._check_beat)
             except OSError as exc:
-                # The next step finds no record and is refused (status 126); this step still counts.
+                # The next step finds no record and runs at the fallback mesh, recorded; this step counts.
                 running.next_kspacing = {"status": "record_not_written", "error": f"{type(exc).__name__}: {exc}"}
             self.journal("kspacing_record", id=request_id, step=running.request.step, for_step=next_step,
                          status=running.next_kspacing.get("status"), kspacing=running.next_kspacing.get("kspacing"),
@@ -1342,7 +1383,8 @@ class Launcher:
         """Classify a finished step, withhold its output if it does not count, record it.
 
         Returns the verdict and the exact line appended to the CalcFold's record (None if
-        that append failed). Never raises: a failure of the check itself makes the step invalid.
+        that append failed). Never raises: a failure of the check itself is ``not_assessed``
+        and the step counts (Q6, Lee Burton, 28 Dec 2026; v1.11.0, feb3628, failed closed).
         ``withhold_reason`` (Custodian's corrections could not complete the step) withholds the
         outputs whatever the verdict, and is recorded with it as ``corrections_failed``.
         """
@@ -1354,17 +1396,15 @@ class Launcher:
                 returncode=returncode,
                 stopped=running.stop_status is not None,
             )
-        except Exception as exc:  # noqa: BLE001 - fail closed
-            result = {
-                "step": running.request.step,
-                "classification": step_validity.INVALID_EVIDENCE,
-                "reasons": [f"validity check failed: {type(exc).__name__}: {exc}"],
-                "returncode": returncode,
-            }
+        except Exception as exc:  # noqa: BLE001 - Q6: BMD's own failure never withholds
+            result = step_validity.not_assessed(
+                {"step": running.request.step, "returncode": returncode},
+                f"the validity check could not complete: {type(exc).__name__}: {exc}",
+                where=f"request {request_id} in {running.calcfold}")
         result = {"id": request_id, "calcfold": str(running.calcfold), **result}
         if withhold_reason is not None:
             result["corrections_failed"] = withhold_reason
-        if (result["classification"] != step_validity.VALID or withhold_reason is not None) and returncode is not None:
+        if (not step_validity.counts(result["classification"]) or withhold_reason is not None) and returncode is not None:
             # A process that never exited (abandoned at shutdown) may still be
             # writing; its files are left alone.
             archive = self.settings.search_dir / step_validity.ARCHIVE_DIR / request_id
@@ -1540,8 +1580,9 @@ class Launcher:
                 incar_appended = complete_candidate_incar(calcfold, self.settings.start_moments[request.step])
             kspacing = self.settings.kspacing
             if kspacing and request.step in kspacing["steps"]:
-                kspacing_decision = complete_candidate_kspacing(calcfold, request.step,
-                                                                kspacing["steps"][request.step])
+                kspacing_decision = complete_candidate_kspacing(
+                    calcfold, request.step, kspacing["steps"][request.step],
+                    not_completed_kspacing=kspacing["not_completed_kspacing"])
                 line = kspacing_decision["line"]
                 incar_appended = line if incar_appended is None else f"{incar_appended}\n{line}"
         except CandidateIncarError as exc:

@@ -187,15 +187,6 @@ STRUCTURE_SEARCH_RANKS_PER_RELAXATION_ENV = "BMD_SEARCH_RANKS_PER_RELAXATION"
 STRUCTURE_SEARCH_RANKS_PER_RELAXATION = _positive_int_env(
     STRUCTURE_SEARCH_RANKS_PER_RELAXATION_ENV, default=48
 )
-# How long one relaxation step may wait for its VASP run, queueing included,
-# before the bridge gives up (exit 124) and USPEX discards that candidate.
-# Provisional: about twice the slowest whole relaxation chain estimated in
-# docs/structure_search.md §7 (2 h). Phase 0 should replace it with a measured
-# value.
-STRUCTURE_SEARCH_BRIDGE_TIMEOUT_S_ENV = "BMD_SEARCH_BRIDGE_TIMEOUT_S"
-STRUCTURE_SEARCH_BRIDGE_TIMEOUT_S = _positive_int_env(
-    STRUCTURE_SEARCH_BRIDGE_TIMEOUT_S_ENV, default=4 * 3600
-)
 # Normal leeburton-pool nodes: socket 0 holds CPUs 0-95, socket 1 CPUs 96-191.
 STRUCTURE_SEARCH_NODE_SOCKETS_ENV = "BMD_SEARCH_NODE_SOCKETS"
 STRUCTURE_SEARCH_NODE_SOCKETS = _positive_int_env(STRUCTURE_SEARCH_NODE_SOCKETS_ENV, default=2)
@@ -307,8 +298,6 @@ __all__ = [
     "REMOTE_OPERATION_SLOT_TIMEOUT_S",
     "SINGULARITY_EXECUTABLE",
     "SINGULARITY_EXECUTABLE_ENV",
-    "STRUCTURE_SEARCH_BRIDGE_TIMEOUT_S",
-    "STRUCTURE_SEARCH_BRIDGE_TIMEOUT_S_ENV",
     "STRUCTURE_SEARCH_CORES_PER_SOCKET",
     "STRUCTURE_SEARCH_CORES_PER_SOCKET_ENV",
     "STRUCTURE_SEARCH_EXCLUDED_NODES",

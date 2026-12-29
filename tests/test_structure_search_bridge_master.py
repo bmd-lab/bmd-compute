@@ -17,7 +17,6 @@ def test_master_command_line_and_explicit_environment():
         search_dir="/bmd/user/search1",
         xdg_cache_home="/bmd/shared/uspex_cache",
         spool_dir="/bmd/user/search1/.bmd_bridge",
-        bridge_timeout_seconds=86400,
         host_environment={"SINGULARITY_TMPDIR": "/scratch/tmp"},
     )
     assert command.argv == (
@@ -33,7 +32,7 @@ def test_master_command_line_and_explicit_environment():
         "SINGULARITYENV_PYTHONIOENCODING": "utf-8",
         "SINGULARITYENV_XDG_CACHE_HOME": "/bmd/shared/uspex_cache",
         "SINGULARITYENV_BMD_BRIDGE_SPOOL": "/bmd/user/search1/.bmd_bridge",
-        "SINGULARITYENV_BMD_BRIDGE_TIMEOUT_SECONDS": "86400",
+        # v1.11.0 (feb3628) also set SINGULARITYENV_BMD_BRIDGE_TIMEOUT_SECONDS (removed).
         "SINGULARITYENV_BMD_BRIDGE_POLL_SECONDS": "2",
         "SINGULARITYENV_BMD_BRIDGE_HEARTBEAT_SECONDS": "300",
     }
@@ -50,7 +49,6 @@ def test_master_command_rejects_unsafe_paths():
         search_dir="/bmd/user/search1",
         xdg_cache_home="/bmd/shared/cache",
         spool_dir="/bmd/user/search1/spool",
-        bridge_timeout_seconds=0,
     )
     bad = [
         dict(search_dir="relative"),
@@ -58,7 +56,6 @@ def test_master_command_rejects_unsafe_paths():
         dict(xdg_cache_home="/home/user/.cache"),
         dict(spool_dir="/tmp/spool"),
         dict(search_dir="/bmd/../etc"),
-        dict(bridge_timeout_seconds=-1),
         dict(bridge_heartbeat_seconds=0),
         dict(uspex_path="uspex"),
         dict(image="/bmd/shared/uspex_25.sif"),
@@ -96,7 +93,6 @@ def test_master_command_gives_the_container_a_utf8_locale():
         search_dir="/bmd/user/search1",
         xdg_cache_home="/bmd/shared/cache",
         spool_dir="/bmd/user/search1/spool",
-        bridge_timeout_seconds=0,
     )
     assert command.env["LC_ALL"] == "C.UTF-8"
     assert command.env["SINGULARITYENV_LC_ALL"] == "C.UTF-8"
@@ -113,5 +109,4 @@ def test_master_command_rejects_a_sif_image_with_the_reason():
             search_dir="/bmd/user/search1",
             xdg_cache_home="/bmd/shared/cache",
             spool_dir="/bmd/user/search1/spool",
-            bridge_timeout_seconds=0,
         )

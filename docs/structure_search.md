@@ -517,8 +517,8 @@ authoritative search specification, not from its own copies:
 - ladder roles, cutoffs and validity criteria: `incar_policy`.
 
 It distinguishes the USPEX search (search-grade screening and ranking) from
-the finalists: every structurally distinct candidate within 5 meV/atom of the
-lowest (no fixed count; a warning above 10, never truncated), each given the
+the finalists: every candidate within 5 meV/atom of the lowest, none grouped
+by BMD (finalist selection policy 2, 28 Dec 2026; no fixed count; a warning above 10, never truncated), each given the
 ordinary BMD Compute Static Energy of its structure at the search geometry, SOC
 included and dispersion removed (`finalists.select_finalists_from_search`;
 on the website the user confirms their submission, step 5 above).
@@ -564,8 +564,11 @@ The launch bridge adds what depends on the candidate
   `vasprun.xml` and `OUTCAR` only (a reused CalcFold can hold an earlier
   candidate's withheld `OUTCAR.bmd_invalid.*`). The result is left in the
   CalcFold as `bmd_kspacing_step{N}.json` and read, then removed, when step
-  N starts. A missing or unusable record refuses the step (status 126); no
-  default mesh is ever used.
+  N starts. When the check did not complete (no usable record), the step
+  runs at 0.22, MP24's mesh without a previous gap, and the step's evidence
+  records the fallback and why (Q5, Lee Burton, 28 Dec 2026; up to v1.11.0,
+  feb3628, such a step was refused with status 126). Both checks run to
+  completion within the job's walltime (v1.11.0 stopped them after 600 s).
 - **Custodian's corrections** on steps 3–5 (Q-D2, Q-D4). After each run the
   bridge runs `bridge/custodian_check`: Custodian's own `VaspErrorHandler`
   (the `tet` and `dentet` errors only, reading the run's own log) and
@@ -577,7 +580,10 @@ The launch bridge adds what depends on the candidate
   from the CalcFold and runs VASP again in it, with a new log
   (`<id>.run<N>.log`), until no handler fires. A correction Custodian cannot
   make, or reaching atomate2's maximum of 5 corrections, ends the step with
-  status 125 and its outputs withheld, as Custodian ends the job. Every
+  status 125 and its outputs withheld, as Custodian ends the job. A check
+  that does not complete, or a backup that cannot be archived, is recorded
+  `not_completed`: no correction is applied and the step finishes on VASP's
+  own status (Q5; up to v1.11.0 this also gave 125). Every
   check is recorded in `<CalcFold>/bmd_corrections.jsonl`, the journal and
   the step's evidence record. Custodian stops a run as soon as the DENTET
   warning appears; the bridge sees it when VASP ends, so the corrected
@@ -609,11 +615,14 @@ Custodian's reruns), and the memory and walltime of these searches.
 VASP stops at `NELM` or `NSW` without an error, so a zero exit status does
 not mean a step converged. After every relaxation step the host launcher
 classifies the result (`backend/structure_search/step_validity.py`) by the
-lab's stage-specific rules (methodology section 10) as `valid`,
-`invalid_convergence`, `execution_failed` or `invalid_evidence`, and only a
-valid step is reported to USPEX with status 0. Otherwise the bridge exits
-118 (not converged or non-finite energy), 119 (evidence missing or malformed)
-or VASP's own status, and the files USPEX reads are archived under
+lab's stage-specific rules (methodology section 10, step validity policy
+2) as `valid`, `not_assessed`, `invalid_convergence`, `execution_failed` or
+`invalid_evidence`. Only VASP's exit status and a readable `vasprun.xml`
+are read; `not_assessed` (BMD's own check failed, or no rule for the step)
+counts like `valid`, and such a step is reported to USPEX with status 0.
+Otherwise the bridge exits 118 (not converged, or a missing or non-finite
+energy), 119 (`vasprun.xml` missing, empty or unreadable) or VASP's own
+status, and the files USPEX reads are archived under
 `<search>/bmd_step_validity/<id>/` and renamed `<name>.bmd_invalid.<id>` in
 the CalcFold. Every verdict is appended to `<CalcFold>/bmd_step_validity.jsonl`
 and the launcher journal, and the done file carries `validity=` and

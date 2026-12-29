@@ -34,8 +34,8 @@ from phase_diagram.compatibility import (
     RunRecord,
     kpoint_rule_reason,
     select_hull_runs,
-    treatment_conflicts,
 )
+from backend.structure_search.potcar import bmd_potcar_symbol
 from phase_diagram.groups import GroupStore
 from phase_diagram.hull import HullEntry, build_hull, plot_figure
 from phase_diagram.mp_source import Candidate
@@ -110,7 +110,9 @@ def test_any_other_mesh_is_excluded(outputs):
 def _outputs(composition, energy, *, potcars=None, u=None, kspacing=0.22, kpoints_file=False, converged=True,
              ispin=2, ivdw=None, noncollinear=None):
     elements = list(composition)
-    potcars = potcars or [f"PAW_PBE {el} 06Sep2000" for el in elements]
+    # The BMD standard's POTCAR (MP24's table) for each element. Up to v1.11.0 (feb3628) the
+    # fixtures used the bare element symbol, which no check compared with the table.
+    potcars = potcars or [f"PAW_PBE {bmd_potcar_symbol(el)} 06Sep2000" for el in elements]
     # MP24StaticMaker writes METAGGA = R2scan and no GGA.
     parameters = {"GGA": None, "METAGGA": "R2scan", "LHFCALC": False, "LDAU": bool(u), "ISPIN": ispin, "IVDW": ivdw}
     if noncollinear is not None:
@@ -216,23 +218,29 @@ def test_any_plus_u_run_is_refused_per_run_so_no_hull_mixes_u():
     assert {record.job_id: record.reasons for record in excluded} == {
         "2": [compatibility.REASON_DFT_U], "4": [compatibility.REASON_DFT_U]
     }
-    assert treatment_conflicts(on_hull) == []
 
 
-def test_one_potcar_per_element():
+def test_a_run_with_another_potcar_than_the_standard_is_excluded_on_its_own():
+    # Item 7 and Q7 (Lee Burton, 28 Dec 2026): the standard's POTCAR (MP24's table) decides
+    # which run is excluded. History: up to v1.11.0 (feb3628) this was
+    # test_one_potcar_per_element: runs 1 (Cu_pv) and 2, 3 (Cu) disagreed, and
+    # treatment_conflicts refused the whole hull, saying which runs used which POTCAR.
     records = [
-        _record(1, {"Cu": 1}, -4.0, potcars=["PAW_PBE Cu_pv 06Sep2000"]),
+        _record(1, {"Cu": 1}, -4.0, potcars=["PAW_PBE Cu 06Sep2000"]),
         _record(2, {"Cu": 1}, -4.0),
         _record(3, {"Cu": 2}, -8.0),
     ]
     on_hull, excluded = select_hull_runs(records)
-    assert excluded == []
-    conflicts = treatment_conflicts(on_hull)
-    assert [(c["element"], c["kind"]) for c in conflicts] == [("Cu", compatibility.CONFLICT_POTCAR)]
-    assert compatibility.conflict_message(conflicts[0]) == (
-        "Cu: the statics use different POTCARs (Cu: 2, 3; Cu_pv: 1). Energies from different PAW datasets "
-        "are not comparable, so no hull is built."
-    )
+    assert [record.job_id for record in on_hull] == ["2", "3"]
+    assert {record.job_id: record.reasons for record in excluded} == {
+        "1": ["POTCAR Cu for Cu, the standard is Cu_pv"]
+    }
+
+
+def test_when_no_run_uses_the_standard_potcar_all_are_excluded():
+    records = [_record(job, {"Cu": 1}, -4.0, potcars=["PAW_PBE Cu 06Sep2000"]) for job in (1, 2)]
+    on_hull, excluded = select_hull_runs(records)
+    assert on_hull == [] and len(excluded) == 2
 
 
 # --- hull ---------------------------------------------------------------------------
@@ -613,7 +621,8 @@ def _static_outputs(member):
         "composition": composition,
         "electronic_converged": True,
         "initial_lattice": lattice.matrix.tolist(),
-        "potcar_symbols": [f"PAW_PBE {el} 06Sep2000" for el in composition],
+        # The standard's POTCARs (v1.11.0, feb3628: the bare element symbol).
+        "potcar_symbols": [f"PAW_PBE {bmd_potcar_symbol(el)} 06Sep2000" for el in composition],
         # MP24StaticMaker: r2SCAN, KSPACING 0.22, no KPOINTS file (v1.11.0: PBE at the 0.020 rule).
         "parameters": {"GGA": None, "METAGGA": "R2scan", "LHFCALC": False, "LDAU": None, "ISPIN": 2, "IVDW": None,
                        "LNONCOLLINEAR": formula == "Au" or None},
@@ -664,21 +673,23 @@ def test_a_plus_u_static_is_excluded_not_mixed(store):
 
 
 def _give_cu_another_potcar(record):
+    # Cu without semicore p (the standard, MP24's table, is Cu_pv).
     for member in record["members"]:
         if member["formula"] == "Cu":
-            member["outputs"]["potcar_symbols"] = ["PAW_PBE Cu_pv 06Sep2000"]
+            member["outputs"]["potcar_symbols"] = ["PAW_PBE Cu 06Sep2000"]
 
 
-def test_a_group_with_mixed_potcars_builds_no_hull(store):
+def test_a_member_with_another_potcar_is_excluded_and_listed(store):
+    # Item 7 (Lee Burton, 28 Dec 2026). History: up to v1.11.0 (feb3628) this was
+    # test_a_group_with_mixed_potcars_builds_no_hull (status "mixed_treatments", no rows).
     group_id = _create(store)
     record = _run_to_completion(store, group_id)
     _give_cu_another_potcar(record)
     hull = service.hull_for_group(record)
-    assert hull["status"] == "mixed_treatments"
-    assert hull["rows"] == [] and hull["stable"] == [] and hull["excluded"] == []
-    [message] = hull["conflicts"]
-    assert message.startswith("Cu: the statics use different POTCARs (Cu: ")
-    assert "Cu_pv: Cu (" in message and "BMD job 4242" in message
+    assert hull["status"] == "missing_endpoints" and hull["missing_endpoints"] == ["Cu"]
+    [excluded] = hull["excluded"]
+    assert excluded["formula"] == "Cu"
+    assert excluded["reasons"] == ["POTCAR Cu for Cu, the standard is Cu_pv"]
 
 
 def test_a_later_group_reuses_matching_statics(store):
@@ -895,17 +906,17 @@ def test_complete_page_shows_the_hull(client, store):
     assert "Spin-polarised r2SCAN single points on BMD r2SCAN-relaxed or MP-relaxed geometries" in html
 
 
-def test_complete_page_explains_a_refused_hull(client, store):
+def test_complete_page_lists_a_run_with_another_potcar_as_excluded(client, store):
+    # Item 7. History: up to v1.11.0 (feb3628) this was
+    # test_complete_page_explains_a_refused_hull ("No hull is built: these statics cannot
+    # share one diagram.", data-phase-diagram-mixed, "Not built").
     group_id = _create(store)
     _run_to_completion(store, group_id)
-
-    # A POTCAR conflict (v1.11.0: a +U conflict, which r2SCAN refuses per run).
     store.update(group_id, _give_cu_another_potcar)
     html = client.get(f"/phase-diagram/{group_id}").text
-    assert "data-phase-diagram-mixed" in html and "Not built" in html
-    assert "No hull is built: these statics cannot share one diagram." in html
-    assert "Cu: the statics use different POTCARs" in html
-    assert "data-phase-diagram-figure" not in html and "Stable phases:" not in html
+    assert "data-phase-diagram-mixed" not in html and "Not built" not in html
+    assert "POTCAR Cu for Cu, the standard is Cu_pv" in html
+    assert "data-phase-diagram-missing" in html
 
 
 def test_gas_label_on_diagrams_with_a_gas_element(store):

@@ -1,7 +1,11 @@
 # Phonon Working Structure (Phonopy M2b)
 
-Status: provisional and not executable. Nothing in bmd-compute runs this yet.
-M2c will call it after Stage 1 completes.
+Status: removed after v1.11.0 (feb3628). The module was provisional and never
+executable: nothing in bmd-compute called it, or `backend/phonons/task_set.py`,
+its only user. Both were removed under the streamline rule (returns-results
+PR, approved 28 Dec 2026), with `tests/test_phonon_working_structure.py` and
+`tests/test_phonon_task_set.py`. This page records the design as it was; the
+code is in v1.11.0.
 
 Under R2, the phonon displacement plan derives from the actual output of the
 prerequisite relaxation. `backend/phonons/working_structure.py` defines the

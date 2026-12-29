@@ -40,6 +40,13 @@ HSE_BAND_STRUCTURE_CUSTODIAN_ERROR_EXCLUSIONS = ("auto_nbands",)
 # than inherited from atomate2's mutable ``VASP_HANDLE_UNSUCCESSFUL`` setting
 # (environment variable or ~/.atomate2.yaml). It does not change any
 # convergence criterion.
+#
+# Rationale (Lee Burton, 28 Dec 2026): a later stage starts from the previous
+# stage's output, so after a stage VASP did not converge there is nothing it
+# can correctly start from. That is VASP's verdict, not one of BMD's: Lee
+# approved BMD Compute saying that VASP could not converge the stage and so
+# gives no result for it, "but that's it". The stages that did finish and
+# converge before it are still returned, marked with the job's state.
 UNSUCCESSFUL_STAGE_HANDLING = "error"
 UNSUCCESSFUL_STAGE_POLICY_SOURCE = (
     "backend.calculations.custodian_policy.unsuccessful_stage_stop_children_kwargs"

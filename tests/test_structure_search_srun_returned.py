@@ -79,7 +79,9 @@ def test_successful_steps_record_srun_returned_before_their_validity_check(rig):
     assert status == 0
     journal = rig.journal()
     ids = [e["id"] for e in journal if e.get("event") == "started_step"]
-    assert len(ids) == 6
+    # On failure, say why each chain ended: fake USPEX's exit codes and the bridges' own messages.
+    assert len(ids) == 6, ((rig.search / "fake_uspex_results.json").read_text(),
+                           (rig.root / "master.log").read_text()[-2000:])
     by_pid = {r["pid"]: r for r in rig.srun_records()}
     for request_id in ids:
         pid = _only(journal, "started_step", request_id)["pid"]
@@ -104,12 +106,17 @@ def test_a_failed_step_records_its_return_code_before_the_verdict(rig):
     assert _only(journal, "validity", failed[0]["id"])["classification"] == "execution_failed"
 
 
-def test_a_step_stopped_by_its_bridge_timeout_is_marked_stop_requested(rig):
+def test_a_step_whose_bridge_gave_up_is_marked_stop_requested(rig):
+    # History: up to v1.11.0 (feb3628) this was
+    # test_a_step_stopped_by_its_bridge_timeout_is_marked_stop_requested, the bridge giving
+    # up through its removed per-step limit (exit 124). A signal now makes it give up.
     rig.set_control({"hang": ["CalcFold1:1"]})
     event = rig.start_launcher_thread(rig.settings())
-    bridge = rig.start_bridge(rig.calcfold("CalcFold1"), timeout=2)
+    bridge = rig.start_bridge(rig.calcfold("CalcFold1"))
+    rig.wait_for(lambda: len(rig.srun_records()) == 1)
+    bridge.send_signal(signal.SIGTERM)
     bridge.communicate(timeout=30)
-    assert bridge.returncode == protocol.EXIT_TIMEOUT
+    assert bridge.returncode == protocol.EXIT_SIGNAL
     rig.wait_for(lambda: len(rig.done_files()) == 1)
     rig.join(event)
     journal = rig.journal()

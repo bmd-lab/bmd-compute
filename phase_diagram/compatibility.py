@@ -28,11 +28,17 @@ policy 2 (BMD standard 3, r2SCAN spec section 5):
   ``REQUIRED_KSPACING`` in the static's own INCAR and no KPOINTS file
   (v1.11.0: BMD's static k-point rule, a Gamma-centred KPOINTS at 0.020 1/A).
 
-Consistency across the hull: for each element, all runs containing it must
-use the same POTCAR (this catches a mixed POTCAR history). Where the runs that
-pass the per-run checks disagree, **no hull is built**: ``treatment_conflicts``
-lists every disagreement and the service refuses the diagram with that list. A
-POTCAR that cannot be read is a per-run reason, never a match.
+- POTCAR per element: the BMD standard's, MP24's table
+  (``backend.structure_search.potcar.bmd_potcar_symbol``); a run using another
+  POTCAR for one of its elements is excluded and listed with "POTCAR X for El,
+  the standard is Y". A POTCAR that cannot be read is a per-run reason, never a
+  match.
+
+Every run is judged on its own, so runs on the hull always share one POTCAR per
+element. History: up to v1.11.0 (feb3628) runs that disagreed on an element's
+POTCAR were not judged against the table; instead **no hull was built**
+(``treatment_conflicts``, status ``mixed_treatments``). Item 7 and Q7 (Lee
+Burton, 28 Dec 2026) replaced that with this per-run reason.
 """
 
 from __future__ import annotations
@@ -42,6 +48,7 @@ from typing import Any, Mapping
 
 from backend.calculations.phase_diagram_recipe import POLICY as REQUIRED_RECIPE
 from backend.calculations.phase_diagram_recipe import POLICY_ID
+from backend.structure_search.potcar import bmd_potcar_symbol
 from phase_diagram.planning import REQUIRED_KSPACING
 
 REQUIRED_POTCAR_FUNCTIONAL = "PBE_64"
@@ -61,7 +68,6 @@ REASON_KPOINTS = f"static k-mesh is not MP24's (KSPACING {REQUIRED_KSPACING} Ã…â
 REASON_NO_ENERGY = "no final energy"
 REASON_POTCAR_UNREADABLE = "POTCARs could not be read"
 
-CONFLICT_POTCAR = "potcar"
 
 
 @dataclass
@@ -166,17 +172,23 @@ def per_run_reasons(record: RunRecord) -> list[str]:
     kpoint_reason = kpoint_rule_reason(outputs)
     if kpoint_reason:
         reasons.append(kpoint_reason)
-    if not set(record.composition) <= set(potcar_by_element(outputs)):
+    potcars = potcar_by_element(outputs)
+    if not set(record.composition) <= set(potcars):
         reasons.append(REASON_POTCAR_UNREADABLE)
+    for element in record.composition:
+        label = potcars.get(element)
+        if label is None:
+            continue
+        standard = bmd_potcar_symbol(element)
+        if standard is None:
+            reasons.append(f"the BMD standard has no POTCAR for {element}")
+        elif label != standard:
+            reasons.append(f"POTCAR {label} for {element}, the standard is {standard}")
     return reasons
 
 
 def select_hull_runs(records: list[RunRecord]) -> tuple[list[RunRecord], list[RunRecord]]:
-    """Split records into (passing the per-run checks, excluded); excluded ones carry reasons.
-
-    The runs that pass may still disagree with each other on POTCAR;
-    ``treatment_conflicts`` decides whether they can share one hull.
-    """
+    """Split records into (passing the per-run checks, excluded); excluded ones carry reasons."""
 
     for record in records:
         record.reasons = per_run_reasons(record)
@@ -185,53 +197,12 @@ def select_hull_runs(records: list[RunRecord]) -> tuple[list[RunRecord], list[Ru
     return on_hull, excluded
 
 
-def treatment_conflicts(records: list[RunRecord]) -> list[dict[str, Any]]:
-    """Every element whose runs disagree on POTCAR; empty if they may share a hull.
-
-    Each conflict is ``{"element", "kind", "groups"}``, where ``kind`` is
-    ``CONFLICT_POTCAR`` and ``groups`` maps each POTCAR label to the runs using
-    it, in the order given. Run ``per_run_reasons`` first: unreadable POTCARs
-    are per-run reasons, not conflicts.
-    """
-
-    conflicts: list[dict[str, Any]] = []
-    elements = sorted({element for record in records for element in record.composition})
-    for element in elements:
-        by_potcar: dict[str, list[RunRecord]] = {}
-        for record in records:
-            if element in record.composition:
-                by_potcar.setdefault(str(potcar_by_element(record.outputs).get(element)), []).append(record)
-        if len(by_potcar) > 1:
-            conflicts.append({
-                "element": element,
-                "kind": CONFLICT_POTCAR,
-                "groups": dict(sorted(by_potcar.items())),
-            })
-    return conflicts
-
-
-def conflict_message(conflict: Mapping[str, Any], describe=lambda record: record.job_id) -> str:
-    """One sentence for a conflict; ``describe`` names a run (default: its job ID)."""
-
-    groups = "; ".join(
-        f"{value}: {', '.join(describe(record) for record in runs)}"
-        for value, runs in conflict["groups"].items()
-    )
-    return (
-        f"{conflict['element']}: the statics use different POTCARs ({groups}). Energies from different PAW "
-        "datasets are not comparable, so no hull is built."
-    )
-
-
 __all__ = [
-    "CONFLICT_POTCAR",
     "EARLIER_STANDARD_RECIPES",
     "REQUIRED_POTCAR_FUNCTIONAL",
     "REQUIRED_RECIPE",
     "RunRecord",
-    "conflict_message",
     "kpoint_rule_reason",
     "per_run_reasons",
     "select_hull_runs",
-    "treatment_conflicts",
 ]

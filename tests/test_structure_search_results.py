@@ -115,23 +115,32 @@ def test_pilot_best_energy_per_generation():
     assert [g["best_id"] for g in generations] == [8, 12, 26, 35]
 
 
-def test_kept_best_chains_are_listed_once():
-    summary = summarise_search(str(PILOT), max_candidates=100)
+def test_every_kept_best_member_is_ranked_with_its_own_energy():
+    # Audit item 22 (Lee Burton, 28 Dec 2026): every member of a keptBest chain is ranked
+    # with the energy VASP gave it. History: up to v1.11.0 (feb3628) this test was
+    # test_kept_best_chains_are_listed_once, where each chain was listed once, by its
+    # lowest member (n_candidates 32; 12, 26 and 17 hidden).
+    summary = summarise_search(str(PILOT))
     by_id = {c["id"]: c for c in summary["candidates"]}
 
     # 35 individuals; 17, 26 and 35 are keptBest recalculations of 8, 12, 26.
-    assert summary["n_candidates"] == 32
-    assert by_id[35]["lineage_ids"] == [12, 26, 35]
-    assert 12 not in by_id and 26 not in by_id
-    # 17 (recalculation of 8) ended 0.32 eV higher, so 8 represents the chain.
-    assert by_id[8]["lineage_ids"] == [8, 17]
-    assert 17 not in by_id
+    assert summary["n_candidates"] == summary["n_individuals"] == 35
+    for chain_id in (12, 26, 35):
+        assert by_id[chain_id]["lineage_ids"] == [12, 26, 35]
+    for chain_id in (8, 17):
+        assert by_id[chain_id]["lineage_ids"] == [8, 17]
+    # 17 (recalculation of 8) ended 0.32 eV higher and is ranked by its own energy.
+    assert by_id[17]["energy_ev"] - by_id[8]["energy_ev"] == pytest.approx(0.317, abs=1e-3)
     assert by_id[21]["lineage_ids"] == [21]
 
 
-def test_ranking_matches_uspex_good_structures_order():
-    ranked = [c["id"] for c in summarise_search(str(PILOT))["candidates"][:7]]
-    assert ranked == [35, 21, 16, 19, 32, 20, 18]
+def test_ranking_is_by_energy_with_every_chain_member():
+    # USPEX's goodStructures lists one row per chain: 35, 21, 16, 19, 32, 20, 18. Every
+    # member is now ranked (audit item 22), so 26 and 12 follow 35 and the rest keep
+    # USPEX's order. History: up to v1.11.0 (feb3628) this test was
+    # test_ranking_matches_uspex_good_structures_order, asserting the list above.
+    ranked = [c["id"] for c in summarise_search(str(PILOT))["candidates"][:9]]
+    assert ranked == [35, 26, 12, 21, 16, 19, 32, 20, 18]
 
 
 def test_best_individuals_rows():
@@ -145,10 +154,11 @@ def test_summary_is_strict_json():
     assert json.loads(json.dumps(summary, allow_nan=False)) == summary
 
 
-def test_max_candidates_limits_list_but_not_total():
-    summary = summarise_search(str(PILOT), max_candidates=2)
-    assert len(summary["candidates"]) == 2
-    assert summary["n_candidates"] == 32
+def test_every_ranked_candidate_is_returned():
+    # Audit item 17: no list limit. History: up to v1.11.0 (feb3628) this test was
+    # test_max_candidates_limits_list_but_not_total (max_candidates=2 gave 2 rows of 32).
+    summary = summarise_search(str(PILOT))
+    assert len(summary["candidates"]) == summary["n_candidates"] == 35
 
 
 # --- Growing and damaged files ----------------------------------------------
@@ -284,11 +294,12 @@ def test_several_results_folders(search):
     shutil.copytree(search / "results1", search / "results2")
     shutil.copytree(search / "results1", search / "results10")
 
-    summary = summarise_search(str(search), max_candidates=100)
+    summary = summarise_search(str(search))
     assert summary["results_folders"] == ["results1", "results2", "results10"]
-    # Unique by (folder, ID): nothing is merged across folders.
+    # Unique by (folder, ID): nothing is merged across folders. Every member is ranked
+    # (audit item 22; v1.11.0, feb3628: 96, one row per keptBest chain).
     assert summary["n_individuals"] == 105
-    assert summary["n_candidates"] == 96
+    assert summary["n_candidates"] == 105
     assert [(c["results_folder"], c["id"]) for c in summary["candidates"][:3]] == [
         ("results1", 35),
         ("results2", 35),

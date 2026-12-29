@@ -116,7 +116,6 @@ class SearchRuntimeSettings:
     launch_mode: str
     parallel_relaxations: int
     ranks_per_relaxation: int
-    bridge_timeout_seconds: int
     node_sockets: int
     cores_per_socket: int
     excluded_nodes: str
@@ -139,7 +138,6 @@ class SearchRuntimeSettings:
             launch_mode=config.STRUCTURE_SEARCH_LAUNCH_MODE,
             parallel_relaxations=config.STRUCTURE_SEARCH_PARALLEL_RELAXATIONS,
             ranks_per_relaxation=config.STRUCTURE_SEARCH_RANKS_PER_RELAXATION,
-            bridge_timeout_seconds=config.STRUCTURE_SEARCH_BRIDGE_TIMEOUT_S,
             node_sockets=config.STRUCTURE_SEARCH_NODE_SOCKETS,
             cores_per_socket=config.STRUCTURE_SEARCH_CORES_PER_SOCKET,
             excluded_nodes=config.STRUCTURE_SEARCH_EXCLUDED_NODES,
@@ -187,7 +185,6 @@ def _settings_problems(settings: SearchRuntimeSettings) -> list[str]:
     for name in (
         "parallel_relaxations",
         "ranks_per_relaxation",
-        "bridge_timeout_seconds",
         "node_sockets",
         "cores_per_socket",
     ):
@@ -239,7 +236,6 @@ def prepared_search_runtime(settings: SearchRuntimeSettings | None = None) -> di
             "parallel_relaxations": settings.parallel_relaxations,
             "ranks_per_relaxation": settings.ranks_per_relaxation,
             "i_mpi_pmi_library": settings.i_mpi_pmi_library,
-            "bridge_timeout_seconds": settings.bridge_timeout_seconds,
             "node_sockets": settings.node_sockets,
             "cores_per_socket": settings.cores_per_socket,
             "excluded_nodes": settings.excluded_nodes,
@@ -289,7 +285,8 @@ def settings_from_record(record: Any) -> tuple[SearchRuntimeSettings | None, lis
             launch_mode=launch.get("mode"),
             parallel_relaxations=launch.get("parallel_relaxations"),
             ranks_per_relaxation=launch.get("ranks_per_relaxation"),
-            bridge_timeout_seconds=launch.get("bridge_timeout_seconds"),
+            # Records staged up to v1.11.0 (feb3628) also hold bridge_timeout_seconds, the
+            # removed per-step limit; it is not read (a step now waits within the walltime).
             node_sockets=launch.get("node_sockets"),
             cores_per_socket=launch.get("cores_per_socket"),
             excluded_nodes=launch.get("excluded_nodes"),

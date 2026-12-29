@@ -74,7 +74,7 @@ Si
     (search_dir / "INPUT.txt").write_text(text)
 
 
-def write_bridge_wrapper(search_dir: Path, bridge: Path, spool: Path, timeout: int) -> Path:
+def write_bridge_wrapper(search_dir: Path, bridge: Path, spool: Path) -> Path:
     """Pilot-only wrapper that USPEX runs instead of the bridge itself.
 
     The first pilot run showed every relaxation command failing within a
@@ -82,7 +82,8 @@ def write_bridge_wrapper(search_dir: Path, bridge: Path, spool: Path, timeout: i
     output to itself. The wrapper sets the bridge settings explicitly (in case
     USPEX starts commands with a reduced environment) and records its
     arguments, environment and the bridge's error output in
-    bmd_bridge_debug.log in each CalcFold.
+    bmd_bridge_debug.log in each CalcFold. The bridge has no per-step time limit
+    after v1.11.0 (feb3628); up to then the wrapper exported BMD_BRIDGE_TIMEOUT_SECONDS.
     """
 
     wrapper = search_dir / "bmd_bridge_pilot.sh"
@@ -95,7 +96,6 @@ log="$(pwd)/bmd_bridge_debug.log"
   env | sort
 }} >> "$log" 2>&1
 export BMD_BRIDGE_SPOOL={spool}
-export BMD_BRIDGE_TIMEOUT_SECONDS={timeout}
 export BMD_BRIDGE_POLL_SECONDS=2
 export BMD_BRIDGE_HEARTBEAT_SECONDS=300
 sh {bridge} "$@" 2>> "$log"
@@ -119,7 +119,6 @@ def main() -> int:
     parser.add_argument("--ranks", type=int, default=12)
     parser.add_argument("--mem", default="12G", help="memory per srun step")
     parser.add_argument("--launch-mode", default="srun_steps")
-    parser.add_argument("--bridge-timeout", type=int, default=3600)
     parser.add_argument("--which-cluster", type=int, choices=(-1, 0), default=-1,
                         help="USPEX whichCluster: 0 = local with core control, -1 = local without")
     parser.add_argument("--resume", metavar="TAG",
@@ -152,7 +151,7 @@ def main() -> int:
         raise SystemExit(f"the bmd-compute checkout must be under /bmd (bridge is {bridge})")
     # On resume the wrapper is rewritten in place (INPUT.txt refers to its
     # path), so it points at the new spool; INPUT.txt itself is not touched.
-    wrapper = write_bridge_wrapper(search_dir, bridge, spool, args.bridge_timeout)
+    wrapper = write_bridge_wrapper(search_dir, bridge, spool)
     if not args.resume:
         write_input(search_dir, wrapper, args.parallel, args.which_cluster)
 
@@ -162,7 +161,6 @@ def main() -> int:
         search_dir=search_dir,
         xdg_cache_home=args.cache,
         spool_dir=spool,
-        bridge_timeout_seconds=args.bridge_timeout,
     )
     # USPEX prints non-ASCII (Russian) messages; with whichCluster -1 it
     # crashed with UnicodeEncodeError under the ASCII locale that LC_ALL=C and

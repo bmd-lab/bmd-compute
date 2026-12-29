@@ -87,12 +87,15 @@ structure came from (provenance only).
    (earlier BMD standard)"), METAGGA R2SCAN with GGA unset and no LHFCALC, no
    `LDAU` ("r2SCAN standard runs carry no +U"), no `IVDW`, spin-polarised,
    PBE_64 POTCARs, MP24's k-points (KSPACING 0.22 1/A in the INCAR and no
-   KPOINTS file), converged. Across the group: one POTCAR per element; if the
-   statics that pass the per-run checks disagree on an element's POTCAR,
-   **no hull is built** and the page lists each disagreement and the statics
-   on each side. Nothing is dropped silently (Lee Burton, 26 Dec 2026,
-   `docs/r2scan-standard-spec.md` section 9.1). Under policy 1 the same rule
-   covered +U; with no +U there is nothing to disagree on.
+   KPOINTS file), converged, and the BMD standard's POTCAR for each element
+   (MP24's table): a run with another POTCAR is excluded and listed as
+   "POTCAR X for El, the standard is Y", and the hull is built from the rest
+   (item 7 and Q7, Lee Burton, 28 Dec 2026). Every excluded run is listed with
+   its reasons; nothing is dropped silently. History: from 26 Dec 2026 to
+   v1.11.0 (feb3628) runs that disagreed on an element's POTCAR were not
+   compared with the table: **no hull was built** and the page listed each
+   disagreement (`docs/r2scan-standard-spec.md` section 9.1). Under policy 1
+   the same rule covered +U.
 
 **Reuse:** a static is reused only from an earlier phase-diagram group, with
 the same recipe policy (so policy-2 statics only) and resolved settings, on a

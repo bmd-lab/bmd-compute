@@ -56,8 +56,9 @@ Validation has two levels, as for M1 displacement plans:
   passes is internally consistent, not authoritative;
 * re-verification checks it against what it claims to bind to:
   ``verify_stage_task_set_parent`` against the workflow and attempt, and the
-  materializer's own check against the source record (for phonons,
-  ``backend.phonons.task_set.verify_phonon_force_task_set``).
+  materializer's own check against the source record (for phonons, the
+  provisional ``backend.phonons.task_set.verify_phonon_force_task_set``, never
+  called and removed after v1.11.0, feb3628).
 
 Task directories are derived, never recorded: ``stage_task_dir`` maps a
 validated task ID to ``<stage root>/tasks/<task_id>``. Directory names are not

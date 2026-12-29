@@ -61,12 +61,14 @@ EXIT_USAGE = 120
 EXIT_LAUNCHER_LOST = 121
 EXIT_REJECTED = 122
 EXIT_STOPPED = 123
-EXIT_TIMEOUT = 124
+# 124 (EXIT_TIMEOUT, the bridge's own per-step time limit) was removed after v1.11.0
+# (feb3628): a step waits for as long as the job's walltime allows. Evidence of runs
+# before then may still record it.
 EXIT_SIGNAL = 143
 # The launcher's post-step validity check (backend.structure_search.step_validity):
 # VASP exited with status 0, but the step does not count as a fitness evaluation.
 EXIT_INVALID_CONVERGENCE = 118  # completed, but a convergence or energy criterion failed
-EXIT_INVALID_EVIDENCE = 119  # completed, but the evidence is missing or malformed
+EXIT_INVALID_EVIDENCE = 119  # completed, but vasprun.xml is missing, empty or unreadable
 # INCAR policy 6: Custodian's corrections (tet, dentet, KspacingMetalHandler) could not complete the
 # step: no correction for an error, Custodian's maximum number of corrections reached, or the check
 # itself failed. The step's output files are withheld from USPEX.
@@ -166,7 +168,6 @@ __all__ = [
     "EXIT_REJECTED",
     "EXIT_SIGNAL",
     "EXIT_STOPPED",
-    "EXIT_TIMEOUT",
     "EXIT_USAGE",
     "HEARTBEAT_FILE",
     "JOURNAL_FILE",

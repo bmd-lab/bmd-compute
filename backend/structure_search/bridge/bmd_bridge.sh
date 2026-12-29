@@ -29,7 +29,7 @@
 #      done file holds "status=<n>".
 #   3. This script exits with <n>.
 #
-#   If this script gives up (timeout, launcher gone, launcher stopped, or a
+#   If this script gives up (launcher gone, launcher stopped, or a
 #   signal), it withdraws its request: it renames requests/<id>.req to
 #   withdrawn/<id>.req. If the launcher has already claimed it, the rename
 #   fails and the script writes cancel/<id> (holding "status=<n>", the code
@@ -40,8 +40,6 @@
 # Environment (all set explicitly by the launch code; see master.py):
 #
 #   BMD_BRIDGE_SPOOL              spool directory (required, absolute path)
-#   BMD_BRIDGE_TIMEOUT_SECONDS    give up after this many seconds; 0 means
-#                                 never (required, integer)
 #   BMD_BRIDGE_POLL_SECONDS       seconds between checks (default 2; may be
 #                                 a decimal such as 0.5)
 #   BMD_BRIDGE_HEARTBEAT_SECONDS  give up if the launcher's heartbeat is
@@ -50,20 +48,19 @@
 # Exit status:
 #
 #   0-255  the status the launcher recorded for the VASP step. The launcher
-#          itself records 121-124 for the cases below, so these values mean
+#          itself records 121-123 for the cases below, so these values mean
 #          the same whether this script or the launcher decided.
 #   0      VASP exited with status 0 and the step passed the launcher's
 #          validity check (backend/structure_search/step_validity.py)
 #   118    VASP exited with status 0 but the step failed a convergence or
 #          energy criterion; its output files are withheld from USPEX
-#   119    VASP exited with status 0 but its evidence (vasprun.xml, OUTCAR,
-#          CONTCAR) is missing or malformed; its output files are withheld
+#   119    VASP exited with status 0 but its vasprun.xml is missing, empty
+#          or unreadable; its output files are withheld
 #   120    usage or configuration error (nothing was run)
 #   121    launcher missing or not responding (heartbeat too old)
 #   122    the launcher rejected the request (for example, the CalcFold is
 #          outside the search directory)
 #   123    the launcher stopped (end of job or SIGTERM) before VASP finished
-#   124    timed out after BMD_BRIDGE_TIMEOUT_SECONDS
 #   143    this script received SIGTERM, SIGINT or SIGHUP
 
 set -u
@@ -71,7 +68,6 @@ set -u
 EXIT_USAGE=120
 EXIT_LAUNCHER_LOST=121
 EXIT_STOPPED=123
-EXIT_TIMEOUT=124
 EXIT_SIGNAL=143
 
 log() {
@@ -96,7 +92,6 @@ if ! is_uint "$step" || [ "$step" -lt 1 ]; then
 fi
 
 spool=${BMD_BRIDGE_SPOOL:-}
-timeout_s=${BMD_BRIDGE_TIMEOUT_SECONDS:-}
 poll=${BMD_BRIDGE_POLL_SECONDS:-2}
 heartbeat_limit=${BMD_BRIDGE_HEARTBEAT_SECONDS:-300}
 
@@ -107,10 +102,6 @@ case $spool in
         exit "$EXIT_USAGE"
         ;;
 esac
-if ! is_uint "$timeout_s"; then
-    log "BMD_BRIDGE_TIMEOUT_SECONDS must be a non-negative integer, got '$timeout_s'"
-    exit "$EXIT_USAGE"
-fi
 case $poll in
     '' | *[!0-9.]* | *.*.* | . )
         log "BMD_BRIDGE_POLL_SECONDS must be a positive number, got '$poll'"
@@ -219,9 +210,6 @@ while :; do
         give_up "$EXIT_STOPPED" "the launcher has stopped"
     fi
     now=$(date +%s)
-    if [ "$timeout_s" -gt 0 ] && [ $((now - start)) -ge "$timeout_s" ]; then
-        give_up "$EXIT_TIMEOUT" "timed out after ${timeout_s} s"
-    fi
     beat=$(cat "$spool/heartbeat" 2>/dev/null) || beat=0
     if ! is_uint "$beat" || [ "$beat" -lt "$start" ]; then
         beat=$start

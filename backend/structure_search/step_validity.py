@@ -11,22 +11,38 @@ stage-specific rules (6 Nov 2026, :data:`STEP_VALIDITY`):
 * step 4: electronic and ionic convergence required;
 * step 5: electronic convergence and a valid (finite) ranking energy required.
 
-Every step also needs a finite final energy and readable evidence. Each
-result is classified as one of:
+Every step also needs a finite final energy (part of the 6 Nov rule). Policy
+version 2 (Lee Burton, 28 Dec 2026) is exactly that: VASP's exit status, a
+readable ``vasprun.xml`` and these rules, nothing of BMD's own. Each result is
+classified as one of:
 
 ``valid``
     VASP exited with status 0 and the evidence meets the step's criteria.
+``not_assessed``
+    VASP exited with status 0, but this module itself failed, or the step has
+    no rule. The step counts, as VASP left it; the record says what was not
+    assessed and why.
 ``invalid_convergence``
     VASP completed (status 0) and the evidence is readable, but a criterion
-    fails: an unconverged electronic or ionic loop, or a non-finite energy.
+    fails: an unconverged electronic or ionic loop, or a missing or
+    non-finite energy.
 ``execution_failed``
     VASP did not complete: a non-zero exit status, or the launcher stopped
     it. The evidence is not consulted for the decision.
 ``invalid_evidence``
-    VASP exited with status 0 but the evidence is missing, unreadable,
-    truncated, inconsistent or too large to read, or the checker itself
-    failed. bmd-compute cannot tell whether the step converged, so it does
-    not count (fail closed).
+    VASP exited with status 0 but ``vasprun.xml`` is missing, empty or cannot
+    be read. pymatgen (2026.7.16) cannot read a truncated file (a killed run),
+    one with no ionic step, or one without ``NELM``/``NSW``; the reason names
+    pymatgen's error.
+
+Steps classified ``valid`` or ``not_assessed`` count (:func:`counts`).
+
+History: policy version 1 (v1.11.0, feb3628, and earlier) also required an
+``OUTCAR`` whose last TOTEN agreed with ``vasprun.xml`` within 1e-5 eV and a
+readable ``CONTCAR`` with as many atoms, refused evidence files larger than
+512 MiB, and counted a failure of this module as invalid evidence (fail
+closed). USPEX itself reads ``OUTCAR`` and ``CONTCAR``; what it cannot read is
+its own verdict.
 
 Evidence and definitions (the same as elsewhere in bmd-compute):
 
@@ -38,15 +54,9 @@ Evidence and definitions (the same as elsewhere in bmd-compute):
   result parser uses. A truncated ``vasprun.xml`` (a killed run) is malformed.
 * The energy is the final ionic step's free energy ``e_fr_energy`` (F,
   ``TOTEN``), which is what USPEX ranks on (``incar_policy`` step 5).
-* ``OUTCAR`` must contain ``free  energy   TOTEN`` lines; the last must
-  agree with ``vasprun.xml`` within :data:`ENERGY_AGREEMENT_EV`, so the
-  energy USPEX reads is the one that was checked.
-* ``CONTCAR`` must be a readable structure with the same number of atoms
-  as ``vasprun.xml``: USPEX takes the relaxed structure from it.
 
-Files larger than :data:`MAX_EVIDENCE_BYTES` are not read (invalid evidence),
-so the check is bounded. The check is deterministic: it reads only these
-files and uses no clock, randomness or network.
+The check is deterministic: it reads only ``vasprun.xml`` and uses no clock,
+randomness or network.
 
 This module is used only by the structure-search launch bridge
 (``backend.structure_search.bridge.launcher``); ordinary BMD workflows never
@@ -57,15 +67,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import os
-import re
 import shutil
 from pathlib import Path
 from typing import Any, Mapping
 
 STEP_VALIDITY_POLICY_ID = "bmd_compute.structure_search_step_validity"
-STEP_VALIDITY_POLICY_VERSION = 1
+STEP_VALIDITY_POLICY_VERSION = 2
 
 # Lab decision, 6 Nov 2026 (recorded in incar_policy.LAB_DECISIONS).
 STEP_VALIDITY = (
@@ -77,17 +87,14 @@ STEP_VALIDITY = (
 )
 
 VALID = "valid"
+NOT_ASSESSED = "not_assessed"
 INVALID_CONVERGENCE = "invalid_convergence"
 EXECUTION_FAILED = "execution_failed"
 INVALID_EVIDENCE = "invalid_evidence"
-CLASSIFICATIONS = (VALID, INVALID_CONVERGENCE, EXECUTION_FAILED, INVALID_EVIDENCE)
+CLASSIFICATIONS = (VALID, NOT_ASSESSED, INVALID_CONVERGENCE, EXECUTION_FAILED, INVALID_EVIDENCE)
+COUNTING_CLASSIFICATIONS = frozenset({VALID, NOT_ASSESSED})
 
-# Largest evidence file read (bytes). Search candidates are small cells; a
-# larger file is treated as unusable evidence rather than parsed.
-MAX_EVIDENCE_BYTES = 512 * 1024 * 1024
-# OUTCAR's TOTEN and vasprun.xml's e_fr_energy are both written with 8
-# decimals; they must agree to this tolerance (eV).
-ENERGY_AGREEMENT_EV = 1e-5
+LOGGER = logging.getLogger(__name__)
 
 # Files USPEX reads after a VASP step. When a step does not count they are
 # withheld from USPEX (renamed in the CalcFold, see withhold_outputs), so a
@@ -100,11 +107,29 @@ WITHHELD_SUFFIX = ".bmd_invalid"
 CALCFOLD_RECORD_FILE = "bmd_step_validity.jsonl"
 ARCHIVE_DIR = "bmd_step_validity"
 
-_TOTEN = re.compile(rb"free\s+energy\s+TOTEN\s*=\s*(\S+)\s*eV")
-
-
 class _Evidence(Exception):
-    """Evidence is missing or malformed (classified as invalid_evidence)."""
+    """vasprun.xml is missing, empty or unreadable (classified as invalid_evidence)."""
+
+
+def counts(classification: str) -> bool:
+    """True if a step with this classification counts as a fitness evaluation."""
+
+    return classification in COUNTING_CLASSIFICATIONS
+
+
+def not_assessed(result: dict[str, Any], reason: str, *, where: str) -> dict[str, Any]:
+    """Mark ``result`` not assessed: a BMD defect, logged at ERROR, never a withholding (Q6).
+
+    The record carries ``convergence_assessment = {"status": "not_assessed", "defect": True,
+    "reason": ...}`` so the defect is visible wherever the verdict is shown.
+    """
+
+    result["classification"] = NOT_ASSESSED
+    result["reasons"] = []
+    result["not_assessed"] = [reason]
+    result["convergence_assessment"] = {"status": NOT_ASSESSED, "defect": True, "reason": reason}
+    LOGGER.error("Step validity not assessed (BMD defect) for %s, step %s: %s", where, result.get("step"), reason)
+    return result
 
 
 def policy_for_step(step: int) -> Mapping[str, Any] | None:
@@ -121,96 +146,53 @@ def policy_record() -> dict[str, Any]:
         "criteria": [dict(row) for row in STEP_VALIDITY],
         "electronic_convergence": "pymatgen Vasprun.converged_electronic (final ionic step)",
         "ionic_convergence": "pymatgen Vasprun.converged_ionic",
-        "energy": "final ionic step e_fr_energy (TOTEN), finite, equal to OUTCAR's last TOTEN",
-        "energy_agreement_ev": ENERGY_AGREEMENT_EV,
-        "max_evidence_bytes": MAX_EVIDENCE_BYTES,
+        "energy": "final ionic step e_fr_energy (TOTEN), finite",
+        "evidence": "VASP's exit status and vasprun.xml only",
+        "counts": sorted(COUNTING_CLASSIFICATIONS),
     }
 
 
-def _readable_file(calcfold: Path, name: str) -> Path:
-    path = calcfold / name
-    if not path.is_file():
-        raise _Evidence(f"{name} is missing")
-    size = path.stat().st_size
-    if size == 0:
-        raise _Evidence(f"{name} is empty")
-    if size > MAX_EVIDENCE_BYTES:
-        raise _Evidence(f"{name} is larger than {MAX_EVIDENCE_BYTES} bytes")
-    return path
-
-
-def _last_outcar_toten(path: Path) -> float:
-    last = None
-    with open(path, "rb") as handle:
-        for line in handle:
-            match = _TOTEN.search(line)
-            if match:
-                last = match.group(1)
-    if last is None:
-        raise _Evidence("OUTCAR has no 'free energy TOTEN' line")
-    try:
-        return float(last.decode("ascii"))
-    except (UnicodeDecodeError, ValueError):
-        raise _Evidence(f"OUTCAR's last TOTEN is not a number ({last!r})") from None
-
-
 def read_evidence(calcfold: Path) -> dict[str, Any]:
-    """The convergence evidence of the VASP run in ``calcfold``; raises ``_Evidence``."""
+    """The convergence evidence of the VASP run in ``calcfold``.
+
+    Raises ``_Evidence`` when ``vasprun.xml`` is missing, empty or cannot be read.
+    ``free_energy_ev`` is None without a final energy.
+    """
 
     import warnings
 
-    from pymatgen.io.vasp import Poscar, Vasprun
+    from pymatgen.io.vasp import Vasprun
 
-    vasprun_path = _readable_file(calcfold, "vasprun.xml")
-    outcar_path = _readable_file(calcfold, "OUTCAR")
-    contcar_path = _readable_file(calcfold, "CONTCAR")
+    vasprun_path = calcfold / "vasprun.xml"
+    if not vasprun_path.is_file():
+        raise _Evidence("vasprun.xml is missing")
+    if vasprun_path.stat().st_size == 0:
+        raise _Evidence("vasprun.xml is empty")
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             vasprun = Vasprun(
                 str(vasprun_path), parse_dos=False, parse_eigen=False, parse_potcar_file=False
             )
-        steps = list(vasprun.ionic_steps or [])
-        if not steps:
-            raise _Evidence("vasprun.xml has no ionic steps")
-        parameters = dict(vasprun.parameters or {})
-        nelm = parameters.get("NELM")
-        nsw = parameters.get("NSW")
-        if nelm is None or nsw is None:
-            raise _Evidence("vasprun.xml does not record NELM and NSW")
-        energy = steps[-1].get("e_fr_energy")
-        if energy is None:
-            raise _Evidence("vasprun.xml has no final free energy (e_fr_energy)")
-        evidence = {
-            "converged_electronic": bool(vasprun.converged_electronic),
-            "converged_ionic": bool(vasprun.converged_ionic),
-            "ionic_steps": len(steps),
-            "final_electronic_steps": len(steps[-1].get("electronic_steps") or []),
-            "nelm": int(nelm),
-            "nsw": int(nsw),
-            "free_energy_ev": float(energy),
-            "natoms": len(vasprun.final_structure),
-        }
-    except _Evidence:
-        raise
-    except Exception as exc:  # noqa: BLE001 - any parse failure is malformed evidence
+    except Exception as exc:  # noqa: BLE001 - an unreadable vasprun.xml (truncated: a killed run)
         raise _Evidence(f"vasprun.xml cannot be read: {type(exc).__name__}: {exc}") from None
-    evidence["outcar_free_energy_ev"] = _last_outcar_toten(outcar_path)
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            contcar_atoms = len(Poscar.from_file(str(contcar_path), check_for_potcar=False).structure)
-    except Exception as exc:  # noqa: BLE001
-        raise _Evidence(f"CONTCAR cannot be read: {type(exc).__name__}: {exc}") from None
-    if contcar_atoms != evidence["natoms"]:
-        raise _Evidence(
-            f"CONTCAR has {contcar_atoms} atoms but vasprun.xml has {evidence['natoms']}"
-        )
-    return evidence
+    steps = vasprun.ionic_steps
+    parameters = vasprun.parameters
+    energy = steps[-1].get("e_fr_energy")
+    return {
+        "converged_electronic": bool(vasprun.converged_electronic),
+        "converged_ionic": bool(vasprun.converged_ionic),
+        "ionic_steps": len(steps),
+        "final_electronic_steps": len(steps[-1].get("electronic_steps") or []),
+        "nelm": int(parameters["NELM"]),
+        "nsw": int(parameters["NSW"]),
+        "free_energy_ev": None if energy is None else float(energy),
+        "natoms": len(vasprun.final_structure),
+    }
 
 
 def evaluate_step(step: int, calcfold: Path, *, returncode: int | None, stopped: bool = False) -> dict[str, Any]:
-    """Classify one finished step. Never raises; an internal error is invalid evidence."""
+    """Classify one finished step. Never raises; a failure of this module is ``not_assessed`` (Q6)."""
 
     calcfold = Path(calcfold)
     policy = policy_for_step(step)
@@ -232,32 +214,23 @@ def evaluate_step(step: int, calcfold: Path, *, returncode: int | None, stopped:
         )
         return result
     if policy is None:
-        result["classification"] = INVALID_EVIDENCE
-        result["reasons"].append(f"no validity policy for step {step}")
-        return result
+        return not_assessed(result, f"no validity rule for step {step}", where=str(calcfold))
     try:
         evidence = read_evidence(calcfold)
     except _Evidence as exc:
         result["classification"] = INVALID_EVIDENCE
         result["reasons"].append(str(exc))
         return result
-    except Exception as exc:  # noqa: BLE001 - fail closed
-        result["classification"] = INVALID_EVIDENCE
-        result["reasons"].append(f"validity check failed: {type(exc).__name__}: {exc}")
-        return result
+    except Exception as exc:  # noqa: BLE001 - Q6: never withhold on BMD's own failure
+        return not_assessed(result, f"the validity check could not complete: {type(exc).__name__}: {exc}",
+                            where=str(calcfold))
     result["evidence"] = evidence
 
-    if not math.isfinite(evidence["outcar_free_energy_ev"]) or not math.isfinite(evidence["free_energy_ev"]):
-        reasons = ["the final energy is not finite"]
+    energy = evidence["free_energy_ev"]
+    if energy is None or not math.isfinite(energy):
         result["classification"] = INVALID_CONVERGENCE
-        result["reasons"] = reasons
-        return result
-    if abs(evidence["outcar_free_energy_ev"] - evidence["free_energy_ev"]) > ENERGY_AGREEMENT_EV:
-        result["classification"] = INVALID_EVIDENCE
-        result["reasons"].append(
-            f"OUTCAR's last TOTEN ({evidence['outcar_free_energy_ev']}) differs from vasprun.xml's "
-            f"final free energy ({evidence['free_energy_ev']})"
-        )
+        result["reasons"] = ["vasprun.xml has no final free energy" if energy is None
+                             else "the final energy is not finite"]
         return result
 
     reasons = []
@@ -323,11 +296,11 @@ __all__ = [
     "ARCHIVE_DIR",
     "CALCFOLD_RECORD_FILE",
     "CLASSIFICATIONS",
-    "ENERGY_AGREEMENT_EV",
+    "COUNTING_CLASSIFICATIONS",
     "EXECUTION_FAILED",
     "INVALID_CONVERGENCE",
     "INVALID_EVIDENCE",
-    "MAX_EVIDENCE_BYTES",
+    "NOT_ASSESSED",
     "RECORDED_INPUT_FILES",
     "STEP_VALIDITY",
     "STEP_VALIDITY_POLICY_ID",
@@ -335,7 +308,9 @@ __all__ = [
     "USPEX_READ_FILES",
     "VALID",
     "WITHHELD_SUFFIX",
+    "counts",
     "evaluate_step",
+    "not_assessed",
     "policy_for_step",
     "policy_record",
     "read_evidence",

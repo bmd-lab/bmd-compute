@@ -57,7 +57,14 @@ reproduces its own values). The geometry-convergence removal and the common VASP
 2026) replaced the search's plane-wave cutoff record with the POTCAR identity record (``incar_policy_record``
 key ``potcar_record``), which moved the four formula digests and the Si8 spec digest only (before: ea53e860…,
 d8f88be8…, 2326a5f9…, 9297597a…, 5449ec01…). ``INPUT.txt``, every INCAR and the resource acknowledgements
-are unchanged. Computed on Linux.
+are unchanged. Computed on Linux. "BMD returns results; only VASP decides" (28 Dec 2026: step validity policy
+2 in the plan's step-validity record and a new lab-decision row, the plan's KSPACING record stating the 0.22
+fallback when a gap check does not complete) moved
+the four formula digests and the Si8 spec digest only (before: 1ce5126d…, cf7de9b3…, 2ef52fa7…, dcef2084…,
+2cf97f1c…). ``INPUT.txt``, every INCAR and the resource acknowledgements are unchanged. Computed on Linux.
+Finalist selection policy 2 (28 Dec 2026, Lee Burton: BMD groups no finalists; the plan's selection record
+states no BMD deduplication and the grouping decision) moved the same five digests only (before: 18cc623d…,
+fc48b6fa…, dc03b327…, e0fb0275…, ed0f3e62…). Computed on Linux.
 """
 
 from __future__ import annotations
@@ -83,19 +90,19 @@ SI_LADDER_SHA256 = {
 
 PINS = [
     ("exclusive", "Si", {},
-     "sha256:1ce5126de4165ce446d7e03408143b67b9337f80aacecd0f5462c72d38a5f0bb",
+     "sha256:0e91b6beff0d9810d18f29ebec2ce24f4f44791894f7bc5d6842c418b0e82fb7",
      "sha256:3a4d25afc55bc485543b3561567795e13add6a5e81f9319ff08d239a28b6ecaf",
      "59c8bb094c98879d0042a96d03c4839b05f61935be6997d0ad5038f825ca2d5a"),
     ("exclusive", "SiO2", {"max_atoms": 12, "num_generations": 30},
-     "sha256:cf7de9b36fbfbe41729fd68de8215f004e100a979136708ca6b785eb20997cb9",
+     "sha256:b750856cb50a415459100773c28b399c895d1c25c5945398d51165945e3ff16a",
      "sha256:3a4d25afc55bc485543b3561567795e13add6a5e81f9319ff08d239a28b6ecaf",
      "745a0cba699f169f7e71b020bca5a4071afb3b7e9c6ed1ecf8e77c5b97ae9ceb"),
     ("shared", "Si", {"min_atoms": 8, "max_atoms": 8, "num_generations": 30, "walltime": "168:00:00"},
-     "sha256:2ef52fa7e998ce5031a2cce653b53781f572de14e741a451fc1e41c3edc051b5",
+     "sha256:7c2010757b62d45d05248095dae90217ab4a1f1dc9a7c59cbd29b313e938e457",
      "sha256:b2f9585aab7a4588b207f4c0c92e310dea890c55f2c9b993375b09cdc0cf2f28",
      "b86f66e4c430d43e1f4b594ef21f9f60a630935b8afcb6f0883e6a488d6ccac1"),
     ("shared", "Mg2SiO4", {},
-     "sha256:dcef2084dcd1e201f6fdf85fca73e1de6c8392edf2b1b2dc641dab8629f3a9d6",
+     "sha256:1175123d364f22282e740eca9fbb236aeb067d42c9b574df8a2dc830263bc33f",
      "sha256:b2f9585aab7a4588b207f4c0c92e310dea890c55f2c9b993375b09cdc0cf2f28",
      "9ba7de89c3f6cf7dd0e6531ec54b10d90e480e645d2a49b030f06e4bbde47950"),
 ]
@@ -156,7 +163,7 @@ def test_v131_plans_are_unchanged_when_the_new_fields_are_omitted_or_blank():
             expected.append([digest, acknowledgement, input_sha256])
     for extra in ({}, {"excluded_nodes": None}, {"excluded_nodes": ""}):
         plans.append({"kind": "spec", "profile": "exclusive", "spec": SI8_SPEC, "extra": extra})
-        expected.append(["sha256:2cf97f1c40a896eb2f63bdf1671fc9271a7d60f6a3bedde0efbeffc6c3ec7872",
+        expected.append(["sha256:25ace6bc7145b7a6b61b0469248a37d302448e8fedd3bd1fd403c30bbdfbc0aa",
                          "sha256:c40c7fc1c020845b26997a7a85a2a5fa1d012e48b0ca394ea2d47ef34cc63086",
                          "5c0debcaf188ae2a2d6fe4692c20c1e652188015448dfc20dccb77bcb3af21bb"])
     found = _clean_process(plans)
