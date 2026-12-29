@@ -214,6 +214,7 @@ while :; do
     if ! is_uint "$beat" || [ "$beat" -lt "$start" ]; then
         beat=$start
     fi
+    # bmd-criterion: RC-008
     if [ $((now - beat)) -ge "$heartbeat_limit" ]; then
         give_up "$EXIT_LAUNCHER_LOST" "no launcher heartbeat for ${heartbeat_limit} s"
     fi

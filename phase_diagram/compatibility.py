@@ -197,6 +197,7 @@ def select_hull_runs(records: list[RunRecord]) -> tuple[list[RunRecord], list[Ru
     for record in records:
         record.reasons = per_run_reasons(record)
     on_hull = [record for record in records if not record.reasons]
+    # bmd-criterion: RC-004
     excluded = [record for record in records if record.reasons]
     return on_hull, excluded
 

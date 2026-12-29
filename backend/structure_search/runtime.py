@@ -590,6 +590,7 @@ def unpack_command(settings: SearchRuntimeSettings, workdir: str | Path) -> tupl
 def unpack_once(
     settings: SearchRuntimeSettings | None = None,
     *,
+    # bmd-criterion: RC-010
     timeout_seconds: float = 1800.0,
     poll_seconds: float = 2.0,
     popen: Callable[..., subprocess.Popen] = subprocess.Popen,

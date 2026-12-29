@@ -1008,6 +1008,7 @@ class Launcher:
             if request_id is None:
                 continue
             if not self._done_path(request_id).exists():
+                # bmd-criterion: RC-008
                 self._write_done(
                     request_id,
                     protocol.EXIT_LAUNCHER_LOST,
@@ -1329,6 +1330,7 @@ class Launcher:
                 if not reason:
                     reason = "; ".join(validity["reasons"])
         if running.corrections_failed is not None and running.stop_status is None:
+            # bmd-criterion: RC-003
             status = protocol.EXIT_CORRECTIONS_FAILED
             reason = running.corrections_failed + (f"; {reason}" if reason else "")
         kspacing = self.settings.kspacing
@@ -1585,6 +1587,7 @@ class Launcher:
                     not_completed_kspacing=kspacing["not_completed_kspacing"])
                 line = kspacing_decision["line"]
                 incar_appended = line if incar_appended is None else f"{incar_appended}\n{line}"
+        # bmd-criterion: RC-009
         except CandidateIncarError as exc:
             self._write_done(
                 request.request_id,

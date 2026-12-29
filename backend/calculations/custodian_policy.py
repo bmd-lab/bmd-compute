@@ -56,6 +56,7 @@ UNSUCCESSFUL_STAGE_POLICY_SOURCE = (
 def unsuccessful_stage_stop_children_kwargs() -> dict:
     """``stop_children_kwargs`` for every BMD-constructed atomate2 VASP maker."""
 
+    # bmd-criterion: RC-005
     return {"handle_unsuccessful": UNSUCCESSFUL_STAGE_HANDLING}
 
 

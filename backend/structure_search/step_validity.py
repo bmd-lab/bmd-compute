@@ -257,6 +257,7 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+# bmd-criterion: RC-001
 def withhold_outputs(calcfold: Path, archive_dir: Path, request_id: str) -> list[dict[str, Any]]:
     """Archive the step's files and withhold the ones USPEX reads.
 

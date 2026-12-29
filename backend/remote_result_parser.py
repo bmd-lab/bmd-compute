@@ -1684,6 +1684,7 @@ def band_structure_with_fermi_reference(vasprun, local_paths: dict):
         non_self_consistent = int(incar.get("ICHARG") or 0) == 11
     except (TypeError, ValueError):
         non_self_consistent = False
+    # bmd-criterion: RC-007
     if run_band_structure is None or not non_self_consistent:
         return run_band_structure, None
 

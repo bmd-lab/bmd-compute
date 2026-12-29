@@ -778,6 +778,7 @@ class _RemoteStaging:
         command = f"cd {shlex.quote(self.layout['run_dir'])}\n{self._python()} - <<'PY'\n{script}PY"
         started = time.monotonic()
         try:
+            # bmd-criterion: RC-010
             output = runner.run(command, check=False, modules=False, export_env=False,
                                 timeout_s=FINALIZE_TIMEOUT_S)
         except Exception as exc:

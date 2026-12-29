@@ -88,6 +88,7 @@ def select_phases(
     """``target_match_ids``: the MP material IDs MP's own structure search matched to the BMD compound
     (``mp_source.fetch_target_matches``); those phases are replaced by it."""
 
+    # bmd-criterion: RC-011
     matched = {str(material_id) for material_id in target_match_ids}
     dropped = [candidate for candidate in candidates if candidate.material_id in matched]
     unique = [candidate for candidate in candidates if candidate.material_id not in matched]
