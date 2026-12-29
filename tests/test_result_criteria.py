@@ -115,6 +115,44 @@ def test_exemption_needs_a_reason(register):
     assert any("needs a reason" in e for e in scan_tool.consistency_errors(register, [marker]))
 
 
+def _entry(**changes):
+    entry = {"id": "RC-900", "decision": "D-036", "items": "D-036 (2)(b)", "allowed_under": "D-035 (4)(f)",
+             "files": [], "effect": "filter", "applies_to": "x", "what": "x", "status": "in_force",
+             "constants": {"m:X": 5.0}}
+    return {**entry, **changes}
+
+
+def _reg(*entries, baseline=None):
+    return {"criteria": list(entries), "scan_baseline": baseline or {}}
+
+
+def test_pr_check_needs_the_decision_id_for_a_new_criterion():
+    head = _reg(_entry())
+    assert scan_tool.pr_check(_reg(), head, "Signed: D-036 (2)(b)", [])[0] is True
+    assert scan_tool.pr_check(_reg(), head, "approved by the reviewer", [])[0] is False
+
+
+def test_pr_check_flags_a_threshold_changed_under_the_same_decision():
+    listable, notes = scan_tool.pr_check(_reg(_entry()), _reg(_entry(constants={"m:X": 10.0})), "D-036", [])
+    assert listable is True and any("same decision" in n for n in notes)
+
+
+def test_pr_check_allows_removal_without_a_decision():
+    listable, notes = scan_tool.pr_check(_reg(_entry()), _reg(), "", [])
+    assert listable is True and any("removed" in n for n in notes)
+
+
+def test_pr_check_refuses_a_growing_baseline():
+    base = _reg(baseline={"a.py": {"reason": "r" * 10, "counts": {"P4": 1}}})
+    head = _reg(baseline={"a.py": {"reason": "r" * 10, "counts": {"P4": 2}}})
+    assert scan_tool.pr_check(base, head, "D-036", [])[0] is False
+
+
+def test_pr_check_lists_new_exemptions():
+    _, notes = scan_tool.pr_check(_reg(), _reg(), "", ["    # bmd-criterion: none - display of a digest prefix"])
+    assert any("new exemption" in n for n in notes)
+
+
 def test_unregistered_marker_fails(register):
     marker = scan_tool.Marker("backend/x.py", 3, "RC-999", "")
     assert any("RC-999 is not in the register" in e for e in scan_tool.consistency_errors(register, [marker]))

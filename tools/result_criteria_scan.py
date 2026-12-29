@@ -438,12 +438,76 @@ def report() -> str:
     return "\n".join(lines)
 
 
+RULED_FIELDS = ("decision", "items", "allowed_under", "effect", "applies_to", "constants", "status")
+
+
+def pr_check(base: dict | None, head: dict, body: str, added_lines: list[str]) -> tuple[bool, list[str]]:
+    """D-035 (5) at PR time: may this PR be listed for merge?
+
+    ``base`` is the register on the base branch (None if it has none yet), ``head`` the PR's, ``body`` the PR
+    description and ``added_lines`` the lines the PR adds. A criterion that is new, or whose ruled fields
+    changed, needs its decision ID in the PR description. Removing a criterion needs no decision (D-035 (5)).
+    A baseline count that grows is never listable: it would hide a new unmarked criterion from the test.
+    """
+    listable, notes = True, []
+    base_criteria = {c["id"]: c for c in (base or {}).get("criteria", [])}
+    for c in head.get("criteria", []):
+        old = base_criteria.get(c["id"])
+        changed = [f for f in RULED_FIELDS if old is None or old.get(f) != c.get(f)]
+        if not changed:
+            continue
+        kind = "new" if old is None else "changed (" + ", ".join(changed) + ")"
+        cited = re.search(rf"\b{re.escape(c['decision'])}\b", body) is not None
+        notes.append(f"{c['id']} {kind}, under {c['decision']} {c['items']}: "
+                     + ("decision ID cited in the PR description" if cited else "decision ID NOT in the PR description"))
+        if old is not None and old.get("decision") == c.get("decision") and "constants" in changed:
+            notes.append(f"{c['id']}: a threshold changed under the same decision {c['decision']}. Check that the PI "
+                         f"signed this value; citing the existing decision is not enough by itself.")
+        listable &= cited
+    for ident in sorted(set(base_criteria) - {c["id"] for c in head.get("criteria", [])}):
+        notes.append(f"{ident} removed (no decision needed); it must be listed under 'retired'")
+    if base is not None:
+        before = {p: e["counts"] for p, e in base.get("scan_baseline", {}).items()}
+        for path, entry in head.get("scan_baseline", {}).items():
+            for pattern, n in entry["counts"].items():
+                if n > before.get(path, {}).get(pattern, 0):
+                    listable = False
+                    notes.append(f"scan baseline grows: {path} {pattern} {before.get(path, {}).get(pattern, 0)} -> {n}")
+    else:
+        notes.append("the register is introduced by this PR: its baseline is the initial one")
+    exemptions = [line.strip() for line in added_lines if re.search(r"bmd-criterion:\s*none\b", line)]
+    notes += [f"new exemption: {line}" for line in exemptions]
+    return listable, notes
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--baseline", action="store_true", help="print the unmarked-hit counts per file")
     parser.add_argument("--hits", action="store_true", help="print every unmarked hit")
+    parser.add_argument("--pr-check", metavar="BASE_REF", help="D-035 (5) check against the base commit")
+    parser.add_argument("--body-file", type=Path, help="the PR description, for --pr-check")
     args = parser.parse_args(argv)
     sys.path.insert(0, str(ROOT))
+    if args.pr_check:
+        import subprocess
+        shown = subprocess.run(["git", "show", f"{args.pr_check}:docs/result_criteria.json"], cwd=ROOT,
+                               capture_output=True, text=True)
+        base = json.loads(shown.stdout) if shown.returncode == 0 else None
+        diff = subprocess.run(["git", "diff", "-U0", f"{args.pr_check}...HEAD"], cwd=ROOT, capture_output=True,
+                              text=True, check=True).stdout
+        scanned = {rel(p) for p in scanned_files()}
+        added, current = [], None
+        for line in diff.splitlines():
+            if line.startswith("+++ "):
+                current = line[6:] if line.startswith("+++ b/") else None
+            elif line.startswith("+") and current in scanned:
+                added.append(f"{current}: {line[1:].strip()}")
+        body = args.body_file.read_text(encoding="utf-8") if args.body_file else ""
+        listable, notes = pr_check(base, load_register(), body, added)
+        print("Result criteria (D-035 (5)): " + ("listable" if listable else "**not listable for merge (D-035 (5))**"))
+        for note in notes:
+            print(f"- {note}")
+        return 0 if listable else 3
     result = scan()
     if args.baseline:
         print(json.dumps(baseline_counts(result.unmarked), indent=2))
