@@ -210,8 +210,7 @@ def runtime_jobs(submission_spec: dict):
         run_name=submission_spec["run_name"],
         resources=submission_spec["resources"],
     )
-    # VASP stages only: the adaptive geometry-convergence controller is not one.
-    return runtime_structure, [job for job in flow.jobs if job.name != "geometry_convergence"]
+    return runtime_structure, list(flow.jobs)
 
 
 def job_maker(job):

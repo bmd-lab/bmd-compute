@@ -248,10 +248,13 @@ def test_managed_relaxations_run_the_described_protocol_not_the_stage_defaults(v
     relaxes = [i for i, stage in enumerate(plan.workflow_spec.stages) if stage.stage_type is StageType.RELAX]
     for pass_number, index in zip((1, 2), relaxes):
         incar = previews[index]["input_set"].incar
-        record = plan.submission_spec["flow_spec"]["workflow_spec"]["stages"][index]["options"]["plane_wave_cutoff"]
-        assert incar["ENCUT"] == record["ENCUT"] == gr.resolved_encut([record["max_enmax_ev"]])
-        assert record["rule"] == {"id": PAYLOAD["protocols"]["plane_wave_cutoff"]["id"],
-                                  "version": PAYLOAD["protocols"]["plane_wave_cutoff"]["version"]}
+        # History: up to v1.11.0 (feb3628) the stage ran at its frozen
+        # plane_wave_cutoff record's ENCUT; it now runs at the BMD standard's
+        # common settings and carries only the POTCAR identity record.
+        record = plan.submission_spec["flow_spec"]["workflow_spec"]["stages"][index]["options"]["potcar_identity"]
+        assert record["schema"] == gr.POTCAR_RECORD_SCHEMA and "ENCUT" not in record
+        for key, expected in PAYLOAD["protocols"]["bmd_standard"]["common_vasp_settings"]["incar"].items():
+            assert incar[key] == expected, key
         for key, expected in protocol["passes"][str(pass_number)].items():
             assert incar[key] == expected, key
         for key, expected in protocol["common_settings"].items():
@@ -264,15 +267,22 @@ def test_managed_relaxations_run_the_described_protocol_not_the_stage_defaults(v
     assert "ADDGRID" not in previews[relaxes[0]]["input_set"].incar
 
 
-def test_custom_relaxations_also_use_the_resolved_cutoff_as_described():
-    cutoff = PAYLOAD["protocols"]["plane_wave_cutoff"]
-    assert "Custom" in cutoff["applies_to"] and cutoff["applies_to_stage_types"] == ["phonon_forces", "relax", "static"]
+def test_custom_relaxations_also_use_the_common_settings_as_described():
+    # History: up to v1.11.0 (feb3628) this was
+    # test_custom_relaxations_also_use_the_resolved_cutoff_as_described, over
+    # the capabilities' plane_wave_cutoff block, which the common settings
+    # (Lee Burton, 28 Dec 2026) replace.
+    common = PAYLOAD["protocols"]["bmd_standard"]["common_vasp_settings"]
+    assert "plane_wave_cutoff" not in PAYLOAD["protocols"]
+    assert common["incar"] == {"ENCUT": 680, "ENAUG": 1360, "LORBIT": 11}
+    assert common["applies_to"].startswith("every stage BMD writes")
     # Decision D1: a lone Custom PBE relaxation is refused; it is accepted as
     # the precursor of a PBE DOS (v1.11.0: [PBE relax]).
     plan = _plan(custom={"stages": [_stage("relax"), _stage("static"), _stage("dos")]})
     incar = _previews(plan)[0]["input_set"].incar
-    record = plan.submission_spec["flow_spec"]["workflow_spec"]["stages"][0]["options"]["plane_wave_cutoff"]
-    assert incar["ENCUT"] == record["ENCUT"] == gr.resolved_encut([entry["ENMAX"] for entry in record["potcars"]])
+    record = plan.submission_spec["flow_spec"]["workflow_spec"]["stages"][0]["options"]["potcar_identity"]
+    assert record["schema"] == gr.POTCAR_RECORD_SCHEMA
+    assert {key: incar[key] for key in common["incar"]} == common["incar"]
     assert (incar["EDIFF"], incar["EDIFFG"]) == tuple(PAYLOAD["protocols"]["geometry_relaxation"]["passes"]["1"].values())
     assert "ADDGRID" not in incar
 

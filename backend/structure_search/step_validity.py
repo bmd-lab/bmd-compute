@@ -31,13 +31,11 @@ result is classified as one of:
 Evidence and definitions (the same as elsewhere in bmd-compute):
 
 * ``vasprun.xml`` is parsed with pymatgen's ``Vasprun`` (no DOS,
-  eigenvalues or POTCAR), as in
-  ``backend.calculations.geometry_convergence_jobs.read_stage_evidence``.
-  Electronic convergence is ``Vasprun.converged_electronic`` (the final ionic
-  step's SCF loop ended before ``NELM``) and ionic convergence is
-  ``Vasprun.converged_ionic`` (fewer ionic steps than ``NSW``, or a single
-  point), the definitions BMD's result parser and its adaptive geometry
-  relaxation use. A truncated ``vasprun.xml`` (a killed run) is malformed.
+  eigenvalues or POTCAR). Electronic convergence is
+  ``Vasprun.converged_electronic`` (the final ionic step's SCF loop ended
+  before ``NELM``) and ionic convergence is ``Vasprun.converged_ionic``
+  (fewer ionic steps than ``NSW``, or a single point), the definitions BMD's
+  result parser uses. A truncated ``vasprun.xml`` (a killed run) is malformed.
 * The energy is the final ionic step's free energy ``e_fr_energy`` (F,
   ``TOTEN``), which is what USPEX ranks on (``incar_policy`` step 5).
 * ``OUTCAR`` must contain ``free  energy   TOTEN`` lines; the last must

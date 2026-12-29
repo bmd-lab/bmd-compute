@@ -252,7 +252,9 @@ with fake_atomate2_and_jobflow():
 
 pbe_relax_incar = pbe_relax_generator.kwargs["user_incar_settings"]
 assert pbe_relax_incar["NCORE"] == 4
-assert pbe_relax_incar["ENCUT"] == 580
+# History: up to v1.11.0 (feb3628) relaxations ran at 580 eV and statics at 620 eV; since the common settings (28 Dec 2026)
+# every stage runs at ENCUT 680, ENAUG 1360, LORBIT 11.
+assert pbe_relax_incar["ENCUT"] == 680
 assert pbe_relax_incar["ADDGRID"] is True
 assert pbe_relax_incar["EDIFF"] == 1e-6
 assert pbe_relax_incar["EDIFFG"] == -0.01
@@ -276,7 +278,7 @@ assert hse_incar["ALGO"] == "Damped"
 assert hse_incar["PRECFOCK"] == "Accurate"
 assert hse_incar["ISMEAR"] == 0
 assert hse_incar["SIGMA"] == 0.05
-assert hse_incar["ENCUT"] == 620
+assert hse_incar["ENCUT"] == 680
 assert hse_incar["NCORE"] == pbe_incar["NCORE"] == 4
 assert hse_incar["ISPIN"] == 1
 assert "MAGMOM" not in hse_incar
@@ -292,7 +294,7 @@ assert hse_relax_incar["GGA"] == "PE"
 assert hse_relax_incar["ALGO"] == "Damped"
 assert hse_relax_incar["TIME"] == 0.4
 assert hse_relax_incar["PRECFOCK"] == "Fast"
-assert hse_relax_incar["ENCUT"] == 580
+assert hse_relax_incar["ENCUT"] == 680
 assert hse_relax_incar["ADDGRID"] is True
 assert hse_relax_incar["EDIFF"] == 1e-6
 assert hse_relax_incar["EDIFFG"] == -0.01
@@ -335,7 +337,7 @@ assert "LHFCALC = True" in relax_generated_inputs["incar"]
 assert "HFSCREEN = 0.2" in relax_generated_inputs["incar"]
 assert "GGA = PE" in relax_generated_inputs["incar"]
 assert "PRECFOCK = Fast" in relax_generated_inputs["incar"]
-assert "ENCUT = 580" in relax_generated_inputs["incar"]
+assert "ENCUT = 680" in relax_generated_inputs["incar"]
 assert "IBRION = 2" in relax_generated_inputs["incar"]
 assert "ISIF = 3" in relax_generated_inputs["incar"]
 assert "NSW = 99" in relax_generated_inputs["incar"]

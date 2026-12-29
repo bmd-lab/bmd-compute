@@ -27,7 +27,7 @@ Primary primitives:
 - `atomate2.vasp.sets.core.RelaxSetGenerator`
 - `atomate2.vasp.jobs.core.RelaxMaker`
 
-BMD policy keeps the Burton Lab relax settings, including the 580 eV ENCUT policy and relaxation convergence settings.
+BMD policy keeps the Burton Lab relax settings, including the relaxation convergence settings, at the BMD standard's common settings (ENCUT 680 eV, ENAUG 1360 eV, LORBIT 11; 580 eV until v1.11.0).
 
 ### PBE Static Energy
 
@@ -38,7 +38,7 @@ Primary primitives:
 - `atomate2.vasp.sets.core.StaticSetGenerator`
 - `atomate2.vasp.jobs.core.StaticMaker`
 
-BMD policy applies the final/static settings, including the 620 eV ENCUT policy, charge-density output, ELF for ordinary collinear PBE static calculations, and automatic `NCORE = 4` where the stage is eligible and resources have passed validation.
+BMD policy applies the final/static settings, at the common settings (ENCUT 680 eV, ENAUG 1360 eV, LORBIT 11; 620 eV until v1.11.0), charge-density output, ELF for ordinary collinear PBE static calculations, and automatic `NCORE = 4` where the stage is eligible and resources have passed validation.
 
 ### Double Geometry Optimisation
 

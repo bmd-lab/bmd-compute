@@ -25,9 +25,9 @@ Covered (any change alters the digest):
   displacement amplitude, symprec, symmetry reduction, supercell policy,
   band-path scheme, workflow version, precursor-relax and force-calculation
   amendments, analysis and output settings), and for Geometry Optimisation
-  stages with a plane-wave cutoff record the relaxation methodology
+  stages of the BMD Standard Geometry Relaxation the relaxation methodology
   (``backend.calculations.geometry_relaxation.relaxation_stage_payload``:
-  protocol pass, convergence, cutoff rule and Custodian exclusions). These are the inputs Compute's stage input-set generators
+  protocol pass, convergence, common settings and Custodian exclusions). These are the inputs Compute's stage input-set generators
   produce for each stage from the submitted structure (the same generator path
   as the browser preview); at run time stage 2 onwards is regenerated from the
   previous stage's output, as described in ``docs/methodology.md``;
@@ -151,9 +151,8 @@ def stage_input_material(stage_previews: Sequence[Mapping[str, Any]]) -> list[di
         relaxation = relaxation_stage_payload(workflow, position)
         if relaxation is not None:
             # Geometry Optimisation methodology the INCAR does not show (the
-            # Custodian treatment and the cutoff rule). Only stages that carry a
-            # plane-wave cutoff record (BMD Standard Geometry Relaxation and
-            # later Custom relaxations) have it.
+            # Custodian treatment). Every PBE-family Geometry Optimisation has
+            # it; the r2SCAN standard's jobs do not.
             stage_material["geometry_relaxation"] = json_safe(relaxation)
         if is_hse_band_structure_stage(preview):
             # The previewed SIGMA is the default; the run chooses the initial

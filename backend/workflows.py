@@ -293,36 +293,6 @@ def workflow_stage_artifact_policies(workflow: WorkflowSpec) -> tuple[dict, ...]
     return tuple(policies)
 
 
-def stage_feeds_phonon_forces(workflow: WorkflowSpec, index: int) -> bool:
-    """Whether stage ``index`` (0-based) is the relax that feeds a phonon stage."""
-
-    stages = workflow.stages
-    return (
-        stages[index].stage_type is StageType.RELAX
-        and index + 1 < len(stages)
-        and stages[index + 1].stage_type is StageType.PHONON_FORCES
-    )
-
-
-def apply_phonon_precursor_incar_settings(
-    user_incar,
-    *,
-    workflow: WorkflowSpec,
-    index: int,
-) -> dict:
-    """Phonon-grade convergence for the relax that feeds a phonon force stage.
-
-    Applied identically by workflow construction and input previews.
-    """
-
-    settings = dict(user_incar or {})
-    if stage_feeds_phonon_forces(workflow, index):
-        from backend.phonons.workflow import PHONON_PRECURSOR_RELAX_INCAR
-
-        settings.update(PHONON_PRECURSOR_RELAX_INCAR)
-    return settings
-
-
 def apply_geometry_relaxation_incar_settings(
     user_incar,
     *,
@@ -331,40 +301,18 @@ def apply_geometry_relaxation_incar_settings(
 ) -> dict:
     """Relaxation settings of stage ``index`` (0-based), for builds and previews.
 
-    A Geometry Optimisation stage with a frozen plane-wave cutoff record uses
-    the BMD Standard Geometry Relaxation settings
-    (``backend.calculations.geometry_relaxation``); a Static Energy stage after
-    it (and a PBE DOS/Band Structure reading that static's charge density)
-    never uses a lower ENCUT, and a Static Energy with its own cutoff record
-    never runs below it (BMD standard ``bmd_compute.static_energy_cutoff``).
-    Stages recorded before that protocol keep the former phonon-precursor rule.
+    A Geometry Optimisation stage that is not an r2SCAN standard job uses the
+    BMD Standard Geometry Relaxation settings
+    (``backend.calculations.geometry_relaxation``). ENCUT, ENAUG and LORBIT
+    are the BMD standard's common settings on every stage
+    (``vasp_stage_definitions.apply_common_incar_settings``).
     """
 
-    from backend.calculations.geometry_relaxation import (
-        downstream_cutoff_floor,
-        relaxation_incar_settings,
-        stage_cutoff_record,
-    )
+    from backend.calculations.geometry_relaxation import relaxation_incar_settings
 
-    stage = workflow.stages[index]
-    if stage.stage_type is StageType.RELAX and stage_cutoff_record(stage) is not None:
-        settings = dict(user_incar or {})
-        settings.update(relaxation_incar_settings(workflow, index))
-        return settings
-    floor = downstream_cutoff_floor(workflow, index)
-    if floor is not None:
-        # A Static Energy's floor is max(its own plane_wave_cutoff/1 record,
-        # the producing relaxation's cutoff); a PBE restart stage keeps its
-        # static's. The stage's own ENCUT floor (620 eV, BMD standard) still
-        # applies on top.
-        settings = dict(user_incar or {})
-        try:
-            current = int(float(settings.get("ENCUT", 0)))
-        except (TypeError, ValueError):
-            current = 0
-        settings["ENCUT"] = max(current, floor)
-        return settings
-    return apply_phonon_precursor_incar_settings(user_incar, workflow=workflow, index=index)
+    settings = dict(user_incar or {})
+    settings.update(relaxation_incar_settings(workflow, index))
+    return settings
 
 
 def apply_stage_artifact_incar_settings(user_incar, *, artifact_policy=None) -> dict:
@@ -1844,20 +1792,13 @@ def build_atomate2_flow_for_workflow_spec(
 
     reject_unsupported_structure_constraints(structure)
     workflow = validate_workflow_spec(workflow_spec)
-    from backend.calculations.geometry_relaxation import require_cutoff_functional
+    from backend.calculations.geometry_relaxation import require_potcar_record_functional
 
-    require_cutoff_functional(workflow, potcar_functional)
+    require_potcar_record_functional(workflow, potcar_functional)
     stage_directories = workflow_stage_directories(workflow)
     stage_artifacts = workflow_stage_artifact_policies(workflow)
     jobs = []
     previous_job = None
-    # Runner layout: the workflow stages plus the adaptive geometry-convergence
-    # controller directly after the final protocol pass (its own directory; the
-    # workflow's stage numbering and directories are unchanged).
-    runner_directories: list[str] = []
-    runner_artifacts: list[dict] = []
-    controller = None
-    controller_position = None
 
     for index, stage in enumerate(workflow.stages):
         user_incar = _stage_incar(stage, incar)
@@ -2063,80 +2004,15 @@ def build_atomate2_flow_for_workflow_spec(
 
         jobs.append(job)
         previous_job = job
-        if stage_directories:
-            runner_directories.append(stage_directories[index])
-            runner_artifacts.append(stage_artifacts[index])
-
-        from backend.calculations.geometry_convergence import STAGE_DIRECTORY, stage_convergence_record
-
-        convergence = stage_convergence_record(stage)
-        if convergence is not None and stage.stage_type is StageType.RELAX:
-            from backend.calculations.geometry_convergence_jobs import controller_job
-
-            if controller is not None:
-                # Defensive (validation already refuses it): every controller
-                # would share one directory and one record.
-                raise CalculationValidationError(
-                    "BMD Compute v1 supports one BMD Geometry Relaxation (with its adaptive "
-                    "geometry convergence) per workflow.",
-                    suggestion="Keep one BMD Geometry Relaxation pair, then rebuild the calculation.",
-                    diagnostic={"code": "geometry_relaxation_multiple_pairs"},
-                )
-
-            # Downstream stages receive the controller's output: the accepted
-            # geometry and the accepted relaxation's directory.
-            controller = controller_job(job, convergence, maker=relax_maker, theory=stage.theory.value)
-            controller_position = len(jobs)
-            jobs.append(controller)
-            previous_job = controller
-            if stage_directories:
-                runner_directories.append(STAGE_DIRECTORY)
-                runner_artifacts.append({"write_wavecar": False, "copy_from_previous": ()})
-
-    if controller is not None:
-        controller.function_kwargs["downstream_cutoffs"] = _downstream_cutoffs(
-            jobs[controller_position + 1 :],
-            workflow.stages[len(jobs[: controller_position]) :],
-        )
 
     suffix = _workflow_flow_suffix(workflow)
     flow_name = label if not suffix else f"{label}_{suffix}"
     return _flow_with_stage_metadata(
         jobs,
         name=flow_name,
-        stage_directories=tuple(runner_directories) if stage_directories else stage_directories,
-        stage_artifacts=tuple(runner_artifacts) if stage_directories else stage_artifacts,
+        stage_directories=stage_directories,
+        stage_artifacts=stage_artifacts,
     )
-
-
-def _downstream_cutoffs(jobs, stages) -> list[dict]:
-    """ENCUT of every stage after the geometry-convergence controller (record)."""
-
-    cutoffs = []
-    for job, stage in zip(jobs, stages):
-        makers = []
-        maker = getattr(job, "maker", None)
-        if maker is not None:
-            makers.append(maker)
-        for sub in getattr(job, "jobs", None) or ():
-            nested = (getattr(sub, "function_kwargs", None) or {}).get("phonon_maker")
-            if nested is not None:
-                makers.append(nested)
-        encuts = sorted(
-            {
-                (getattr(getattr(m, "input_set_generator", None), "user_incar_settings", None) or {}).get("ENCUT")
-                for m in makers
-            }
-            - {None}
-        )
-        cutoffs.append(
-            {
-                "stage_type": stage.stage_type.value,
-                "theory": stage.theory.value,
-                "encut": encuts[0] if len(encuts) == 1 else (encuts or None),
-            }
-        )
-    return cutoffs
 
 
 def build_phonon_force_input_set_generator_for_stage(
@@ -2146,26 +2022,11 @@ def build_phonon_force_input_set_generator_for_stage(
 ):
     """atomate2's phonon-grade force-calculation generator for ``stage``."""
 
-    from backend.calculations.geometry_relaxation import stage_cutoff_record
     from backend.phonons.workflow import build_phonon_force_input_set_generator
 
-    from backend.calculations.geometry_convergence import stage_convergence_record
-
-    # The species-dependent cutoff of the relaxation that produced the
-    # structure (frozen on this stage at planning); with the adaptive
-    # geometry convergence, the probe cutoff at which the accepted geometry
-    # was verified. Stages recorded before the BMD Standard Geometry
-    # Relaxation keep atomate2's phonon ENCUT.
-    record = stage_cutoff_record(stage)
-    convergence = stage_convergence_record(stage)
-    if convergence is not None:
-        force_encut = int(convergence["probe_encut"])
-    elif record is not None:
-        force_encut = int(record["ENCUT"])
-    else:
-        force_encut = None
+    # ENCUT, ENAUG and LORBIT are the BMD standard's common settings, as on
+    # the relaxation that produced the structure.
     return build_phonon_force_input_set_generator(
-        incar={"ENCUT": force_encut} if force_encut is not None else None,
         potcar_functional=potcar_functional,
         dispersion_vdw=_dispersion_vdw_for_modifiers(
             stage.modifiers,

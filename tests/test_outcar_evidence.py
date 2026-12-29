@@ -51,6 +51,10 @@ from backend.calculations.models import CalculationSpec, Purpose, Theory
 from backend.remote_result_parser import parse_result_paths
 
 FIXTURES = Path(__file__).parent / "fixtures" / "vasp_outcar_evidence"
+# History: re-recorded in v2.0.0 (``--record``, on Linux). The two relaxation
+# cases gained only the ``geometry_relaxation`` block: the plain residual stress
+# and cell change are now reported for every final relaxation (up to v1.11.0,
+# feb3628, only for plans with a plane_wave_cutoff record). Nothing else changed.
 GOLDEN = FIXTURES / "acceptance_golden.json"
 MONITORING_SUCCESS = {"status": "success", "summary": "SUCCESS", "slurm_state": "COMPLETED", "exit_code": "0:0"}
 ACCEPTANCE_CASES = {

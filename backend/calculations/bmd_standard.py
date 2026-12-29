@@ -13,21 +13,25 @@ switch over") the standard's geometry and energy are atomate2 0.1.5's
 r2SCAN static, at MP24's ENCUT of 680 eV and ``KSPACING`` from the previous
 job's band gap (``backend.calculations.r2scan_standard``). No +U and no
 dispersion correction. The version is recorded for provenance only.
-Declared exceptions, which keep the PBE rules below: phonons (wholly PBE);
-the HSE06 electronic structure (on a PBE geometry until PR 7); the
-phase-diagram static (PBE until PR 5); Custom PBE DOS and band structure and
-their PBE precursors; the structure search's screening steps (separately
-versioned). Sections 1 and 2 below now govern only those PBE stages.
+Declared exceptions, which keep their own PBE or HSE06 settings apart from
+section 1: phonons (wholly PBE); the HSE06 electronic structure (on a PBE
+geometry until PR 7); Custom PBE DOS and band structure and their PBE
+precursors; the structure search's screening steps 1-2 (separately
+versioned). Section 2 below governs only those PBE stages.
 
 This module owns three things:
 
-1. **Static Energy cutoff** (``bmd_compute.static_energy_cutoff``, decided by
-   Lee Burton on 19 Dec 2026): every Static Energy, standalone or after a
-   relaxation, runs at ``max(620 eV, plane_wave_cutoff/1)``, where
-   ``plane_wave_cutoff/1`` is ``ceil(1.3 x max ENMAX / 50 eV) x 50 eV`` of the
-   POTCARs the stage selects (``backend.calculations.geometry_relaxation``).
-   A static after a relaxation also never runs below that relaxation's
-   cutoff (or its adaptive refinement cutoff), as before.
+1. **Common settings** (``bmd_compute.common_vasp_settings``, decided by Lee
+   Burton on 28 Dec 2026: "i want the vasp settings to be consistent across
+   all bmd functions"): every stage BMD writes runs at ENCUT 680 eV,
+   ENAUG 1360 eV and LORBIT 11, MP24's values (``COMMON_INCAR``). The r2SCAN
+   standard's jobs carry them from MP24's own sets; every other stage gets
+   them from ``vasp_stage_definitions.apply_common_incar_settings`` and the
+   phonon force generator. The only stages without them are the structure
+   search's screening steps 1-2 (USPEX manual INCARs, signed 27 Dec 2026,
+   ``backend.structure_search.incar_policy``). This rule replaces v1.11.0's
+   ``bmd_compute.static_energy_cutoff/1`` (``max(620 eV, ...)``) and
+   ``bmd_compute.plane_wave_cutoff/1`` (``ceil(1.3 x max ENMAX / 50) x 50``).
 2. **Static Energy smearing** (``bmd_compute.static_smearing``): the
    tetrahedron method with Bloechl corrections (ISMEAR = -5; P. E. Bloechl,
    O. Jepsen and O. K. Andersen, Phys. Rev. B 49, 16223 (1994); lab decision
@@ -67,29 +71,28 @@ BMD_STANDARD_ID = "bmd_compute.bmd_standard"
 # Density of States (static_smearing/2); no generated input changes.
 # Version 3 (r2SCAN spec PR 4, 27 Dec 2026): the r2SCAN standard (atomate2
 # MP24 makers, unmodified; MP24 POTCARs; no +U, no dispersion), with the
-# declared PBE exceptions. v1.11.0 reproduces version 2.
+# declared PBE exceptions, and the common settings of section 1 (28 Dec 2026)
+# on every stage. Version 3 is first released in v2.0.0, so the common
+# settings join it rather than make a version 4. v1.11.0 reproduces version 2.
 BMD_STANDARD_VERSION = 3
 
 # --------------------------------------------------------------------------
-# 1. Static Energy cutoff
+# 1. Common settings
 # --------------------------------------------------------------------------
 
-STATIC_ENERGY_CUTOFF_RULE_ID = "bmd_compute.static_energy_cutoff"
-STATIC_ENERGY_CUTOFF_RULE_VERSION = 1
-# Floor of every final Static Energy (and of the stages that read its charge
-# density or run self-consistent hybrid DOS/band structures).
-STATIC_ENERGY_ENCUT_FLOOR_EV = 620
-# Floor of a preparatory static (``intent="prep"``); unchanged.
-STATIC_PREP_ENCUT_FLOOR_EV = 520
+COMMON_SETTINGS_RULE_ID = "bmd_compute.common_vasp_settings"
+COMMON_SETTINGS_RULE_VERSION = 1
+# MP24's values (pymatgen MP24RelaxSet.yaml), on every stage BMD writes.
+COMMON_INCAR: Mapping[str, Any] = {"ENCUT": 680, "ENAUG": 1360, "LORBIT": 11}
 
-STATIC_ENERGY_CUTOFF_DECISION = {
-    "topic": "Static Energy plane-wave cutoff",
-    "date": "2026-12-19",
+COMMON_SETTINGS_DECISION = {
+    "topic": "VASP settings consistent across BMD functions",
+    "date": "2026-12-28",
     "decided_by": "Lee Burton",
-    "rule": (
-        "Every Static Energy, standalone statics included, uses "
-        "max(620 eV, plane_wave_cutoff/1 of its own POTCARs); a static after a "
-        "relaxation also keeps at least that relaxation's cutoff."
+    "rule": "i want the vasp settings to be consistent across all bmd functions",
+    "applied_as": (
+        "ENCUT 680 eV, ENAUG 1360 eV and LORBIT 11 on every stage; other differences "
+        "only as signed exceptions"
     ),
 }
 
@@ -176,20 +179,6 @@ def inherited_default(name: str) -> Any:
 # --------------------------------------------------------------------------
 
 
-def static_energy_cutoff(*floors: int | float | None) -> int:
-    """ENCUT of a final Static Energy: the 620 eV floor or any higher floor given.
-
-    ``floors`` are the stage's own ``plane_wave_cutoff/1`` value and, after a
-    relaxation, that relaxation's (refinement) cutoff; ``None`` is ignored.
-    """
-
-    values = [STATIC_ENERGY_ENCUT_FLOOR_EV]
-    for floor in floors:
-        if floor is not None:
-            values.append(int(floor))
-    return max(values)
-
-
 def static_smearing_for_mesh(
     requested_ismear: Any,
     kpoint_count: int | None,
@@ -228,14 +217,13 @@ def kpoint_count(kpoints: Any) -> int | None:
     return len(kpts)
 
 
-def static_energy_cutoff_record() -> dict[str, Any]:
+def common_settings_record() -> dict[str, Any]:
     return {
-        "id": STATIC_ENERGY_CUTOFF_RULE_ID,
-        "version": STATIC_ENERGY_CUTOFF_RULE_VERSION,
-        "floor_ev": STATIC_ENERGY_ENCUT_FLOOR_EV,
-        "prep_floor_ev": STATIC_PREP_ENCUT_FLOOR_EV,
-        "rule": "max(620 eV, plane_wave_cutoff/1 of the stage's POTCARs, preceding relaxation cutoff)",
-        "lab_decision": dict(STATIC_ENERGY_CUTOFF_DECISION),
+        "id": COMMON_SETTINGS_RULE_ID,
+        "version": COMMON_SETTINGS_RULE_VERSION,
+        "incar": dict(COMMON_INCAR),
+        "applies_to": "every stage BMD writes, except the structure search's screening steps 1-2",
+        "lab_decision": dict(COMMON_SETTINGS_DECISION),
     }
 
 
@@ -275,7 +263,6 @@ def sub_rules() -> dict[str, dict[str, Any]]:
     from backend.calculations import (
         custodian_policy,
         dft_u_policy,
-        geometry_convergence,
         geometry_relaxation,
         hse_band_sigma,
         phase_diagram_recipe,
@@ -285,19 +272,11 @@ def sub_rules() -> dict[str, dict[str, Any]]:
 
     return {
         "r2scan_standard": {"id": r2scan_standard.PROTOCOL_ID, "version": r2scan_standard.PROTOCOL_VERSION},
-        "static_energy_cutoff": {"id": STATIC_ENERGY_CUTOFF_RULE_ID, "version": STATIC_ENERGY_CUTOFF_RULE_VERSION},
+        "common_vasp_settings": {"id": COMMON_SETTINGS_RULE_ID, "version": COMMON_SETTINGS_RULE_VERSION},
         "static_smearing": {"id": STATIC_SMEARING_RULE_ID, "version": STATIC_SMEARING_RULE_VERSION},
-        "plane_wave_cutoff": {
-            "id": geometry_relaxation.CUTOFF_RULE_ID,
-            "version": geometry_relaxation.CUTOFF_RULE_VERSION,
-        },
         "geometry_relaxation": {
             "id": geometry_relaxation.PROTOCOL_ID,
             "version": geometry_relaxation.PROTOCOL_VERSION,
-        },
-        "geometry_convergence": {
-            "id": geometry_convergence.RULE_ID,
-            "version": geometry_convergence.RULE_VERSION,
         },
         "static_kpoints": {
             "id": static_kpoints.STATIC_KPOINT_RULE_ID,
@@ -342,9 +321,12 @@ def standard_record() -> dict[str, Any]:
 
 DECLARED_EXCEPTIONS = {
     "phonons": "wholly PBE (relaxation and forces); MP24 POTCARs and the _h refusal from PR 7; spec section 3",
-    "hse06_electronic_structure": "HSE06 DOS and band structure; on a PBE geometry until PR 7",
+    "hse06_electronic_structure": "HSE06 DOS and band structure (\"HSE06 unchanged\", spec section 3); on a PBE geometry until PR 7",
     "custom_pbe_dos_band": "Custom PBE DOS and band structure and their PBE precursors (decision D1)",
-    "structure_search_screening": "search ladder steps, separately versioned (structure_search_incar)",
+    "structure_search_screening": (
+        "search ladder steps 1-2: the USPEX manual's INCARs and early cutoff (6 Nov 2026, Q-D1), "
+        "separately versioned (structure_search_incar)"
+    ),
 }
 
 
@@ -378,7 +360,7 @@ def standard_payload() -> dict[str, Any]:
     return {
         **standard_record(),
         "r2scan_standard": r2scan_standard_record(),
-        "static_energy_cutoff": static_energy_cutoff_record(),
+        "common_vasp_settings": common_settings_record(),
         "static_smearing": static_smearing_record(),
         "inherited_defaults": {
             "upstream": dict(UPSTREAM),
@@ -391,23 +373,22 @@ def standard_payload() -> dict[str, Any]:
 __all__ = [
     "BMD_STANDARD_ID",
     "BMD_STANDARD_VERSION",
+    "COMMON_INCAR",
+    "COMMON_SETTINGS_RULE_ID",
+    "COMMON_SETTINGS_RULE_VERSION",
     "DECLARED_EXCEPTIONS",
     "INHERITED_DEFAULTS",
     "SMALL_MESH_ISMEAR",
-    "STATIC_ENERGY_CUTOFF_RULE_ID",
-    "STATIC_ENERGY_CUTOFF_RULE_VERSION",
-    "STATIC_ENERGY_ENCUT_FLOOR_EV",
     "STATIC_ISMEAR",
-    "STATIC_PREP_ENCUT_FLOOR_EV",
     "STATIC_SIGMA_EV",
     "STATIC_SMEARING_RULE_ID",
     "STATIC_SMEARING_RULE_VERSION",
     "TETRAHEDRON_MINIMUM_KPOINTS",
     "inherited_default",
+    "common_settings_record",
     "kpoint_count",
     "r2scan_standard_record",
     "standard_payload",
     "standard_record",
-    "static_energy_cutoff",
     "static_smearing_for_mesh",
 ]

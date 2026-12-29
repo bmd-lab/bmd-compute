@@ -192,7 +192,9 @@ def fake_parser_payload() -> dict:
 
 def fake_parser(files, monitoring_result):
     assert monitoring_result["job_id"] == "123456"
-    assert set(files) == {"contcar", "outcar", "vasprun"}
+    # The final relaxation's vasprun.xml is read for every plan with a
+    # relaxation followed by another stage (v1.11.0: only with a cutoff record).
+    assert set(files) - {"geometry_relaxation_vasprun"} == {"contcar", "outcar", "vasprun"}
     return {
         "status": "success",
         "completion_status": "COMPLETED (ExitCode 0:0)",
@@ -209,7 +211,7 @@ def fake_parser(files, monitoring_result):
 
 def fake_dos_parser(files, monitoring_result):
     assert monitoring_result["job_id"] == "123456"
-    assert set(files) == {"contcar", "outcar", "vasprun", "doscar"}
+    assert set(files) - {"geometry_relaxation_vasprun"} == {"contcar", "outcar", "vasprun", "doscar"}
     result = fake_parser(
         {
             "contcar": files["contcar"],
@@ -232,7 +234,7 @@ def fake_dos_parser(files, monitoring_result):
 
 def fake_band_parser(files, monitoring_result):
     assert monitoring_result["job_id"] == "123456"
-    assert set(files) == {"contcar", "outcar", "vasprun", "kpoints", "preceding_static_outcar"}
+    assert set(files) - {"geometry_relaxation_vasprun"} == {"contcar", "outcar", "vasprun", "kpoints", "preceding_static_outcar"}
     result = fake_parser(
         {
             "contcar": files["contcar"],
@@ -349,6 +351,10 @@ def test_results_for_relax_static_use_final_stage_directory():
         f"{final_stage_dir}/CONTCAR",
         f"{final_stage_dir}/OUTCAR",
         f"{final_stage_dir}/vasprun.xml",
+        # The final relaxation's vasprun.xml (stage_01), for the plain residual
+        # stress values, now read for every plan (v1.11.0: only plans with a
+        # plane_wave_cutoff record).
+        f"{RUN_DIR}/stage_01/vasprun.xml",
     ]
     assert result["run_dir"] == RUN_DIR
     assert result["workdir"] == final_stage_dir
@@ -382,6 +388,10 @@ def test_results_for_dos_use_final_stage_directory_and_doscar():
         f"{final_stage_dir}/OUTCAR",
         f"{final_stage_dir}/vasprun.xml",
         f"{final_stage_dir}/DOSCAR",
+        # The final relaxation's vasprun.xml (stage_01), for the plain residual
+        # stress values, now read for every plan (v1.11.0: only plans with a
+        # plane_wave_cutoff record).
+        f"{RUN_DIR}/stage_01/vasprun.xml",
     ]
     assert result["run_dir"] == RUN_DIR
     assert result["workdir"] == final_stage_dir
@@ -419,6 +429,10 @@ def test_results_for_band_structure_use_final_stage_directory_and_kpoints():
         f"{final_stage_dir}/KPOINTS",
         # The preceding PBE static's OUTCAR: the band structure's Fermi reference.
         f"{RUN_DIR}/stage_02/OUTCAR",
+        # The final relaxation's vasprun.xml (stage_01), for the plain residual
+        # stress values, now read for every plan (v1.11.0: only plans with a
+        # plane_wave_cutoff record).
+        f"{RUN_DIR}/stage_01/vasprun.xml",
     ]
     assert result["run_dir"] == RUN_DIR
     assert result["workdir"] == final_stage_dir
@@ -516,6 +530,10 @@ def test_resumed_dos_uses_final_stage_directory_from_job_state():
         f"{final_stage_dir}/OUTCAR",
         f"{final_stage_dir}/vasprun.xml",
         f"{final_stage_dir}/DOSCAR",
+        # The final relaxation's vasprun.xml (stage_01), for the plain residual
+        # stress values, now read for every plan (v1.11.0: only plans with a
+        # plane_wave_cutoff record).
+        f"{RUN_DIR}/stage_01/vasprun.xml",
     ]
     assert result["run_dir"] == RUN_DIR
     assert result["workdir"] == final_stage_dir
@@ -555,6 +573,10 @@ def test_resumed_band_structure_uses_final_stage_directory_from_job_state():
         f"{final_stage_dir}/KPOINTS",
         # The preceding PBE static's OUTCAR: the band structure's Fermi reference.
         f"{RUN_DIR}/stage_02/OUTCAR",
+        # The final relaxation's vasprun.xml (stage_01), for the plain residual
+        # stress values, now read for every plan (v1.11.0: only plans with a
+        # plane_wave_cutoff record).
+        f"{RUN_DIR}/stage_01/vasprun.xml",
     ]
     assert result["run_dir"] == RUN_DIR
     assert result["workdir"] == final_stage_dir

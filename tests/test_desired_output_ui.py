@@ -315,9 +315,9 @@ def test_default_desired_output_cards_keep_bmd_stage_theories_visible():
 
 def _planned(structure, workflow):
     # Planning resolves the species-dependent relaxation cutoff first.
-    from backend.calculations.geometry_relaxation import freeze_plane_wave_cutoffs
+    from backend.calculations.geometry_relaxation import freeze_potcar_records
 
-    return freeze_plane_wave_cutoffs(structure, workflow, potcar_functional="PBE_64")
+    return freeze_potcar_records(structure, workflow, potcar_functional="PBE_64")
 
 
 def test_desired_output_previews_use_current_authoritative_workflows():
@@ -399,14 +399,15 @@ def test_relaxed_structure_workflow_construction_chains_second_relax_to_first():
     assert repr(second_relax_structure).endswith(", .structure)")
 
     # The PBE two-pass relaxation (electronic_dos) still chains its second pass
-    # to the first and is followed by the adaptive geometry-convergence controller.
+    # to the first (v1.11.0: followed by the adaptive geometry-convergence
+    # controller, removed in v2.0.0).
     dos_flow = build_atomate2_flow_for_workflow_spec(
         structure,
         _planned(structure, desired_output_workflow_spec("electronic_dos")),
         label="Si-dos",
         resources={"ntasks": 24},
     )
-    assert [job.name for job in dos_flow.jobs][:3] == ["stage_01", "stage_02", "geometry_convergence"]
+    assert [job.name for job in dos_flow.jobs][:3] == ["stage_01", "stage_02", "stage_03"]
     assert dos_flow.jobs[0].function_args == (structure,)
     assert repr(dos_flow.jobs[1].function_args[0]).endswith(", .structure)")
 

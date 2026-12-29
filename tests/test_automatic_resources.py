@@ -134,26 +134,31 @@ def plans():
 # ------------------------------------------------------------ descriptors
 
 
-def test_descriptors_reproduce_recorded_outcar_quantities(plans, monkeypatch, tmp_path):
+def test_descriptors_reproduce_recorded_outcar_quantities(plans):
     # Telemetry 2026-10-16: Si2 7x7x7 Gamma mesh -> 20 irreducible k-points,
     # 32^3 FFT at ENCUT 620; the Si64 phonon supercell -> 6 k-points,
-    # 168 bands, 96^3 FFT at ENCUT 700. The phonon force cutoff is now the
-    # adaptive geometry convergence's probe cutoff, max(700, E0 + 300), so the
-    # recorded 700 eV run is reproduced with SYNTHETIC metadata giving E0 = 400 eV.
-    from conftest import synthetic_enmax_metadata, use_enmax_metadata
+    # 168 bands, 96^3 FFT at ENCUT 700. Since the common settings (Lee Burton,
+    # 28 Dec 2026) every stage runs at 680 eV, so the recorded FFT grids are
+    # reproduced by the same fft_grid at the recorded cutoffs, and the planned
+    # descriptors are checked against it at 680 eV. History: up to v1.11.0
+    # (feb3628) the plans themselves ran at 620 eV (static) and at the
+    # adaptive geometry convergence's probe cutoff (phonon forces; 700 eV
+    # with SYNTHETIC metadata E0 = 300 eV), so they matched the records directly.
+    si2_abc = Structure.from_str(SI_POSCAR, fmt="poscar").lattice.abc
+    si64_abc = Structure.from_str(SI64_POSCAR, fmt="poscar").lattice.abc
+    assert auto.fft_grid(si2_abc, 620) == (32, 32, 32)
+    assert auto.fft_grid(si64_abc, 700) == (96, 96, 96)
 
     # The static now uses BMD's static k-point standard: Si2 gets a 16x16x16
     # Gamma mesh, for which VASP reported NKPTS = 145 (POWER job 24130989,
     # 15 Dec 2026, Si primitive cell at spacing 0.020 1/A).
     si2 = _estimate(plans["si2_static"])["stages"][0]["descriptors"]
     assert si2["kpoints"] == 145
-    assert si2["fft_grid"] == [32, 32, 32]
+    assert si2["fft_grid"] == list(auto.fft_grid(si2_abc, 680))
     assert si2["electrons"] == 8
-    use_enmax_metadata(monkeypatch, tmp_path / "enmax.json", synthetic_enmax_metadata({"Si": 300.0}))
-    phonon_plan = _plan(desired_output="phonons")
-    assert phonon_plan.submission_spec["flow_spec"]["workflow_spec"]["stages"][2]["options"]["geometry_convergence"]["probe_encut"] == 700
-    phonon = _estimate(phonon_plan)["stages"][2]["descriptors"]
-    assert (phonon["kpoints"], phonon["bands"], phonon["fft_grid"]) == (6, 168, [96, 96, 96])
+    phonon = _estimate(plans["si2_phonons"])["stages"][2]["descriptors"]
+    assert (phonon["kpoints"], phonon["bands"]) == (6, 168)
+    assert phonon["fft_grid"] == list(auto.fft_grid(si64_abc, 680))
     assert phonon["calculations"] == 1
 
 
@@ -203,9 +208,11 @@ def test_cpus_are_the_default_and_memory_is_the_measured_envelope(plans):
         "nio_static": 16,
         "si2_hse_dos": 128,  # hybrid: no memory model, 128 GB fallback
         "si8_hse_band": 128,
-        # Under the tests' synthetic 550 eV cutoff the Si64 phonon supercell's FFT
-        # grid is larger than measured (extrapolated); production Si gets 16 GB.
-        "si2_phonons": 32,
+        # At the common 680 eV the Si64 phonon supercell is inside the measured
+        # range: 16 GB. History: up to v1.11.0 (feb3628) the forces ran at the
+        # adaptive geometry convergence's probe cutoff (850 eV with the tests'
+        # synthetic metadata), extrapolated to 32 GB.
+        "si2_phonons": 16,
     }
     for name, plan in plans.items():
         assert plan.execution_resources.cpus == 24
@@ -300,12 +307,10 @@ def test_hybrid_stages_use_identified_fallbacks_not_the_pbe_model(plans):
         auto.STAGE_CALIBRATED,
         auto.STAGE_HYBRID_FALLBACK,
         auto.STAGE_HYBRID_FALLBACK,
-        # The worst-case adaptive geometry convergence (probe, refinement, probe).
-        auto.STAGE_CALIBRATED,
-        auto.STAGE_CALIBRATED,
-        auto.STAGE_CALIBRATED,
     ]
-    assert [stage.get("geometry_convergence_role") for stage in stages[4:]] == ["initial_probe", "refinement", "final_probe"]
+    # v2.0.0: no worst-case adaptive geometry convergence stages (v1.11.0:
+    # three more calibrated stages, probe, refinement and probe).
+    assert all("geometry_convergence_role" not in stage for stage in stages)
     assert stages[2]["seconds"] == 36 * 3600
     assert "HSE06" in stages[2]["reason"]
     assert _estimate(plans["si2_hse_dos"])["basis"] == auto.BASIS_FALLBACK
@@ -443,13 +448,13 @@ def test_browser_rendering_shows_automatic_choices_and_submitted_resources():
     # estimator basis stays in the plan record, not on the page.
     assert re.search(r'data-hardware-value="cpus">24<', html)
     assert re.search(r'data-hardware-value="memory_gb">128 GB<', html)
-    # Two relaxation passes (BMD Standard Geometry Relaxation) add one hour,
-    # the worst-case adaptive geometry convergence one more.
-    assert re.search(r'data-hardware-value="walltime" title="77:00:00">3 days 5 hours<', html)
+    # Two relaxation passes (BMD Standard Geometry Relaxation) add one hour
+    # (v1.11.0: the worst-case adaptive geometry convergence one more, 77:00:00).
+    assert re.search(r'data-hardware-value="walltime" title="76:00:00">3 days 4 hours<', html)
     assert response.context["submission_spec"]["flow_spec"]["resource_selection"]["walltime_estimate"]["basis"] == "conservative_fallback"
     assert response.context["submission_spec"]["cluster"]["qos"] == "owner100d"
     # Prepare and Submit carry the requested (Automatic) values and the planned resources.
-    assert html.count('name="planned_resources" value="cpus=24:automatic;memory_gb=128:automatic;walltime=77:00:00:automatic;') == 2
+    assert html.count('name="planned_resources" value="cpus=24:automatic;memory_gb=128:automatic;walltime=76:00:00:automatic;') == 2
 
 
 # ------------------------------------------------------------ consistency
@@ -588,14 +593,16 @@ def _digest(plan):
         # (v1.11.0 and PR 4: the automatic SOC static, 392 k-points, 224 GB
         # "above the usual 128 GB maximum", now covered by si216).
         (BI2SE3_POSCAR, PBE_STATIC, None, 80, 1, "extrapolated", "wavefunction size above the measured range"),
-        (SI_POSCAR, "phonons", None, 32, 3, "extrapolated", "model 10.1 GB x 3 (extrapolated: k-points x atoms x grid above the measured range)"),
+        # v1.11.0 (feb3628): 32 GB extrapolated, at the 850 eV probe cutoff.
+        (SI_POSCAR, "phonons", None, 16, 3, "calibrated", "model 8.1 GB x 1.5 (calibrated)"),
         # fcc Au's PBE static. From PR 5 no new plan has a PBE SOC stage (see
         # Bi2Se3), so this is the collinear Custom static + DOS, decided by the DOS
         # (v1.11.0 and PR 4: the automatic SOC static, 22x22x22 full mesh, 80 GB,
         # "model 24.1 GB x 3 (extrapolated: wavefunction size above the measured range)").
         (AU_POSCAR, PBE_STATIC, None, 16, 2, "extrapolated", "(extrapolated: dos stages not measured)"),
         # Spin always on with the static k-point standard: larger cells than measured.
-        (SI40_POSCAR, PBE_STATIC, None, 80, 1, "extrapolated", "model 22.1 GB x 3 (extrapolated: k-points x atoms x grid above the measured range)"),
+        # At 680 eV (v1.11.0: 620 eV, model 22.1 GB).
+        (SI40_POSCAR, PBE_STATIC, None, 80, 1, "extrapolated", "model 23.5 GB x 3 (extrapolated: k-points x atoms x grid above the measured range)"),
         (SI64_POSCAR, "relaxed_energy", None, 128, 1, "fallback", "pbesol is not PBE: no memory model, 128 GB fallback"),
         (SI216_POSCAR, PBE_STATIC, None, 224, 1, "extrapolated", "more atoms than measured"),
         (SI_POSCAR, None, [_stage("static", "hse06")], 128, 1, "fallback", "hybrid functional: no memory model, 128 GB fallback"),
@@ -638,7 +645,7 @@ def test_automatic_memory_is_the_largest_stage_request(
         (PBE_STATIC, 72, 32),
         (PBE_STATIC, 96, 40),
         (PBE_STATIC, 192, 80),
-        ("phonons", 48, 64),
+        ("phonons", 48, 24),  # v1.11.0: 64, at the 850 eV probe cutoff
         ("electronic_dos", 48, 128),  # hybrid fallback
     ],
 )
@@ -808,8 +815,8 @@ def test_generated_slurm_submission_includes_the_qos(plans):
     assert "#SBATCH --qos=owner100d\n" in script
     assert f"#SBATCH --time={spec['resources']['walltime']}\n" in script
     command = build_submission_command(spec)
-    assert f"sbatch -p {DEFAULT_PARTITION} -A {DEFAULT_ACCOUNT} --qos=owner100d -N 1 -n 24 --mem=32G -t {spec['resources']['walltime']} --parsable" in command
-    assert "#SBATCH --mem=32G\n" in script
+    assert f"sbatch -p {DEFAULT_PARTITION} -A {DEFAULT_ACCOUNT} --qos=owner100d -N 1 -n 24 --mem=16G -t {spec['resources']['walltime']} --parsable" in command
+    assert "#SBATCH --mem=16G\n" in script  # v1.11.0: 32G (probe cutoff 850 eV)
     assert "#SBATCH --qos=owner100d" in build_standalone_slurm_example(spec)["text"]
 
 

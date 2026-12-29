@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from backend.calculations import admission, bmd_standard, geometry_convergence, geometry_relaxation
+from backend.calculations import admission, bmd_standard, geometry_relaxation
 from backend.calculations.default_treatments import automatic_default_treatment_policy
 from backend.calculations.dispersion import dispersion_modifier_policy
 from backend.calculations.models import StageSpec, Theory
@@ -127,7 +127,7 @@ def build_capability_payload(
             "release_identity": "Release tag and source revision of this checkout. Describes source code only; it is never evidence of what a running service executes.",
             "desired_outputs": "Every Desired Output identifier with its requested stage sequence, from the registry; structure-dependent resolution applies afterwards.",
             "new_calculation_admission": "Which implemented combinations are available for new calculations and which are legacy-record-only, from the admission policy.",
-            "protocols": "Workflow-level methodology that overrides stage-definition defaults for new calculations: the geometry relaxation protocol, the plane-wave cutoff rule and the adaptive geometry-convergence check.",
+            "protocols": "Workflow-level methodology that overrides stage-definition defaults for new calculations: the geometry relaxation protocol and the BMD standard's common settings.",
             "experimental_capabilities": "Implemented capabilities outside the stage methodology described in capabilities, with their status.",
             "validation": "What this record asserts about scientific validation: it makes no validation claims.",
         },
@@ -155,7 +155,7 @@ def desired_output_catalogue() -> list[dict[str, Any]]:
     offered in the browser (``browser_hidden``) and marks the Custom entry, which
     has no fixed workflow. Each managed entry carries the registry's menu
     description and the stage sequence it requests before structure-dependent
-    resolution (automatic treatments and frozen plane-wave cutoffs).
+    resolution (automatic treatments and frozen POTCAR records).
     """
 
     return [
@@ -284,29 +284,13 @@ def protocol_descriptions() -> dict[str, Any]:
                 "phonon force stage."
             ),
         },
-        "plane_wave_cutoff": {
-            **geometry_relaxation.cutoff_rule_payload(),
-            "applies_to_stage_types": sorted(
-                stage_type.value for stage_type in geometry_relaxation._CUTOFF_STAGE_TYPES
-            ),
-            "applies_to": (
-                "every new calculation's PBE Geometry Optimisation, phonon force and Static Energy "
-                "stages, BMD-managed or Custom (a Static Energy runs at max(620 eV, this cutoff)); "
-                "r2SCAN and PBEsol stages use the MP24 makers' ENCUT (680 eV), not this rule"
-            ),
-            "resolved": "per structure at planning, from the POTCARs the executable input generators select, and frozen into the workflow",
-        },
-        "geometry_convergence": {
-            **geometry_convergence.policy_payload(),
-            "applies_to": "the final pass of the geometry relaxation protocol and the phonon force stage it feeds",
-        },
         "stage_definition_defaults": _relax_stage_defaults_description(),
     }
 
 
 def _relax_stage_defaults_description() -> dict[str, Any]:
     replaced = sorted(
-        {"ENCUT", *geometry_relaxation.COMMON_RELAX_SETTINGS, *geometry_relaxation.PASS_CONVERGENCE[1]}
+        {*geometry_relaxation.COMMON_RELAX_SETTINGS, *geometry_relaxation.PASS_CONVERGENCE[1]}
     )
     relax_definition = next(
         definition for definition in list_stage_definitions() if definition["stage_type"] == "relax"
@@ -314,8 +298,9 @@ def _relax_stage_defaults_description() -> dict[str, Any]:
     executable_defaults = relax_definition["base_bmd_incar_amendments"]["executable_defaults"]
     return {
         "statement": (
-            "For new calculations, every PBE Geometry Optimisation stage runs with the resolved "
-            "plane-wave cutoff, the protocol's common settings and pass convergence. These "
+            "For new calculations, every PBE Geometry Optimisation stage runs with the protocol's "
+            "common settings and pass convergence, and the BMD standard's common settings "
+            "(protocols.bmd_standard.common_vasp_settings, as on every stage). These "
             "replace the relax stage's executable_defaults for the settings listed here; the "
             "replaced stage-default values are shown in replaced_stage_default_values and are "
             "used only to rebuild workflows recorded before the protocol existed. A protocol "
@@ -327,7 +312,7 @@ def _relax_stage_defaults_description() -> dict[str, Any]:
         "replaced_stage_default_values": {
             key: executable_defaults[key] for key in replaced if key in executable_defaults
         },
-        "new_calculation_values": "protocols.geometry_relaxation and protocols.plane_wave_cutoff",
+        "new_calculation_values": "protocols.geometry_relaxation and protocols.bmd_standard.common_vasp_settings",
         "source": "backend.calculations.geometry_relaxation.relaxation_incar_settings",
     }
 

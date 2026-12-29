@@ -72,16 +72,16 @@ def preview_generated_inputs(
         )
 
     from backend.calculations.geometry_relaxation import (
-        require_cutoff_functional,
-        stage_cutoff_record,
+        require_potcar_record_functional,
+        stage_potcar_record,
     )
 
     calculation_spec = calculation_spec_from_workflow_spec(workflow_spec)
-    # A stage with a frozen plane-wave cutoff is previewed exactly as the
+    # A stage with a frozen POTCAR record is previewed exactly as the
     # workflow builder generates it, never through the legacy single-calculation
     # builders.
-    if calculation_spec is None or stage_cutoff_record(workflow_spec.stages[0]) is not None:
-        require_cutoff_functional(workflow_spec, potcar_functional)
+    if calculation_spec is None or stage_potcar_record(workflow_spec.stages[0]) is not None:
+        require_potcar_record_functional(workflow_spec, potcar_functional)
         input_set = _input_set_for_stage(
             structure,
             workflow_spec.stages[0],
@@ -138,9 +138,9 @@ def generated_input_stage_previews(
         calculation_spec = validate_calculation_spec(spec)
         workflow_spec = workflow_spec_from_calculation_spec(calculation_spec)
 
-    from backend.calculations.geometry_relaxation import require_cutoff_functional
+    from backend.calculations.geometry_relaxation import require_potcar_record_functional
 
-    require_cutoff_functional(workflow_spec, potcar_functional)
+    require_potcar_record_functional(workflow_spec, potcar_functional)
     stage_directories = workflow_stage_directories(workflow_spec)
     stage_artifacts = workflow_stage_artifact_policies(workflow_spec)
     stage_previews = []
@@ -251,7 +251,7 @@ def phonon_stage_plan_payload(structure, workflow: WorkflowSpec, index: int):
             "name": "relax (preceding stage)",
             "description": (
                 f"{stage_display_name(precursor)} ({theory_display_name(precursor.theory)}) "
-                "(final pass of the BMD Standard Geometry Relaxation; the forces use its plane-wave cutoff)"
+                "(final pass of the BMD Standard Geometry Relaxation; the forces use its POTCARs and the common settings)"
             )
             if precursor is not None
             else "",

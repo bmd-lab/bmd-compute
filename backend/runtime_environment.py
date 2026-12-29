@@ -362,8 +362,8 @@ def enforce_runtime_environment(
         settings_snapshot = {}
         problems.append(f"atomate2 settings could not be read: {type(exc).__name__}: {exc}")
     problems.extend(atomate2_settings_problems(settings_snapshot))
-    # The species-dependent plane-wave cutoff was resolved at planning from
-    # recorded POTCAR ENMAX values; the datasets VASP will read must be those.
+    # The POTCAR datasets were recorded at planning (identity records, or a
+    # stored v1.11.0 cutoff record); the datasets VASP will read must be those.
     from backend.calculations.geometry_relaxation import runtime_potcar_check
 
     flow_spec = spec.get("flow_spec") if isinstance(spec, Mapping) else None
@@ -408,6 +408,8 @@ def enforce_runtime_environment(
         "runtime_packages": critical,
         "supporting_packages": supporting,
         "atomate2_settings": settings_snapshot,
+        # Key name kept from v1.11.0 so the record's schema is unchanged; it now
+        # holds the check of the POTCAR identity records.
         "plane_wave_cutoff_potcars": potcar_check,
     }
     if search_check is not None:

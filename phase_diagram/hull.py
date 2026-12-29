@@ -129,6 +129,8 @@ def build_hull(elements: tuple[str, ...], entries: list[HullEntry], *, with_plot
         "rows": rows,
         "stable": stable,
         "plot_json": _plot_json(phase_diagram) if with_plot else None,
+        # A display choice of the plot only (the table lists every phase).
+        "plot_unstable_cutoff_ev": PLOT_UNSTABLE_CUTOFF_EV if with_plot else None,
     }
     return payload
 

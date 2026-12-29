@@ -1,4 +1,5 @@
-"""BMD Standard Geometry Relaxation Protocol v1 (``bmd_compute.geometry_relaxation/1``).
+"""BMD Standard Geometry Relaxation Protocol v2 (``bmd_compute.geometry_relaxation/2``),
+the POTCAR identity record and the BMD standard's common settings on every stage.
 
 Every test plans against SYNTHETIC POTCAR ENMAX metadata (see ``conftest``);
 no value here is a production ENMAX.
@@ -26,6 +27,7 @@ from backend.calculations.registry import (
     desired_output_workflow_spec,
     validate_user_workflow_spec,
     validate_workflow_spec,
+    workflow_stage_directories,
 )
 from backend.parser import parse_structure
 from backend.remote_result_parser import (
@@ -83,11 +85,42 @@ def _stage(stage_type, theory="pbe", modifiers=(), options=None):
     return {"stage_type": stage_type, "theory": theory, "modifiers": list(modifiers), "options": options or {}}
 
 
-def _cutoff(plan, index):
-    return plan.submission_spec["flow_spec"]["workflow_spec"]["stages"][index]["options"]["plane_wave_cutoff"]
+def _record(plan, index):
+    return plan.submission_spec["flow_spec"]["workflow_spec"]["stages"][index]["options"]["potcar_identity"]
 
 
-# --------------------------------------------------------------- cutoff rule
+COMMON = {"ENCUT": 680, "ENAUG": 1360, "LORBIT": 11}
+
+
+def _common(incar):
+    return {key: incar.get(key) for key in COMMON}
+
+
+# ------------------------------------------- stored v1.11.0 cutoff records
+#
+# v2.0.0 (Lee Burton, 28 Dec 2026: "i want the vasp settings to be consistent
+# across all bmd functions") has no species-dependent cutoff: every stage runs
+# at ENCUT 680 eV. v1.11.0 (feb3628) tested the rule ENCUT = ceil(1.3 x max
+# ENMAX / 50) x 50 here (test_cutoff_is_1p3_times_the_highest_enmax_rounded_up_to_50_ev,
+# test_cutoff_arithmetic_refuses_unusable_enmax); the same cases now check that
+# stored records of that rule still validate, and only with its arithmetic.
+
+
+def _v111_record(enmax, encut):
+    return {
+        "rule": {"id": "bmd_compute.plane_wave_cutoff", "version": 1},
+        "functional": "PBE_64",
+        "safety_factor": 1.3,
+        "increment_ev": 50,
+        "potcars": [{"symbol": f"X{i}", "TITEL": "T", "ENMAX": value, "sha256": "0" * 64} for i, value in enumerate(enmax)],
+        "max_enmax_ev": max(enmax) if enmax else None,
+        "ENCUT": encut,
+        "metadata": {},
+    }
+
+
+def _relax_with(options):
+    return StageSpec(StageType.RELAX, Theory.PBE, options=options)
 
 
 @pytest.mark.parametrize(
@@ -103,14 +136,42 @@ def _cutoff(plan, index):
         ([200.0, 400.0, 245.0], 550),  # the highest ENMAX decides
     ],
 )
-def test_cutoff_is_1p3_times_the_highest_enmax_rounded_up_to_50_ev(enmax, encut):
-    assert gr.resolved_encut(enmax) == encut
+def test_a_stored_v111_cutoff_record_validates_only_with_its_own_arithmetic(enmax, encut):
+    gr.validate_stage_options(_relax_with({"plane_wave_cutoff": _v111_record(enmax, encut)}))
+    for wrong in (encut - 50, encut + 50):
+        with pytest.raises(CalculationValidationError) as excinfo:
+            gr.validate_stage_options(_relax_with({"plane_wave_cutoff": _v111_record(enmax, wrong)}))
+        assert excinfo.value.diagnostic["code"] == "potcar_record_invalid"
 
 
 @pytest.mark.parametrize("bad", [[], [0.0], [-1.0], [float("nan")], [float("inf")]])
-def test_cutoff_arithmetic_refuses_unusable_enmax(bad):
-    with pytest.raises(gr.PlaneWaveCutoffError):
-        gr.resolved_encut(bad)
+def test_a_record_with_unusable_enmax_is_refused(bad):
+    for key in ("plane_wave_cutoff", "potcar_identity"):
+        record = _v111_record(bad, 350)
+        with pytest.raises(CalculationValidationError) as excinfo:
+            gr.validate_stage_options(_relax_with({key: record}))
+        assert excinfo.value.diagnostic["code"] == "potcar_record_invalid"
+
+
+def test_a_stored_v111_workflow_with_cutoff_records_still_validates():
+    # Its results are read through workflow validation (v1.11.0 records keep
+    # their plane_wave_cutoff option; nothing rewrites them).
+    record = _v111_record([245.0], 350)
+    stages = [
+        _stage("relax", options={"geometry_relaxation": {"protocol": gr.PROTOCOL_ID, "version": 1, "pass": 1},
+                                 "plane_wave_cutoff": record}),
+        _stage("relax", options={"geometry_relaxation": {"protocol": gr.PROTOCOL_ID, "version": 1, "pass": 2},
+                                 "plane_wave_cutoff": record}),
+        _stage("phonon_forces", options={"plane_wave_cutoff": record}),
+    ]
+    validate_workflow_spec(WorkflowSpec.from_dict({"stages": stages, "recipe": "phonons"}))
+    # A client cannot send one.
+    with pytest.raises(CalculationValidationError):
+        validate_user_workflow_spec(WorkflowSpec.from_dict({"stages": stages}))
+    # One stage never carries both records.
+    both = _relax_with({"plane_wave_cutoff": record, "potcar_identity": {**record, "schema": gr.POTCAR_RECORD_SCHEMA}})
+    with pytest.raises(CalculationValidationError):
+        gr.validate_stage_options(both)
 
 
 # Representative POTCAR selections of Compute's executable generators, with
@@ -120,36 +181,38 @@ _SELECTION_ENMAX = {"Si": 245.0, "Al": 240.0, "Ni": 270.0, "O": 400.0, "Li_sv": 
 
 
 @pytest.mark.parametrize(
-    ("poscar", "symbols", "encut"),
+    ("poscar", "symbols"),
     [
-        (SI_POSCAR, ["Si"], 350),
-        (AL_POSCAR, ["Al"], 350),
-        (NIO_POSCAR, ["Ni", "O"], 550),
-        (LI2O_POSCAR, ["Li_sv", "O"], 650),
-        (BI2SE3_POSCAR, ["Bi_d", "Se"], 350),
-        (CUMN_POSCAR, ["Cu", "Mn_pv"], 400),
+        (SI_POSCAR, ["Si"]),
+        (AL_POSCAR, ["Al"]),
+        (NIO_POSCAR, ["Ni", "O"]),
+        (LI2O_POSCAR, ["Li_sv", "O"]),
+        (BI2SE3_POSCAR, ["Bi_d", "Se"]),
+        (CUMN_POSCAR, ["Cu", "Mn_pv"]),
     ],
     ids=["Si", "Al", "NiO", "Li2O", "Bi2Se3", "CuMn"],
 )
-def test_cutoff_uses_the_potcars_the_executable_generators_select(monkeypatch, tmp_path, poscar, symbols, encut):
+def test_the_potcar_record_names_the_potcars_the_executable_generators_select(monkeypatch, tmp_path, poscar, symbols):
     use_enmax_metadata(monkeypatch, tmp_path / "enmax.json", synthetic_enmax_metadata(_SELECTION_ENMAX))
-    # BMD standard 3: Relaxed Structure is r2SCAN with no cutoff record; the
+    # BMD standard 3: Relaxed Structure is r2SCAN with no POTCAR record; the
     # PBE two-pass relaxation is Electronic DOS's (v1.11.0: relaxed_structure).
     plan = _plan(poscar, desired_output="electronic_dos")
     previews = _previews(plan)
     for index in (0, 1):
-        record = _cutoff(plan, index)
+        record = _record(plan, index)
         assert [item["symbol"] for item in record["potcars"]] == symbols
         assert str(previews[index]["input_set"].potcar).split() == symbols
         assert [item["ENMAX"] for item in record["potcars"]] == [_SELECTION_ENMAX[symbol] for symbol in symbols]
-        assert record["ENCUT"] == encut
-        assert record["rule"] == {"id": gr.CUTOFF_RULE_ID, "version": gr.CUTOFF_RULE_VERSION}
-        assert (record["safety_factor"], record["increment_ev"]) == (1.3, 50)
+        assert (record["schema"], record["schema_version"]) == (gr.POTCAR_RECORD_SCHEMA, 1)
+        assert record["max_enmax_ev"] == max(_SELECTION_ENMAX[symbol] for symbol in symbols)
         assert record["metadata"]["synthetic"] is True
-        assert previews[index]["input_set"].incar["ENCUT"] == encut
-    # The POTCAR identity record shows the same ENMAX values.
+        # The record decides no setting (v1.11.0: it carried the stage's ENCUT,
+        # 300-650 eV by POTCAR); every stage runs at the common settings.
+        assert "ENCUT" not in record and "rule" not in record
+        assert _common(previews[index]["input_set"].incar) == COMMON
+    # The plan's POTCAR record shows the same ENMAX values.
     potcar_stages = plan.submission_spec["potcar"]["stages"]
-    assert potcar_stages[0]["plane_wave_cutoff"]["enmax_ev"] == {s: _SELECTION_ENMAX[s] for s in symbols}
+    assert potcar_stages[0]["recorded_enmax_ev"] == {s: _SELECTION_ENMAX[s] for s in symbols}
 
 
 # ------------------------------------------------------- metadata safeguards
@@ -161,8 +224,7 @@ def test_missing_metadata_fails_planning_clearly(monkeypatch, tmp_path):
         # BMD standard 3: the PBE two-pass relaxation (v1.11.0: relaxed_structure).
         _plan(desired_output="electronic_dos")
     assert excinfo.value.diagnostic["code"] == "potcar_enmax_metadata_unavailable"
-    # A PBE Static Energy with no relaxation before it needs it too (BMD standard
-    # static cutoff, max(620 eV, plane_wave_cutoff/1)): no cutoff is ever guessed.
+    # A PBE Static Energy with no relaxation before it records its POTCARs too.
     # D1: the Custom PBE static precedes a PBE DOS; from r2SCAN spec PR 5 no
     # Desired Output is a standalone PBE static (v1.11.0: energy_only; PR 4:
     # phase_diagram_static; both now MP24's r2SCAN static).
@@ -203,21 +265,22 @@ def test_inconsistent_metadata_fails_clearly(monkeypatch, tmp_path, corrupt):
     assert excinfo.value.diagnostic["code"] == "potcar_enmax_metadata_invalid"
 
 
-def test_a_tampered_cutoff_record_is_refused():
-    # BMD standard 3: the PBE two-pass relaxation (v1.11.0: relaxed_structure).
+def test_a_tampered_potcar_record_is_refused():
+    # BMD standard 3: the PBE two-pass relaxation (v1.11.0: relaxed_structure;
+    # the tampered value was the record's ENCUT).
     workflow = planned(parse_structure(SI_POSCAR), desired_output_workflow_spec("electronic_dos"))
     stages = [stage.to_dict() for stage in workflow.stages]
-    stages[1]["options"]["plane_wave_cutoff"]["ENCUT"] = 400
+    stages[1]["options"]["potcar_identity"]["max_enmax_ev"] += 1.0
     with pytest.raises(CalculationValidationError) as excinfo:
         validate_workflow_spec(WorkflowSpec.from_dict({"stages": stages}))
-    assert excinfo.value.diagnostic["code"] == "plane_wave_cutoff_record_invalid"
+    assert excinfo.value.diagnostic["code"] == "potcar_record_invalid"
 
 
-def test_a_protocol_stage_is_never_built_without_its_cutoff():
+def test_a_protocol_stage_is_never_built_without_its_potcar_record():
     with pytest.raises(CalculationValidationError) as excinfo:
         # BMD standard 3: the PBE two-pass relaxation (v1.11.0: relaxed_structure).
         build_atomate2_flow_for_workflow_spec(parse_structure(SI_POSCAR), desired_output_workflow_spec("electronic_dos"))
-    assert excinfo.value.diagnostic["code"] == "plane_wave_cutoff_missing"
+    assert excinfo.value.diagnostic["code"] == "potcar_record_missing"
 
 
 def test_metadata_builder_reads_both_library_subdirectories_and_refuses_divergent_copies(tmp_path, monkeypatch):
@@ -379,18 +442,18 @@ def test_the_production_metadata_file_is_not_synthetic_when_present():
 
 
 @pytest.mark.parametrize(
-    ("poscar", "symbols", "encut"),
+    ("poscar", "symbols"),
     [
-        (SI_POSCAR, ["Si"], 350),
-        (AL_POSCAR, ["Al"], 350),
-        (NIO_POSCAR, ["Ni", "O"], 550),
-        (LI2O_POSCAR, ["Li_sv", "O"], 650),
-        (BI2SE3_POSCAR, ["Bi_d", "Se"], 350),
-        (CUMN_POSCAR, ["Cu", "Mn_pv"], 400),
+        (SI_POSCAR, ["Si"]),
+        (AL_POSCAR, ["Al"]),
+        (NIO_POSCAR, ["Ni", "O"]),
+        (LI2O_POSCAR, ["Li_sv", "O"]),
+        (BI2SE3_POSCAR, ["Bi_d", "Se"]),
+        (CUMN_POSCAR, ["Cu", "Mn_pv"]),
     ],
     ids=["Si", "Al", "NiO", "Li2O", "Bi2Se3", "CuMn"],
 )
-def test_production_metadata_resolves_the_representative_cutoffs(monkeypatch, poscar, symbols, encut):
+def test_production_metadata_records_the_representative_potcars(monkeypatch, poscar, symbols):
     from backend.calculations import potcar_enmax_metadata
 
     path = potcar_enmax_metadata.metadata_path("PBE_64")
@@ -400,16 +463,15 @@ def test_production_metadata_resolves_the_representative_cutoffs(monkeypatch, po
     # BMD standard 3: the PBE two-pass relaxation and the static after it are
     # Electronic DOS's, the static HSE06 (v1.11.0: relaxed_energy's PBE static).
     plan = _plan(poscar, desired_output="electronic_dos")
-    first, final, static, _dos = (preview["input_set"].incar for preview in _previews(plan))
-    record = _cutoff(plan, 1)
+    record = _record(plan, 1)
     assert record["metadata"]["synthetic"] is False
     assert record["metadata"]["digest"] == potcar_enmax_metadata.metadata_digest(json.loads(path.read_text()))
     assert [item["symbol"] for item in record["potcars"]] == symbols
-    assert _cutoff(plan, 0) == record
-    assert first["ENCUT"] == final["ENCUT"] == record["ENCUT"] == encut
-    # The static covers the highest relaxation cutoff the adaptive controller
-    # may accept (bmd_compute.geometry_convergence/1: E0 + 150 eV).
-    assert static["ENCUT"] == max(620, encut + 150)
+    assert _record(plan, 0) == record
+    # v1.11.0: relax at the species-dependent cutoff (300-650 eV), the static
+    # at max(620, relax + 150); v2.0.0: every stage at the common settings.
+    for preview in _previews(plan):
+        assert _common(preview["input_set"].incar) == COMMON
 
 
 # ------------------------------------------------------ two-pass protocol
@@ -424,8 +486,9 @@ def test_every_managed_relaxation_is_the_two_pass_protocol(desired_output):
     assert [gr.stage_protocol_pass(stages[index]) for index in relaxes] == [1, 2]
     previews = _previews(plan)
     first, final = (previews[index]["input_set"].incar for index in relaxes)
-    assert first["ENCUT"] == final["ENCUT"] == _cutoff(plan, 0)["ENCUT"] == _cutoff(plan, 1)["ENCUT"]
+    assert _record(plan, 0) == _record(plan, 1)
     for incar in (first, final):
+        assert _common(incar) == COMMON
         for key, value in {"ISMEAR": 0, "SIGMA": 0.2, "IBRION": 2, "ISIF": 3, "PREC": "Accurate",
                            "LREAL": False, "LASPH": True}.items():
             assert incar[key] == value, key
@@ -438,7 +501,7 @@ def test_every_managed_relaxation_is_the_two_pass_protocol(desired_output):
 def test_r2scan_relaxing_outputs_carry_no_two_pass_protocol(desired_output):
     # BMD standard 3 (v1.11.0: these were cases of the test above): the
     # relaxation is the MP24 PBEsol pre-relaxation then the r2SCAN relaxation,
-    # with no pass marker and no BMD cutoff record.
+    # with no pass marker and no BMD POTCAR record.
     plan = _plan(desired_output=desired_output)
     stages = plan.workflow_spec.stages
     relaxes = [index for index, stage in enumerate(stages) if stage.stage_type is StageType.RELAX]
@@ -453,8 +516,7 @@ def test_second_pass_starts_from_the_first_pass_structure_with_a_new_basis():
     # BMD standard 3: the PBE two-pass relaxation (v1.11.0: relaxed_structure).
     plan = _plan(desired_output="electronic_dos")
     flow = build_atomate2_flow_for_workflow_spec(plan.structure, plan.workflow_spec, resources={"ntasks": 24})
-    first, second, controller, _static, _dos = flow.jobs
-    assert controller.name == "geometry_convergence"
+    first, second, _static, _dos = flow.jobs
     reference = second.function_args[0]
     assert reference.uuid == first.uuid and reference.attributes == (("a", "structure"),)
     # No previous directory: no WAVECAR or CHGCAR, so VASP builds a new basis.
@@ -468,7 +530,7 @@ def test_no_large_sigma_handler_in_any_relaxation():
     # (Custodian policy 2), LargeSigmaHandler included.
     plan = _plan(desired_output="electronic_dos")
     flow = build_atomate2_flow_for_workflow_spec(plan.structure, plan.workflow_spec, resources={"ntasks": 24})
-    vasp_jobs = [job for job in flow.jobs if job.name != "geometry_convergence"]
+    vasp_jobs = list(flow.jobs)
     names = [[f"{type(h).__module__}.{type(h).__name__}" for h in job.maker.run_vasp_kwargs["handlers"]] for job in vasp_jobs]
     assert LARGE_SIGMA_HANDLER not in names[0] and LARGE_SIGMA_HANDLER not in names[1]
     # The static stage is unchanged (HSE06 here; v1.11.0: the PBE static),
@@ -505,7 +567,76 @@ def test_the_final_pass_inherits_the_relaxed_magnetic_moments():
         warnings.simplefilter("ignore")
         incar = generator.get_input_set(relaxed, potcar_spec=True).incar
     assert incar["MAGMOM"] == moments
-    assert incar["ENCUT"] == _cutoff(plan, 1)["ENCUT"]
+    assert _common(incar) == COMMON
+
+
+def test_every_stage_writes_site_moments_and_the_common_cutoff():
+    # v2.0.0 (Lee Burton, 28 Dec 2026): LORBIT = 11 (output only) with ENCUT
+    # 680 eV and ENAUG 1360 eV on every stage, as MP24 writes them. v1.11.0
+    # (feb3628) set LORBIT only where its stages asked for it (the adaptive
+    # check's spin-polarised pass 2, statics and DOS); the first draft of
+    # v2.0.0 kept it on a spin-polarised pass 2 alone.
+    for desired_output, poscar in (("electronic_dos", NIO_POSCAR), ("phonons", SI_POSCAR)):
+        for preview in _previews(_plan(poscar, desired_output=desired_output)):
+            assert _common(preview["input_set"].incar) == COMMON, (desired_output, preview["label"])
+    # The relaxation protocol itself owns no cutoff or output tag.
+    workflow = WorkflowSpec.from_dict({"stages": [
+        _stage("relax", modifiers=["spin_polarized"], options=gr.protocol_option(1)),
+        _stage("relax", modifiers=["spin_polarized"], options=gr.protocol_option(2)),
+    ]})
+    for index in (0, 1):
+        assert not set(gr.relaxation_incar_settings(workflow, index)) & set(COMMON)
+
+
+def test_a_workflow_may_contain_two_bmd_relaxations():
+    # v2.0.0 lifts the one-BMD-relaxation-per-workflow limit of v1.11.0
+    # (geometry_relaxation_multiple_pairs), which existed only because one
+    # adaptive controller owned one directory and one record.
+    pair = [_stage("relax", options=gr.protocol_option(1)), _stage("relax", options=gr.protocol_option(2))]
+    plan = _plan(custom={"stages": [*pair, *pair, _stage("static"), _stage("dos")]})
+    stages = plan.workflow_spec.stages
+    assert [gr.stage_protocol_pass(stage) for stage in stages] == [1, 2, 1, 2, None, None]
+    incars = [preview["input_set"].incar for preview in _previews(plan)]
+    assert [incar["EDIFFG"] for incar in incars[:4]] == [-0.01, -0.001, -0.01, -0.001]
+    directories = workflow_stage_directories(plan.workflow_spec)
+    assert len(set(directories)) == len(directories) == 6
+    flow = build_atomate2_flow_for_workflow_spec(plan.structure, plan.workflow_spec, resources={"ntasks": 24})
+    jobs = flow.jobs
+    assert [job.name for job in jobs] == list(directories)
+    assert jobs[0].function_args == (plan.structure,)
+    # Each stage reads the structure of the stage directly before it: pass 2
+    # its own pass 1, the second pair the first pair's pass 2, and the static
+    # the second pair's pass 2 (the nearest preceding relaxation).
+    for index in range(1, 5):
+        reference = jobs[index].function_args[0]
+        assert reference.uuid == jobs[index - 1].uuid and reference.attributes == (("a", "structure"),)
+    assert jobs[4].function_kwargs["prev_dir"].uuid == jobs[3].uuid
+    assert jobs[5].function_args[0].uuid == jobs[4].uuid
+
+
+def test_a_pass_2_must_follow_its_own_pass_1_in_every_pair():
+    pair = [_stage("relax", options=gr.protocol_option(1)), _stage("relax", options=gr.protocol_option(2))]
+    for stages in (
+        [*pair, _stage("relax", options=gr.protocol_option(2)), _stage("dos")],
+        [*pair, _stage("relax", options=gr.protocol_option(1)), _stage("dos")],
+    ):
+        with pytest.raises(CalculationValidationError) as excinfo:
+            validate_user_workflow_spec(WorkflowSpec.from_dict({"stages": stages}))
+        assert excinfo.value.diagnostic["code"] == "geometry_relaxation_pairing_invalid"
+
+
+def test_new_calculations_use_protocol_version_2_and_stored_version_1_still_validates():
+    assert gr.PROTOCOL_VERSION == 2 and gr.STORED_PROTOCOL_VERSIONS == {1, 2}
+    assert gr.protocol_option(1)["geometry_relaxation"]["version"] == 2
+    old = {"protocol": gr.PROTOCOL_ID, "version": 1}
+    stages = [_stage("relax", options={"geometry_relaxation": {**old, "pass": 1}}),
+              _stage("relax", options={"geometry_relaxation": {**old, "pass": 2}}), _stage("static"), _stage("dos")]
+    # A stored v1.11.0 workflow (its results are read through this validation).
+    validate_workflow_spec(WorkflowSpec.from_dict({"stages": stages}))
+    # A client asking for version 1 is told to use version 2.
+    with pytest.raises(CalculationValidationError) as excinfo:
+        validate_user_workflow_spec(WorkflowSpec.from_dict({"stages": stages}))
+    assert excinfo.value.diagnostic["code"] == "geometry_relaxation_version_not_current"
 
 
 # ------------------------------------------------------------ Custom workflows
@@ -521,7 +652,7 @@ def test_custom_relaxations_keep_their_explicit_stages():
     assert gr.stage_protocol_pass(single.workflow_spec.stages[0]) is None
     incar = _previews(single)[0]["input_set"].incar
     assert (incar["EDIFF"], incar["EDIFFG"]) == (1e-6, -0.01)
-    assert incar["ENCUT"] == _cutoff(single, 0)["ENCUT"]
+    assert _common(incar) == COMMON
     # An existing two-relaxation Custom workflow is not reinterpreted.
     double = _plan(custom={"stages": [_stage("relax"), _stage("relax"), *analysis]})
     assert [gr.stage_protocol_pass(stage) for stage in double.workflow_spec.stages] == [None] * 4
@@ -538,11 +669,12 @@ def test_custom_workflows_can_request_the_canonical_relaxation():
     plan = _plan(custom={"stages": stages})
     first, final, static, _dos = (p["input_set"].incar for p in _previews(plan))
     assert (first["EDIFFG"], final["EDIFFG"]) == (-0.01, -0.001)
-    # The static keeps its own methodology, with the floor of the highest
-    # relaxation cutoff the adaptive controller may accept (550 + 150 eV).
-    assert static["ENCUT"] == 700
-    # The static carries its own record (BMD standard static cutoff): 550 eV here.
-    assert plan.workflow_spec.stages[2].options["plane_wave_cutoff"]["ENCUT"] == 550
+    # The static keeps its own methodology at the common settings (v1.11.0:
+    # 700 eV, the highest relaxation cutoff the adaptive controller could
+    # accept, 550 + 150 eV).
+    assert _common(static) == COMMON
+    # The static records its own POTCARs.
+    assert [item["symbol"] for item in plan.workflow_spec.stages[2].options["potcar_identity"]["potcars"]] == ["Si"]
     from backend.calculations.registry import calculation_form_options
 
     recipes = {item["value"]: item for item in calculation_form_options()["recipes"]}
@@ -564,7 +696,7 @@ def test_custom_workflows_can_request_the_canonical_relaxation():
         [_stage("relax", options=gr.protocol_option(1)), _stage("static")],
         [_stage("relax", options=gr.protocol_option(1)), _stage("relax", "pbe", ["spin_polarized"], gr.protocol_option(2))],
         [_stage("static", options=gr.protocol_option(1))],
-        [_stage("relax", options={"geometry_relaxation": {"protocol": gr.PROTOCOL_ID, "version": 2, "pass": 1}})],
+        [_stage("relax", options={"geometry_relaxation": {"protocol": gr.PROTOCOL_ID, "version": 3, "pass": 1}})],
     ],
     ids=["pass1_alone", "pass2_alone", "pass1_then_static", "mismatched_modifiers", "static_marked", "unknown_version"],
 )
@@ -573,63 +705,62 @@ def test_malformed_custom_protocol_requests_are_refused(stages):
         validate_user_workflow_spec(WorkflowSpec.from_dict({"stages": stages}))
 
 
-def test_a_client_cannot_supply_a_cutoff_and_an_echoed_record_is_replaced():
+def test_a_client_cannot_supply_a_potcar_record_and_an_echoed_record_is_replaced():
     # BMD standard 3: the PBE two-pass relaxation, echoed as a Custom workflow
     # that decision D1 accepts (PBE phonon forces follow it; v1.11.0:
     # relaxed_structure).
     plan = _plan(desired_output="phonons")
     echoed = WorkflowSpec.from_dict(plan.submission_spec["flow_spec"]["workflow_spec"])
     stages = [stage.to_dict() for stage in echoed.stages]
-    stages[0]["options"]["plane_wave_cutoff"]["ENCUT"] = 300  # tampered in transit
+    stages[0]["options"]["potcar_identity"]["max_enmax_ev"] = 1.0  # tampered in transit
     with pytest.raises(CalculationValidationError):
         validate_user_workflow_spec(WorkflowSpec.from_dict({"stages": stages}))
     canonical = canonical_custom_workflow_spec(WorkflowSpec.from_dict({"stages": stages}))
-    assert all("plane_wave_cutoff" not in stage.options for stage in canonical.stages)
+    assert all("potcar_identity" not in stage.options for stage in canonical.stages)
     assert [gr.stage_protocol_pass(stage) for stage in canonical.stages] == [1, 2, None]
 
 
 # ------------------------------------------------------------- phonons
 
 
-def test_custom_nio_phonons_use_plain_pbe_forces_at_the_relaxation_cutoff():
+def test_custom_nio_phonons_use_plain_pbe_forces_at_the_relaxation_settings():
     # D1 regression: the relaxation was plain PBE but pymatgen added U(Ni) to the forces.
     plan = _plan(NIO_POSCAR, custom={"stages": [_stage("relax"), _stage("phonon_forces")]})
     relax, forces = (preview["input_set"].incar for preview in _previews(plan))
     for key in ("LDAU", "LDAUU", "LDAUL", "LDAUJ", "LDAUTYPE", "LMAXMIX"):
         assert key not in relax and key not in forces, key
-    assert forces["ENCUT"] == relax["ENCUT"] == _cutoff(plan, 0)["ENCUT"] == _cutoff(plan, 1)["ENCUT"]
+    assert _common(forces) == _common(relax) == COMMON
+    assert _record(plan, 0) == _record(plan, 1)
     assert (relax["ISMEAR"], relax["SIGMA"]) == (forces["ISMEAR"], forces["SIGMA"]) == (0, 0.2)  # D2
     assert "ADDGRID" not in relax and "ADDGRID" not in forces  # D3
     assert (relax["EDIFF"], relax["EDIFFG"]) == (1e-7, -0.001)
 
 
-def test_phonon_forces_share_the_final_relaxation_cutoff_and_smearing_policy():
+def test_phonon_forces_share_the_final_relaxation_settings_and_smearing_policy():
     plan = _plan(desired_output="phonons")
     previews = _previews(plan)
     final, forces = previews[1]["input_set"].incar, previews[2]["input_set"].incar
-    # The forces use the adaptive controller's probe cutoff, at which the
-    # accepted geometry is verified (bmd_compute.geometry_convergence/1).
-    probe_encut = plan.workflow_spec.stages[2].options["geometry_convergence"]["probe_encut"]
-    assert forces["ENCUT"] == probe_encut == 850 and final["ENCUT"] == 550
+    # v1.11.0: the forces ran at the adaptive controller's probe cutoff
+    # (850 eV here) and the final pass at 550 eV; v2.0.0: both at 680 eV.
+    assert _common(forces) == _common(final) == COMMON
     assert (forces["ISMEAR"], forces["SIGMA"]) == (final["ISMEAR"], final["SIGMA"])
     flow = build_atomate2_flow_for_workflow_spec(plan.structure, plan.workflow_spec, resources={"ntasks": 24})
     relax_handlers = [f"{type(h).__module__}.{type(h).__name__}" for h in flow.jobs[1].maker.run_vasp_kwargs["handlers"]]
-    assert flow.jobs[2].name == "geometry_convergence"
-    phonon_jobs = {job.name: job for job in flow.jobs[3].jobs}
+    phonon_jobs = {job.name: job for job in flow.jobs[2].jobs}
     force_maker = phonon_jobs["run_phonon_displacements"].function_kwargs["phonon_maker"]
     force_handlers = [f"{type(h).__module__}.{type(h).__name__}" for h in force_maker.run_vasp_kwargs["handlers"]]
     assert LARGE_SIGMA_HANDLER not in relax_handlers and LARGE_SIGMA_HANDLER not in force_handlers
-    assert force_maker.input_set_generator.user_incar_settings["ENCUT"] == probe_encut
+    assert _common(force_maker.input_set_generator.user_incar_settings) == COMMON
 
 
-def test_a_phonon_cutoff_differing_from_its_relaxation_is_refused():
+def test_a_phonon_potcar_record_differing_from_its_relaxation_is_refused():
     plan = _plan(desired_output="phonons")
     stages = [stage.to_dict() for stage in plan.workflow_spec.stages]
-    stages[2]["options"]["plane_wave_cutoff"] = json.loads(json.dumps(stages[0]["options"]["plane_wave_cutoff"]))
-    stages[2]["options"]["plane_wave_cutoff"]["potcars"][0]["sha256"] = "0" * 64
+    stages[2]["options"]["potcar_identity"]["potcars"][0]["sha256"] = "0" * 64
     with pytest.raises(CalculationValidationError) as excinfo:
         validate_workflow_spec(WorkflowSpec.from_dict({"stages": stages, "recipe": "phonons"}))
-    assert excinfo.value.diagnostic["code"] == "phonon_cutoff_mismatch"
+    # v1.11.0: phonon_cutoff_mismatch (the records also carried the cutoff).
+    assert excinfo.value.diagnostic["code"] == "phonon_potcar_mismatch"
 
 
 # ------------------------------------------------- downstream stages unchanged
@@ -659,17 +790,17 @@ def test_downstream_stage_inputs_do_not_depend_on_the_relaxation_protocol():
             legacy = generated_input_stage_previews(plan.structure, historical, resources=plan.execution_resources)[1:]
         for new, old in zip(protocol, legacy):
             new_incar, old_incar = dict(new["input_set"].incar), dict(old["input_set"].incar)
-            # Only the ENCUT floor of the adaptive geometry convergence differs
-            # (statics, and PBE stages reading their charge density).
-            assert {key for key in set(new_incar) | set(old_incar) if new_incar.get(key) != old_incar.get(key)} <= {"ENCUT"}, output
-            assert new_incar["ENCUT"] in (old_incar["ENCUT"], max(old_incar["ENCUT"], 700)), output
+            # v1.11.0: the statics (and PBE stages reading their charge
+            # density) also differed in ENCUT, by the adaptive controller's
+            # floor; v2.0.0: every stage at the common settings, so nothing differs.
+            assert new_incar == old_incar, output
             assert str(new["input_set"].kpoints) == str(old["input_set"].kpoints), output
 
 
 # --------------------------------------------------- plan identity and parity
 
 
-def test_plan_digest_follows_the_cutoff_and_the_protocol(monkeypatch, tmp_path):
+def test_plan_digest_follows_the_potcar_record_and_the_protocol(monkeypatch, tmp_path):
     # BMD standard 3: the PBE two-pass relaxation (v1.11.0: relaxed_structure).
     plan = _plan(desired_output="electronic_dos")
     digest = compute_plan_digest(structure=plan.structure, submission_spec=plan.submission_spec, stage_previews=_previews(plan))
@@ -677,7 +808,7 @@ def test_plan_digest_follows_the_cutoff_and_the_protocol(monkeypatch, tmp_path):
     assert digest == compute_plan_digest(structure=again.structure, submission_spec=again.submission_spec, stage_previews=_previews(again))
     use_enmax_metadata(monkeypatch, tmp_path / "enmax.json", synthetic_enmax_metadata({"Si": 430.0}))
     other = _plan(desired_output="electronic_dos")
-    assert _cutoff(other, 0)["ENCUT"] == 600
+    assert _record(other, 0)["max_enmax_ev"] == 430.0
     assert digest != compute_plan_digest(structure=other.structure, submission_spec=other.submission_spec, stage_previews=_previews(other))
     monkeypatch.undo()
     from compute_api import plan_digest
@@ -688,7 +819,7 @@ def test_plan_digest_follows_the_cutoff_and_the_protocol(monkeypatch, tmp_path):
     assert material[1]["geometry_relaxation"]["custodian_excluded_handlers"] == [LARGE_SIGMA_HANDLER]
 
 
-def test_browser_and_api_freeze_the_same_cutoffs():
+def test_browser_and_api_freeze_the_same_potcar_records():
     from starlette.requests import Request
 
     request = Request({"type": "http", "method": "POST", "path": "/build-workflow", "headers": []})
@@ -708,16 +839,29 @@ def test_browser_and_api_freeze_the_same_cutoffs():
 # ------------------------------------------------------ historical records
 
 
-def test_historical_workflows_without_cutoff_records_build_as_before():
+def test_a_workflow_without_potcar_records_builds_with_the_current_settings():
+    # v1.11.0 (feb3628) rebuilt such a workflow (recorded before the protocol)
+    # with phonon workflow v1's precursor settings: ENCUT 700, ADDGRID. v2.0.0
+    # never rebuilds a stored plan (a stored run keeps the runtime package it
+    # shipped with), so those settings were unreachable and are removed: any
+    # workflow builds with the current protocol and common settings.
     structure = parse_structure(SI_POSCAR)
     historical = WorkflowSpec([StageSpec(StageType.RELAX, Theory.PBE), StageSpec(StageType.PHONON_FORCES, Theory.PBE)])
     flow = build_atomate2_flow_for_workflow_spec(structure, historical, resources={"ntasks": 24})
     relax = flow.jobs[0].maker.input_set_generator.user_incar_settings
-    assert (relax["ENCUT"], relax["EDIFF"], relax["EDIFFG"], relax["ADDGRID"]) == (700, 1e-7, -1e-3, True)
+    assert (relax["EDIFF"], relax["EDIFFG"], relax["ADDGRID"]) == (1e-7, -1e-3, None)
+    assert _common(relax) == COMMON
     phonon_jobs = {job.name: job for job in flow.jobs[1].jobs}
     force = phonon_jobs["run_phonon_displacements"].function_kwargs["phonon_maker"].input_set_generator
-    assert force.user_incar_settings["ENCUT"] == 700
+    assert _common(force.user_incar_settings) == COMMON
     assert gr.runtime_potcar_check({"workflow_spec": historical.to_dict()})["status"] == "not_applicable"
+
+
+def test_the_runtime_check_reads_stored_v111_cutoff_records_too():
+    record = _v111_record([245.0], 350)
+    record["potcars"][0]["symbol"] = "Si"
+    flow_spec = {"workflow_spec": {"stages": [{"stage_type": "relax", "options": {"plane_wave_cutoff": record}}]}}
+    assert gr.recorded_potcars(flow_spec) == {"Si": {"functional": "PBE_64", "TITEL": "T", "ENMAX": 245.0, "sha256": "0" * 64}}
 
 
 # ------------------------------------------------ run-time POTCAR check
@@ -772,32 +916,45 @@ def test_stress_diagnostic_reports_pressure_largest_component_and_cell_change():
     assert residual["stress_tensor_kbar"] == stress
     assert residual["hydrostatic_pressure_kbar"] == pytest.approx(-0.9)
     assert residual["max_abs_component_kbar"] == pytest.approx(1.2)
-    assert residual["assessment"] == "within_reference"
-    assert "never a failure" in residual["assessment_basis"]
     assert payload["vasp_reported"]["converged_ionic"] is True
     assert "EDIFFG force criterion" in payload["vasp_reported"]["criterion"]
     assert payload["ionic_steps"] == 3 and payload["stage_index"] == 2
     change = payload["cell_change"]["change_percent"]
     assert change["a"] == pytest.approx(100 * (5.43 - 5.40) / 5.40, abs=1e-4)
     assert change["volume"] == pytest.approx(100 * ((5.43 / 5.40) ** 3 - 1), abs=1e-3)
-    assert payload["cell_change"]["volume_change_review"] is True  # 1.7 % > 0.5 %
 
 
+# v2.0.0 (Lee Burton, 28 Dec 2026: "just take these kbar old criterions out"):
+# the 1/2/5 kbar levels and the 0.5 % volume-change review flag are removed;
+# the plain values are reported with no BMD threshold or label.
 @pytest.mark.parametrize(
-    ("stress", "level"),
+    "stress",
     [
-        ([[0.5, 0, 0], [0, 0.5, 0], [0, 0, 0.5]], "within_reference"),
-        ([[3.0, 0, 0], [0, 3.0, 0], [0, 0, 3.0]], "review"),
-        ([[9.0, 0, 0], [0, 0, 0], [0, 0, 0]], "large"),
+        [[0.5, 0, 0], [0, 0.5, 0], [0, 0, 0.5]],
+        [[3.0, 0, 0], [0, 3.0, 0], [0, 0, 3.0]],
+        [[9.0, 0, 0], [0, 0, 0], [0, 0, 0]],
     ],
 )
-def test_stress_assessment_levels_are_diagnostic_only(stress, level):
+def test_stress_and_cell_change_are_plain_values_without_a_level(stress):
     payload = geometry_relaxation_diagnostic(_relax_vasprun(stress, converged=True))
-    assert payload["residual_stress"]["assessment"] == level
+    residual = payload["residual_stress"]
     assert payload["status"] == "available"
+    assert set(residual) == {"stress_tensor_kbar", "hydrostatic_pressure_kbar", "max_abs_component_kbar", "sign_convention"}
+    assert set(payload["cell_change"]) == {"initial", "final", "change_percent", "angle_change_degrees"}
 
 
-def test_diagnostic_is_recorded_only_for_protocol_relaxations(tmp_path):
+def test_the_results_page_shows_the_plain_stress_and_volume_change():
+    from test_geometry_convergence_records import _render_results
+
+    payload = geometry_relaxation_diagnostic(_relax_vasprun([[9.0, 0, 0], [0, 0, 0], [0, 0, 0]]), stage_index=2)
+    html = _render_results({"geometry_relaxation": payload})
+    assert "P = 3.0 kbar; max |&sigma;| = 9.0 kbar" in html
+    assert "Final-Pass Volume Change" in html
+    for label in ("within reference", "(review)", "(large)", "Reference:", "diagnostic)"):
+        assert label not in html
+
+
+def test_the_final_relaxation_of_every_plan_gets_the_plain_values(tmp_path):
     # BMD standard 3: the PBE two-pass relaxation followed by another stage is
     # Electronic DOS's (v1.11.0: relaxed_energy).
     plan = _plan(desired_output="electronic_dos")
@@ -805,9 +962,10 @@ def test_diagnostic_is_recorded_only_for_protocol_relaxations(tmp_path):
     spec["paths"]["run_dir"] = "/bmd-db/guest/flows/run"
     spec["paths"].pop("result_dir", None)
     location = results_location_from_submission_spec(spec)
+    directories = workflow_stage_directories(plan.workflow_spec)
     assert location["optional_result_file_paths"][GEOMETRY_RELAXATION_VASPRUN_KEY] == (
-        # The relaxation the adaptive geometry convergence accepted.
-        "/bmd-db/guest/flows/run/geometry_convergence/accepted/vasprun.xml"
+        # Pass 2 itself (v1.11.0: the adaptive controller's accepted/ copy).
+        f"/bmd-db/guest/flows/run/{directories[1]}/vasprun.xml"
     )
     workflow = spec["flow_spec"]["workflow_spec"]
     vasprun = _relax_vasprun([[0.1, 0, 0], [0, 0.1, 0], [0, 0, 0.1]])
@@ -816,85 +974,72 @@ def test_diagnostic_is_recorded_only_for_protocol_relaxations(tmp_path):
         vasprun_class=lambda *args, **kwargs: vasprun,
     )
     assert payload["status"] == "available" and payload["stage_index"] == 2
-    # Historical workflows (no cutoff record) get no diagnostic.
+    # Every plan's final relaxation, with or without a cutoff record, the
+    # r2SCAN standard's included (v1.11.0: only relaxations with a
+    # plane_wave_cutoff record).
     historical = {"stages": [{"stage_type": "relax", "options": {}}, {"stage_type": "static", "options": {}}]}
-    assert _geometry_relaxation_payload(historical, vasprun=vasprun, local_paths={}, vasprun_class=None) is None
-    # The r2SCAN standard's relaxations are not the PBE protocol and carry no
-    # cutoff record, so neither output gets the diagnostic (BMD standard 3;
-    # v1.11.0: relaxed_structure had none because its accepted relaxation was
-    # the reported stage).
+    assert _geometry_relaxation_payload(historical, vasprun=vasprun, local_paths={}, vasprun_class=None)["status"] == "unavailable"
     for output in ("relaxed_structure", "relaxed_energy"):
         r2scan = _plan(desired_output=output)
         spec = json.loads(json.dumps(r2scan.submission_spec))
         spec["paths"]["run_dir"] = "/bmd-db/guest/flows/run"
         spec["paths"].pop("result_dir", None)
-        assert GEOMETRY_RELAXATION_VASPRUN_KEY not in results_location_from_submission_spec(spec)["optional_result_file_paths"]
-        assert _geometry_relaxation_payload(
-            spec["flow_spec"]["workflow_spec"], vasprun=vasprun, local_paths={}, vasprun_class=None
-        ) is None
+        location = results_location_from_submission_spec(spec)
+        paths = location["optional_result_file_paths"]
+        payload = _geometry_relaxation_payload(
+            spec["flow_spec"]["workflow_spec"], vasprun=vasprun,
+            local_paths={GEOMETRY_RELAXATION_VASPRUN_KEY: "x"} if GEOMETRY_RELAXATION_VASPRUN_KEY in paths else {},
+            vasprun_class=lambda *args, **kwargs: vasprun,
+        )
+        assert payload["status"] == "available"
+        # Relaxed Energy reads its relaxation's own vasprun.xml; Relaxed
+        # Structure reports the relaxation itself.
+        assert (GEOMETRY_RELAXATION_VASPRUN_KEY in paths) == (output == "relaxed_energy")
 
 
-# ------------------------------------------- static cutoff after a relaxation
+# ----------------------------------------------- one cutoff on every stage
 
 
 def _encuts(plan):
-    return [(p["stage_spec"].stage_type.value, p["input_set"].incar.get("ENCUT")) for p in _previews(plan)]
+    return [(p["stage_spec"].stage_type.value, p["input_set"].incar.get("ENCUT"), p["input_set"].incar.get("ENAUG"))
+            for p in _previews(plan)]
 
 
-def test_static_never_uses_a_lower_cutoff_than_its_relaxation(monkeypatch, tmp_path):
-    use_enmax_metadata(monkeypatch, tmp_path / "enmax.json", synthetic_enmax_metadata({"Li_sv": 499.0, "O": 400.0}))
-    # Relaxation cutoff 650 eV; the adaptive controller may accept a refinement
-    # at 800 eV (> the static floor 620 eV): the static covers it. BMD
-    # standard 3: Relaxed Energy is MP24's 680 eV on every job, no cutoff rule
-    # (v1.11.0: relax 650, relax 650, static 800); the rule is checked on
-    # Electronic DOS's HSE06 static below.
-    assert _encuts(_plan(LI2O_POSCAR, desired_output="relaxed_energy")) == [
-        ("relax", 680), ("relax", 680), ("static", 680)
-    ]
-    dos = _encuts(_plan(LI2O_POSCAR, desired_output="electronic_dos"))
-    assert dos == [("relax", 650), ("relax", 650), ("static", 800), ("dos", 620)]  # HSE06 DOS: own SCF, unchanged
-    # A PBE DOS / Band Structure reads the static's charge density: it keeps the static's basis.
+@pytest.mark.parametrize("enmax", [{"Li_sv": 499.0, "O": 400.0}, {"Si": 245.0}], ids=["Li2O_650", "Si_350"])
+def test_every_stage_runs_at_680_ev_whatever_its_potcars(monkeypatch, tmp_path, enmax):
+    # v2.0.0 (Lee Burton, 28 Dec 2026: "i want the vasp settings to be
+    # consistent across all bmd functions"): ENCUT 680 eV, ENAUG 1360 eV on
+    # every stage. v1.11.0 (feb3628) ran, for Li2O (650 eV rule): Electronic
+    # DOS relax 650, 650, static 800, DOS 620; Custom relax/static/DOS 650; a
+    # Custom static then DOS 650; and for Si (350 eV rule): relax 350, static
+    # 620, DOS 620 (static_energy_cutoff/1, max(620, rule, relaxation cutoff
+    # + 150)). These tests replace test_static_never_uses_a_lower_cutoff_than_its_relaxation,
+    # test_static_keeps_its_own_cutoff_when_it_is_higher and
+    # test_static_cutoff_rule_does_not_touch_historical_workflows.
+    use_enmax_metadata(monkeypatch, tmp_path / "enmax.json", synthetic_enmax_metadata(enmax))
+    poscar = LI2O_POSCAR if "Li_sv" in enmax else SI_POSCAR
+    plans = [_plan(poscar, desired_output=output) for output in
+             ("relaxed_energy", "relaxed_structure", "electronic_dos", "electronic_band_structure",
+              "energy_only", "phase_diagram_static")]
     for terminal in ("dos", "band_structure"):
-        custom = {"stages": [_stage("relax"), _stage("static"), _stage(terminal)]}
-        assert _encuts(_plan(LI2O_POSCAR, custom=custom)) == [("relax", 650), ("static", 650), (terminal, 650)]
-    # A static with no preceding relaxation runs at max(620 eV, its own
-    # plane_wave_cutoff/1) (BMD standard, decided 19 Dec 2026): 650 eV for Li_sv.
-    # Decision D1: the Custom PBE static precedes a PBE DOS (v1.11.0: alone).
-    # energy_only and, from r2SCAN spec PR 5, phase_diagram_static are MP24's
-    # 680 eV r2SCAN static (v1.11.0: energy_only, 650 eV; PR 4: phase_diagram_static, 650 eV).
-    assert _encuts(_plan(LI2O_POSCAR, custom={"stages": [_stage("static"), _stage("dos")]})) == [
-        ("static", 650), ("dos", 650)
-    ]
-    for desired_output in ("energy_only", "phase_diagram_static"):
-        assert _encuts(_plan(LI2O_POSCAR, desired_output=desired_output)) == [("static", 680)], desired_output
+        plans.append(_plan(poscar, custom={"stages": [_stage("relax"), _stage("static"), _stage(terminal)]}))
+    plans.append(_plan(poscar, custom={"stages": [_stage("static"), _stage("dos")]}))
+    if poscar == SI_POSCAR:
+        plans.append(_plan(poscar, desired_output="phonons"))
+    for plan in plans:
+        assert {(encut, enaug) for _type, encut, enaug in _encuts(plan)} == {(680, 1360)}, _encuts(plan)
 
 
-def test_static_keeps_its_own_cutoff_when_it_is_higher(monkeypatch, tmp_path):
-    # SYNTHETIC metadata: relaxation 350 eV, highest possible refinement 500 eV < static floor 620 eV.
-    use_enmax_metadata(monkeypatch, tmp_path / "enmax.json", synthetic_enmax_metadata({"Si": 245.0}))
-    # BMD standard 3: the PBE two-pass relaxation and its (HSE06) static are
-    # Electronic DOS's (v1.11.0: relaxed_energy's PBE static).
-    assert _encuts(_plan(desired_output="electronic_dos")) == [
-        ("relax", 350), ("relax", 350), ("static", 620), ("dos", 620)
-    ]
-    # Without the adaptive record the static floor is the relaxation cutoff, as before.
-    # Decision D1: followed by a PBE DOS, which keeps the static's basis
-    # (v1.11.0: relax and static alone).
-    assert _encuts(_plan(custom={"stages": [_stage("relax"), _stage("static"), _stage("dos")]})) == [
-        ("relax", 350), ("static", 620), ("dos", 620)
-    ]
-
-
-def test_static_cutoff_rule_does_not_touch_historical_workflows():
+def test_a_workflow_recorded_without_records_previews_at_the_common_settings():
+    # v1.11.0: [580, 620] (the stage-definition defaults).
     structure = parse_structure(SI_POSCAR)
     historical = WorkflowSpec([StageSpec(StageType.RELAX, Theory.PBE), StageSpec(StageType.STATIC, Theory.PBE)])
-    assert gr.downstream_cutoff_floor(historical, 1) is None
     from backend.generated_inputs import generated_input_stage_previews
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         previews = generated_input_stage_previews(structure, historical, resources={"ntasks": 24})
-    assert [p["input_set"].incar["ENCUT"] for p in previews] == [580, 620]
+    assert [_common(p["input_set"].incar) for p in previews] == [COMMON, COMMON]
 
 
 # ---------------------------------------------- browser Custom workflow builder

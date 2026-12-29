@@ -17,9 +17,10 @@ meaningful values against generated inputs.
 `BMD_STANDARD_VERSION` (currently 3), identifies the numbers and rules on this
 page, and every calculation plan records it (plan digest and plan response
 `policies`, submission provenance) together with
-the sub-rule ids it is made of (`plane_wave_cutoff/1`, `static_kpoints/1`,
-`static_energy_cutoff/1`, `static_smearing/2`, method considerations, DFT+U,
-geometry relaxation and convergence, Custodian, phase-diagram static). The
+the sub-rule ids it is made of (`common_vasp_settings/1`, `static_kpoints/1`,
+`static_smearing/2`, method considerations, DFT+U, geometry relaxation,
+Custodian, phase-diagram static; v1.11.0 also listed `plane_wave_cutoff/1`,
+`static_energy_cutoff/1` and the geometry convergence). The
 structure-search INCAR ladder, search admission and finalist selection, and
 the phonon workflow keep their own versions. The standard also declares the
 values BMD inherits from atomate2/pymatgen without writing them (`NELM = 200`,
@@ -27,6 +28,28 @@ phonon-force `EDIFF = 1e-7`, relaxation reciprocal density 64, PBE DOS
 reciprocal density 100); `tests/test_bmd_standard.py` pins the generated
 INCAR and KPOINTS of representative systems, so an upstream change fails the
 tests instead of changing calculations.
+
+**Common settings on every stage** (`bmd_compute.common_vasp_settings/1`,
+Lee Burton, 28 Dec 2026: "i want the vasp settings to be consistent across
+all bmd functions"). Every stage BMD writes runs at `ENCUT = 680` eV,
+`ENAUG = 1360` eV and `LORBIT = 11`, MP24's values: the r2SCAN standard's jobs
+from MP24's own sets, and every PBE, PBEsol, HSE06 and phonon force stage
+from `vasp_stage_definitions.apply_common_incar_settings`. The only stages
+without them are the structure search's screening steps 1-2 (the USPEX
+manual's INCARs, section 10). Any other difference between BMD functions is
+a signed exception:
+
+| Setting | MP24 (r2SCAN standard) | Differs on | Signed basis |
+| --- | --- | --- | --- |
+| `ENCUT`, `PREC`, `EDIFF`, `EDIFFG` | 680 eV, Accurate, 1e-5, -0.02 | search steps 1-2: ENMAX-based "early" cutoff, `PREC` Low/Normal, `EDIFF` 1e-2/1e-3 | search ladder (lab decision 6 Nov 2026; Q-D1, 27 Dec 2026) |
+| `EDIFF`, `EDIFFG`, `ALGO`, smearing, k-points, `ISPIN` | 1e-5, -0.02, Normal, Gaussian 0.05 / tetrahedron, `KSPACING` by gap, 2 | phonons: 1e-6/1e-7, -0.01/-0.001, Fast, Gaussian 0.2, reciprocal density 64/100, non-magnetic | PBE phonon exception (r2SCAN spec section 3, 27 Dec 2026) |
+| `EDIFF`, `ALGO`, smearing, k-points, `ADDGRID` | as above | HSE06 static, DOS, band structure: 1e-6, Damped/Normal, Gaussian 0.05 / tetrahedron / 0.01, reciprocal density 64/100 and the band path, `ADDGRID` | "HSE06 unchanged" (r2SCAN spec section 3) |
+| `EDIFF`, `EDIFFG`, `ALGO`, smearing, k-points, `ADDGRID` | as above | Custom PBE relaxation, static, DOS, band structure: the PBE values of this page | "PBE DOS / Band Structure (Custom) unchanged", decision D1 (r2SCAN spec section 3) |
+| relaxation geometry of the Electronic DOS and Band Structure | MP24 | still the PBE two-pass relaxation (+U and D3 where applied) | r2SCAN spec section 10, PR 7 (not yet built) |
+
+Settings that only choose which files VASP writes (`LWAVE`, `LCHARG`,
+`LAECHG`, `LVTOT`, `LELF`) differ by stage; MP24 itself sets them differently
+for its relaxation and its static.
 
 **Version 3: the r2SCAN standard** (`backend/calculations/r2scan_standard.py`,
 `docs/r2scan-standard-spec.md` section 2.3, signed by Lee Burton,
@@ -70,7 +93,7 @@ Related pages: `calculation_architecture.md` (objects and validation rules),
 
 The PBEsol pre-relaxation, r2SCAN relaxation and r2SCAN Static Energy are the
 three jobs of the r2SCAN standard (BMD standard version 3, above; section 3).
-The BMD Standard Geometry Relaxation (`bmd_compute.geometry_relaxation/1`,
+The BMD Standard Geometry Relaxation (`bmd_compute.geometry_relaxation/2`,
 section 3) is two PBE Geometry Optimisation stages (pass 1, pass 2); it now
 serves only the declared PBE exceptions (Phonons, and the HSE06 workflows
 until spec PR 7). The Custom menu's "BMD Standard Geometry Relaxation"
@@ -339,14 +362,14 @@ cutoff rule, cutoff record or geometry-convergence controller is attached
 (spec section 2.7). The k-point spacing follows atomate2's `auto_kspacing`
 (section 4). POTCARs are the MP24 input sets' choices (section 5).
 
-### PBE Geometry Optimisation: BMD Standard Geometry Relaxation v1
+### PBE Geometry Optimisation: BMD Standard Geometry Relaxation v2
 
 Used, from BMD standard version 3, only by the declared PBE exceptions: the
 Phonons workflow and, until spec PR 7, the HSE06 density of states and band
 structure. Custom workflows reach it only as the precursor of a PBE DOS,
 band structure or phonon calculation (decision D1).
 
-Protocol `bmd_compute.geometry_relaxation/1`
+Protocol `bmd_compute.geometry_relaxation/2` (v1.11.0 and earlier: version 1, with the adaptive geometry convergence below)
 (`backend/calculations/geometry_relaxation.py`). Every Desired Output that
 relaxes a structure runs two Geometry Optimisation stages with the same
 Hamiltonian (theory and modifiers), POTCARs and cutoff; pass 2 starts from
@@ -355,7 +378,7 @@ basis (no WAVECAR or CHGCAR is carried over).
 
 | Setting | Pass 1 | Pass 2 |
 | --- | --- | --- |
-| Plane-wave cutoff | species-dependent (below) | the same value |
+| Plane-wave cutoff | `ENCUT = 680` eV, `ENAUG = 1360` eV (common settings) | same |
 | Electronic convergence | `EDIFF = 1e-6` | `EDIFF = 1e-7` |
 | Force convergence | `EDIFFG = -0.01` eV/A | `EDIFFG = -0.001` eV/A |
 | Ionic relaxation | `IBRION = 2`, `ISIF = 3` (`ISIF = 2` for the Custom ions-only option) | same |
@@ -365,94 +388,89 @@ basis (no WAVECAR or CHGCAR is carried over).
 | Precision | `PREC = Accurate`, `LREAL = False`, `LASPH = True`, no `ADDGRID` | same |
 | Custodian | BMD handlers without LargeSigmaHandler | same |
 
-Plane-wave cutoff (`bmd_compute.plane_wave_cutoff/1`):
-`ENCUT = ceil(1.3 x max ENMAX / 50 eV) x 50 eV` over the POTCAR datasets the
-executable input generator selects for the structure. ENMAX is read from the
-versioned metadata `backend/calculations/potcar_enmax_PBE_64.json`, generated
-from the POWER PBE_64 library by `backend/calculations/potcar_enmax_metadata.py`
-(header values and dataset SHA-256 only, never POTCAR contents). The resolved
-record (POTCAR symbols, TITEL, ENMAX, SHA-256, rule version and ENCUT) is
-frozen into each Geometry Optimisation and phonon force stage at planning, so
-previews, the plan digest, preparation and the POWER run use the same value;
-before any stage runs, the run checks the recorded values against the POTCAR
-files VASP reads (`runtime_environment.json`, `plane_wave_cutoff_potcars`).
-Missing or inconsistent metadata fails planning; no cutoff is guessed.
+POTCAR record (`potcar_identity`): the POTCAR datasets the executable input
+generator selects for the structure, with TITEL, ENMAX and SHA-256 read from
+the versioned metadata `backend/calculations/potcar_enmax_PBE_64.json`
+(generated from the POWER PBE_64 library by
+`backend/calculations/potcar_enmax_metadata.py`; header values and dataset
+SHA-256 only, never POTCAR contents), is frozen into each Geometry
+Optimisation, Static Energy and phonon force stage at planning. It decides
+no setting. Before any stage runs, the run checks the recorded values against
+the POTCAR files VASP reads (`runtime_environment.json`, key
+`plane_wave_cutoff_potcars`, named in v1.11.0); a phonon force stage must
+record the same POTCARs as the relaxation that produced its structure.
+Missing or inconsistent metadata fails planning.
+
+v1.11.0 (feb3628) and earlier used a species-dependent cutoff instead,
+`bmd_compute.plane_wave_cutoff/1`: `ENCUT = ceil(1.3 x max ENMAX / 50 eV) x
+50 eV`, frozen with the same record; a Static Energy ran at `max(620 eV, that
+cutoff, the producing relaxation's cutoff)` (`static_energy_cutoff/1`) and
+no stage set `ENAUG`. Stored records of that rule still validate when their
+results are read; v2.0.0 replaced the rule by the common settings.
 
 No LargeSigmaHandler and no `ADDGRID`, so the relaxed structure is a minimum
 of the same smearing and Hamiltonian as the phonon displacement forces that
 may consume it.
 
 Cell convergence: VASP's ionic convergence (the `EDIFFG` force criterion) is
-reported as VASP records it. The final stage's stress tensor, hydrostatic
+reported as VASP records it. The final relaxation's stress tensor, hydrostatic
 pressure, largest stress component, volume and lattice-parameter changes and
-ionic step count are recorded as an independent diagnostic
-(`geometry_relaxation` in the results), classified against indicative levels
-(|P| <= 1 kbar and every component <= 2 kbar; review up to 5 kbar; final-pass
-volume change above 0.5 %). In v1 they never fail a calculation.
+ionic step count are reported as plain values (`geometry_relaxation` in the
+results), with no BMD threshold or label, for the final relaxation of every
+plan. They are recorded only and never fail or stop a calculation; VASP's own
+convergence decides. (v1.11.0 and earlier classified them against indicative
+levels: |P| <= 1 kbar and every component <= 2 kbar, review up to 5 kbar, and
+a final-pass volume change above 0.5 % flagged for review. v2.0.0 removed the
+levels, Lee Burton, 28 Dec 2026: "just take these kbar old criterions out".
+Results are parsed when they are shown, so runs made before v2.0.0 also show
+the plain values.)
 
-Adaptive geometry convergence (`bmd_compute.geometry_convergence/1`,
-`backend/calculations/geometry_convergence.py`; run-time jobs in
-`geometry_convergence_jobs.py`). After pass 2, inside the same SLURM
-allocation, a single point of the relaxed geometry at the probe cutoff
-`Ep = max(700 eV, E0 + 300 eV)` (pass-2 settings, `NSW = 0`, `IBRION = -1`) is
-evaluated: the relaxation converged electronically and ionically, the probe
-converged electronically, maximum residual force <= 0.001 eV/A,
-|P| <= 1 kbar, largest |stress component| <= 2 kbar, and (spin-polarised) total
-magnetisation, and site moments when written, within 0.1 mu_B of the
-relaxation's. Spin-polarised final passes and every adaptive stage set
-`LORBIT = 11` (output only) so VASP writes the site moments; without them, or
-with only the total moment, the evidence is invalid and never accepted. Every
-probe and the refinement use the actual `KPOINTS` file of the relaxation they
-follow (frozen, never regenerated from the changed cell); the record keeps its
-identity, and a stage on another mesh is invalid evidence. One BMD Geometry
-Relaxation per workflow. Accepted: the geometry is released. Rejected: one refinement
-relaxation at `E1 = E0 + 150 eV` (pass-2 settings, from the rejected geometry)
-and one final probe at `Ep`; a second rejection is *unresolved*. A magnetic
-state change is unresolved without refinement; missing, malformed or
-inconsistent evidence is invalid evidence; unconverged VASP or a crashed stage
-is an execution failure; a stage whose planning estimate exceeds the
-remaining walltime is not started (resource budget exhausted). Any stop raises
-in the run, so no downstream stage starts; every VASP directory is kept. The
-cutoffs, tolerances and refinement limit are frozen into the final pass (and
-the phonon force stage) at planning, covered by the plan digest, and the
-walltime and memory request covers the worst-case path (probe, refinement,
-probe); the run may finish earlier. The record
-`geometry_convergence/geometry_convergence.json` holds every cutoff, probe
-result, check, decision, stage directory and remaining-walltime check, and
-`geometry_convergence/accepted/` copies the accepted relaxation's outputs
-(reported as the relaxation result, labelled as the refinement when it
-came from the refinement). The record names each dynamic operation before it
-runs; for a FAILED job, authenticated monitoring shows a bounded summary of
-it (cutoffs, forces, stress, decisions and the reason; no file paths). k-points, smearing, magnetism, DFT+U,
-dispersion and POTCARs are those of the relaxation. These are engineering
-acceptance criteria (the geometry is stationary, to these tolerances, for the
-probe-cutoff Hamiltonian), not a proof of complete basis-set convergence.
-Plans recorded with the protocol but without this record build without it.
+Every stage sets `LORBIT = 11` (common settings, output only), so VASP
+writes site-resolved magnetic moments.
 
-Downstream cutoff (plan-fixed): a Static Energy stage runs at
-`max(620 eV, its own plane_wave_cutoff/1, E1)`, where `E1` is the highest
-relaxation cutoff the controller may accept (the resolved relaxation cutoff
-for a relaxation without the adaptive record); a PBE DOS or Band Structure that restarts from that static's
-charge density (`ICHARG = 11`) keeps the static's cutoff. HSE06 DOS and Band
-Structure (self-consistent; they take only the structure and `NBANDS` from the
-static) keep their own 620 eV. Phonon displacement forces use `Ep`. The record
-lists the cutoff each downstream stage uses.
+Removed in v2.0.0: the adaptive geometry convergence
+(`bmd_compute.geometry_convergence/1`). In v1.11.0 (feb3628) and earlier,
+after pass 2 and inside the same SLURM allocation, a single point of the
+relaxed geometry at `Ep = max(700 eV, E0 + 300 eV)` was checked against BMD's
+thresholds (maximum residual force <= 0.001 eV/A, |P| <= 1 kbar, largest
+|stress component| <= 2 kbar, and for spin-polarised runs moments within
+0.1 mu_B); a rejected geometry got one refinement relaxation at
+`E1 = E0 + 150 eV` and one more probe, and a second rejection, a magnetic
+state change, missing evidence or a short remaining walltime stopped the
+workflow. Only one BMD Geometry Relaxation was allowed per workflow. v2.0.0
+removed the controller, its thresholds and the one-relaxation limit (Lee
+Burton, 28 Dec 2026: "vasp is the software that decides to abort or not. lord
+knows it does it often enough we are not adding more"): nothing BMD decides
+stops a relaxation, and a workflow may contain more than one BMD Geometry
+Relaxation, each pass 2 directly after its own pass 1. Runs made with the
+controller keep their record (`geometry_convergence/geometry_convergence.json`)
+and accepted geometry (`geometry_convergence/accepted/`), which the results,
+monitoring and Methods readers still show
+(`backend/calculations/geometry_convergence.py`, a reader of those records
+only).
+
+Every stage after a relaxation (statics, DOS, band structures, phonon
+forces) runs at the same common settings, so no downstream cutoff rule is
+needed (v1.11.0: a static at `max(620 eV, its own cutoff, the relaxation's
+cutoff)`, PBE restarts at the static's, HSE06 DOS and band structure at
+620 eV, phonon forces at the relaxation's cutoff).
 
 Custom workflows keep their explicit stages. A Custom Geometry Optimisation
-uses the species-dependent cutoff, no `ADDGRID` and no LargeSigmaHandler, with
+uses the common settings, no `ADDGRID` and no LargeSigmaHandler, with
 pass-1 convergence, or pass-2 convergence when it directly feeds a phonon
 force stage. The canonical pair can be requested by marking two consecutive,
 identical Geometry Optimisation stages with the stage option
-`{"geometry_relaxation": {"protocol": "bmd_compute.geometry_relaxation", "version": 1, "pass": 1}}`
-(then `"pass": 2`); recipe `geometry_relaxation` lists it, and the browser's
+`{"geometry_relaxation": {"protocol": "bmd_compute.geometry_relaxation", "version": 2, "pass": 1}}`
+(then `"pass": 2`; version 1, v1.11.0 and earlier, is accepted only on stored
+workflows); recipe `geometry_relaxation` lists it, and the browser's
 Custom builder adds the pair with **Add BMD Geometry Relaxation (two passes)**
 (the two passes keep identical theory and Advanced Options; removing either
 removes both). **Add Stage** still adds a single, unmarked stage.
 
-Workflows recorded before this protocol carry no cutoff record and are
-rebuilt exactly as recorded (`ENCUT = 580` eV, `EDIFF = 1e-6`,
-`EDIFFG = -0.01`, `ADDGRID = True`; 700 eV / `1e-7` / `-0.001` for the
-relaxation feeding phonons).
+A stored plan is never rebuilt by v2.0.0: a run keeps the runtime package
+it shipped with. (v1.11.0 rebuilt workflows recorded before the protocol at
+`ENCUT = 580` eV, `EDIFF = 1e-6`, `EDIFFG = -0.01`, `ADDGRID = True`, or
+700 eV / `1e-7` / `-0.001` for the relaxation feeding phonons.)
 
 The smearing is the pymatgen choice for a system whose band gap is not yet
 known; BMD adopts it for all relaxations and sets it explicitly, so it never
@@ -469,24 +487,17 @@ Until spec PR 5 it was also the phase-diagram static.
 
 | Setting | Value |
 | --- | --- |
-| Plane-wave cutoff | `ENCUT = max(620 eV, plane_wave_cutoff/1 of its POTCARs)`, and never below the relaxation that produced its structure (`bmd_compute.static_energy_cutoff` v1, decided 19 Dec 2026) |
+| Plane-wave cutoff | `ENCUT = 680` eV, `ENAUG = 1360` eV (common settings; v1.11.0: `max(620 eV, plane_wave_cutoff/1, the relaxation's cutoff)`, `static_energy_cutoff/1`, decided 19 Dec 2026) |
 | Electronic algorithm | `ALGO = Normal` |
 | Smearing | tetrahedron with Bloechl corrections, `ISMEAR = -5` (`SIGMA = 0.05`); on a mesh with fewer than 4 k-points (for example a molecule in a large box, or Gamma only) BMD sets `ISMEAR = 0`, `SIGMA = 0.05` itself (`bmd_compute.static_smearing` v2) |
 | DOS sampling | `NEDOS = 4001`, `LORBIT = 11` |
 | K-points | Gamma-centred, spacing 0.020 Å⁻¹, ceil rule (section 4) |
 
-The plane-wave cutoff is frozen into the stage at planning, as for Geometry
-Optimisation, so a PBE Static Energy with no relaxation before it (a Custom
-static; Energy only before BMD standard 3, the phase-diagram static before
-spec PR 5) never runs below the cutoff a relaxation of the same
-composition uses: for example 650 eV with `Li_sv` (ENMAX 499 eV) instead of
-620 eV. Static stages recorded before this rule carry no cutoff record and are
-rebuilt at 620 eV, exactly as recorded.
 
 ### PBE Density of States and Band Structure (Custom only)
 
 Non-self-consistent (`ICHARG = 11`) from the preceding PBE Static Energy
-charge density, at that static's `ENCUT` (at least 620 eV). DOS uses `ISMEAR = -5`; on a mesh with
+charge density, at the common `ENCUT` (680 eV). DOS uses `ISMEAR = -5`; on a mesh with
 fewer than 4 k-points BMD itself sets `ISMEAR = 0`, keeping `SIGMA = 0.05`
 (`bmd_compute.static_smearing` v2, the same rule as the Static Energy; before
 25 Dec 2026 pymatgen made this substitution with only a warning). Band Structure uses
@@ -500,9 +511,9 @@ All HSE06 stages use `LHFCALC = True`, `AEXX = 0.25`, `HFSCREEN = 0.2` and
 | Stage | Settings |
 | --- | --- |
 | Geometry Optimisation (Custom) | relaxation settings above with `ALGO = Damped`, `TIME = 0.4`, `PRECFOCK = Fast` |
-| Static Energy | `ENCUT = 620` eV, `ALGO = Damped`, `TIME = 0.4`, `PRECFOCK = Accurate`, `ISMEAR = 0`, `SIGMA = 0.05` |
-| Density of States | self-consistent on a uniform mesh, `ENCUT = 620` eV, `ALGO = Normal`, `PRECFOCK = Fast`, `ISMEAR = -5`, `NEDOS = 4001`, `NELMIN = 5` (adopted) |
-| Band Structure | self-consistent on a uniform mesh plus a zero-weight path, `ENCUT = 620` eV, `ALGO = Normal`, `PRECFOCK = Fast`, `ISMEAR = 0`, `SIGMA = 0.01`, `NELMIN = 5` (adopted) |
+| Static Energy | `ENCUT = 680` eV, `ENAUG = 1360` eV (common settings; v1.11.0: 620 eV), `ALGO = Damped`, `TIME = 0.4`, `PRECFOCK = Accurate`, `ISMEAR = 0`, `SIGMA = 0.05` |
+| Density of States | self-consistent on a uniform mesh, `ENCUT = 680` eV, `ALGO = Normal`, `PRECFOCK = Fast`, `ISMEAR = -5`, `NEDOS = 4001`, `NELMIN = 5` (adopted) |
+| Band Structure | self-consistent on a uniform mesh plus a zero-weight path, `ENCUT = 680` eV, `ALGO = Normal`, `PRECFOCK = Fast`, `ISMEAR = 0`, `SIGMA = 0.01`, `NELMIN = 5` (adopted) |
 
 HSE06 DOS may follow PBE or HSE06 Static Energy; HSE06 Band Structure requires
 HSE06 Static Energy. The Band Structure's `SIGMA = 0.01` is its default initial
@@ -803,7 +814,7 @@ policy `bmd_compute.structure_search_step_validity` v1):
 Electronic convergence is pymatgen's `Vasprun.converged_electronic` (the
 final ionic step's SCF loop ended before `NELM`) and ionic convergence is
 `Vasprun.converged_ionic` (fewer ionic steps than `NSW`), as in BMD's result
-parser and adaptive geometry relaxation. The energy is the final free energy
+parser. The energy is the final free energy
 (`TOTEN`), which must be finite and equal in `vasprun.xml` and `OUTCAR`.
 A step that exits 0 but fails a criterion is reported to USPEX with status
 118, one whose evidence is missing or malformed with 119, and a failed VASP
@@ -846,8 +857,7 @@ depend only on the search's POTCARs, are set once per search.
   Optimisation pass 1 (section 3): the one BMD's own input generator writes
   for that stage for the search's elements, not a copy: `ALGO = Fast`,
   `LREAL = False`, `LASPH = True`, `NELM = 200`, no `ADDGRID`, and the values
-  in the table. It is not the BMD protocol: no pass 2, no adaptive probe or
-  refinement, no Custodian, and USPEX's k-point mesh. The provenance record
+  in the table. It is not the BMD protocol: no pass 2, no Custodian, and USPEX's k-point mesh. The provenance record
   (`step_4_incar_source`) says so.
 - **Step 5** gives the energy USPEX ranks candidates by: the BMD Static
   standard (INCAR policy v4, Lee Burton, 16 Dec 2026). USPEX ranks on VASP's
@@ -868,18 +878,18 @@ depend only on the search's POTCARs, are set once per search.
   (`KresolStart` 0.04) here. In the Au pilot (Dec 2026) that single point
   mis-ranked fcc Au by about 12 meV/atom.
 
-Cutoffs (`ladder_cutoffs`):
+Cutoffs of INCAR policy 5 (v1.11.0; since policy 6 `ladder_cutoffs` gives the
+early cutoff below on steps 1–2 and MP24's fixed 680 eV on steps 3–5):
 
 - **relaxation** (steps 3–4): BMD's species-dependent relaxation cutoff,
-  `bmd_compute.plane_wave_cutoff/1` (section 3),
+  `bmd_compute.plane_wave_cutoff/1` (section 3 of v1.11.0; replaced by the
+  common settings, 28 Dec 2026),
   `ENCUT = ceil(1.3 × max ENMAX / 50 eV) × 50 eV`. This is also the manual's
   "+30–40 %" for the volume-changing steps. It is resolved by the same
   function and versioned ENMAX metadata as every BMD Geometry Optimisation,
   and the resolved record is part of the search's INCAR provenance.
 - **ranking** (step 5): `max(620 eV, relaxation cutoff)`. This is the static
-  rule of section 3 for a relaxation without the adaptive geometry record.
-  A search has no adaptive refinement, so `max(620, E0 + 150)` does not
-  apply.
+  rule of section 3.
 - **early** (steps 1–2): `ceil(1.0 × max ENMAX / 50 eV) × 50 eV`, the
   manual's default cutoff. It is never below a POTCAR's ENMAX.
 

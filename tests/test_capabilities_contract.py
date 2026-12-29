@@ -59,7 +59,7 @@ def test_capability_payload_has_versioned_contract_and_provenance_shape():
         "release_identity": "Release tag and source revision of this checkout. Describes source code only; it is never evidence of what a running service executes.",
         "desired_outputs": "Every Desired Output identifier with its requested stage sequence, from the registry; structure-dependent resolution applies afterwards.",
         "new_calculation_admission": "Which implemented combinations are available for new calculations and which are legacy-record-only, from the admission policy.",
-        "protocols": "Workflow-level methodology that overrides stage-definition defaults for new calculations: the geometry relaxation protocol, the plane-wave cutoff rule and the adaptive geometry-convergence check.",
+        "protocols": "Workflow-level methodology that overrides stage-definition defaults for new calculations: the geometry relaxation protocol and the BMD standard's common settings.",  # v1.11.0: "... and the plane-wave cutoff rule."
         "experimental_capabilities": "Implemented capabilities outside the stage methodology described in capabilities, with their status.",
         "validation": "What this record asserts about scientific validation: it makes no validation claims.",
     }
@@ -176,7 +176,9 @@ def test_hse_band_structure_description_survives_contract():
     )
     assert hse_band["selected_atomate2"]["maker"].endswith("HSEBSMaker")
     assert hse_band["applicable_theory_amendments"]["LHFCALC"] is True
-    assert hse_band["theory_stage_bmd_incar_amendments"]["encut_floor"] == 620
+    # v1.11.0 (feb3628): an encut_floor of 620; now the common settings.
+    assert "encut_floor" not in hse_band["theory_stage_bmd_incar_amendments"]
+    assert hse_band["theory_stage_bmd_incar_amendments"]["common_settings"] == {"ENCUT": 680, "ENAUG": 1360, "LORBIT": 11}
     assert "custodian_policy" not in hse_band["kpoints_policy"]["default_parameters"]
 
 

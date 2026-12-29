@@ -5,9 +5,8 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from backend.calculations.bmd_standard import (
-    STATIC_ENERGY_ENCUT_FLOOR_EV,
+    COMMON_INCAR,
     STATIC_ISMEAR,
-    STATIC_PREP_ENCUT_FLOOR_EV,
     STATIC_SIGMA_EV,
 )
 from backend.calculations.models import StageType, Theory
@@ -48,13 +47,11 @@ EXECUTABLE_METHODOLOGY_SCOPE = (
 )
 
 
-# Static Energy floors are owned by the BMD standard
-# (backend.calculations.bmd_standard). A Static Energy additionally runs at
-# no less than plane_wave_cutoff/1 of its own POTCARs (frozen at planning) and
-# the cutoff of the relaxation that produced its structure.
-ENCUT_STATIC_PREP_DEFAULT = STATIC_PREP_ENCUT_FLOOR_EV
-ENCUT_RELAX_DEFAULT = 580
-ENCUT_STATIC_FINAL_DEFAULT = STATIC_ENERGY_ENCUT_FLOOR_EV
+# Every stage BMD writes runs at the BMD standard's common settings
+# (``bmd_standard.COMMON_INCAR``: ENCUT 680 eV, ENAUG 1360 eV, LORBIT 11),
+# applied last by :func:`apply_common_incar_settings`. v1.11.0 had per-stage
+# cutoffs instead (relax 580 eV, static 620 eV, preparatory static 520 eV,
+# and the species-dependent plane_wave_cutoff/1).
 BAND_STRUCTURE_LINE_DENSITY_DEFAULT = 40
 HSE_DOS_RECIPROCAL_DENSITY_DEFAULT = 100
 HSE_BAND_STRUCTURE_RECIPROCAL_DENSITY_DEFAULT = 64
@@ -84,8 +81,6 @@ class StageIncarPolicy:
     explicit_user_preserved_defaults: Mapping[str, Any] = field(default_factory=dict)
     final_defaults: Mapping[str, Any] = field(default_factory=dict)
     prep_defaults: Mapping[str, Any] = field(default_factory=dict)
-    final_encut_floor: int | None = None
-    prep_encut_floor: int | None = None
     compatibility_conditional_sigma_for_tetrahedron: bool = False
     prep_conditional_sigma_for_tetrahedron: bool = False
 
@@ -101,7 +96,6 @@ class VaspStageDefinition:
 
 _STATIC_COMMON_DEFAULTS = {
     "GGA": None,
-    "ENAUG": None,
     "LMIXTAU": None,
     "EDIFF": 1e-6,
     "ALGO": "Normal",
@@ -150,7 +144,6 @@ _STATIC_PREP_DEFAULTS = {
 
 _RELAX_COMPATIBILITY_DEFAULTS = {
     "GGA": None,
-    "ENAUG": None,
     "LMIXTAU": None,
     "ALGO": "Fast",
     "ADDGRID": True,
@@ -158,7 +151,6 @@ _RELAX_COMPATIBILITY_DEFAULTS = {
 }
 
 _RELAX_EXECUTABLE_DEFAULTS = {
-    "ENCUT": ENCUT_RELAX_DEFAULT,
     "EDIFF": 1e-6,
     **_RELAX_COMPATIBILITY_DEFAULTS,
     # Gaussian smearing for every relaxation, set explicitly so atomate2's
@@ -174,13 +166,11 @@ _RELAX_EXPLICIT_USER_PRESERVED_DEFAULTS = {
     "LVTOT": None,
     "LELF": None,
     "LVHAR": None,
-    "LORBIT": None,
 }
 
 _RESTART_INCAR_AMENDMENTS = {"ICHARG": 11}
 
 _HSE_BAND_STRUCTURE_STAGE_DEFAULTS = {
-    "ENAUG": None,
     "LMIXTAU": None,
     "ADDGRID": True,
     "EDIFF": 1e-6,
@@ -258,8 +248,6 @@ _STAGE_DEFINITIONS: dict[StageType, VaspStageDefinition] = {
             compatibility_defaults=_STATIC_COMPATIBILITY_DEFAULTS,
             final_defaults=_STATIC_FINAL_DEFAULTS,
             prep_defaults=_STATIC_PREP_DEFAULTS,
-            final_encut_floor=ENCUT_STATIC_FINAL_DEFAULT,
-            prep_encut_floor=ENCUT_STATIC_PREP_DEFAULT,
             compatibility_conditional_sigma_for_tetrahedron=True,
             prep_conditional_sigma_for_tetrahedron=True,
         ),
@@ -355,7 +343,6 @@ _THEORY_STAGE_OVERRIDES = {
             custodian_policy="backend.calculations.custodian_policy.hse_band_structure_run_vasp_kwargs",
         ),
         "bmd_incar_defaults": _HSE_DOS_STAGE_DEFAULTS,
-        "encut_floor": ENCUT_STATIC_FINAL_DEFAULT,
         "restart_policy": _restart(
             "HSE06 DOS stages run a self-consistent hybrid calculation on a uniform weighted k-point mesh. The preceding Static Energy stage supplies the structure and previous vasprun.xml context used to size NBANDS. Atomate2 may copy CHGCAR when prev_dir is supplied, but the generated INCAR does not request a fixed-charge-density or WAVECAR restart (no ICHARG or ISTART).",
             requires_previous_stage=True,
@@ -371,7 +358,6 @@ _THEORY_STAGE_OVERRIDES = {
             custodian_policy="backend.calculations.custodian_policy.hse_band_structure_run_vasp_kwargs",
         ),
         "bmd_incar_defaults": _HSE_BAND_STRUCTURE_STAGE_DEFAULTS,
-        "encut_floor": ENCUT_STATIC_FINAL_DEFAULT,
         "restart_policy": _restart(
             "HSE06 Band Structure stages run a self-consistent hybrid calculation with a weighted uniform mesh plus zero-weight high-symmetry line path. The preceding HSE06 Static Energy stage supplies the structure and previous vasprun.xml context used to size NBANDS. Atomate2 may copy CHGCAR when prev_dir is supplied, but the generated INCAR does not request a fixed-charge-density or WAVECAR restart (no ICHARG or ISTART).",
             requires_previous_stage=True,
@@ -461,7 +447,7 @@ def apply_stage_base_incar_settings(
             policy.explicit_user_preserved_defaults,
             explicit,
         )
-        return settings
+        return apply_common_incar_settings(settings)
 
     if definition.stage_type is StageType.STATIC:
         normalized_intent = str(intent or "final").strip().lower()
@@ -469,11 +455,9 @@ def apply_stage_base_incar_settings(
             _apply_defaults(settings, policy.prep_defaults)
             if policy.prep_conditional_sigma_for_tetrahedron:
                 _apply_conditional_tetrahedron_sigma(settings)
-            _apply_encut_floor(settings, policy.prep_encut_floor)
         else:
             _apply_defaults(settings, policy.final_defaults)
-            _apply_encut_floor(settings, policy.final_encut_floor)
-        return settings
+        return apply_common_incar_settings(settings)
 
     return settings
 
@@ -544,8 +528,7 @@ def apply_hse_dos_base_incar_settings(
     override = _theory_stage_override_for(StageType.DOS, Theory.HSE06)
     if override is not None:
         _apply_defaults(settings, override["bmd_incar_defaults"])
-        _apply_encut_floor(settings, override["encut_floor"])
-    return settings
+    return apply_common_incar_settings(settings)
 
 
 def apply_hse_band_structure_base_incar_settings(
@@ -555,8 +538,7 @@ def apply_hse_band_structure_base_incar_settings(
     override = _theory_stage_override_for(StageType.BAND_STRUCTURE, Theory.HSE06)
     if override is not None:
         _apply_defaults(settings, override["bmd_incar_defaults"])
-        _apply_encut_floor(settings, override["encut_floor"])
-    return settings
+    return apply_common_incar_settings(settings)
 
 
 def apply_static_compatibility_incar_settings(
@@ -610,7 +592,7 @@ def _theory_stage_bmd_incar_amendments(override: Mapping[str, Any] | None) -> di
         return {}
     payload = {
         "defaults": _copy_mapping(override["bmd_incar_defaults"]),
-        "encut_floor": override["encut_floor"],
+        "common_settings": _copy_mapping(COMMON_INCAR),
         "source": override.get("source", _STAGE_DEFINITION_SOURCE),
     }
     return _compact_payload(payload)
@@ -625,8 +607,7 @@ def _base_bmd_incar_amendments(definition: VaspStageDefinition) -> dict:
         ),
         "final_defaults": _copy_mapping(policy.final_defaults),
         "prep_defaults": _copy_mapping(policy.prep_defaults),
-        "final_encut_floor": policy.final_encut_floor,
-        "prep_encut_floor": policy.prep_encut_floor,
+        "common_settings": _copy_mapping(COMMON_INCAR),
     }
     return _compact_payload(payload)
 
@@ -688,11 +669,14 @@ def _apply_conditional_tetrahedron_sigma(settings: dict) -> None:
         settings.setdefault("SIGMA", None)
 
 
-def _apply_encut_floor(settings: dict, floor: int | None) -> None:
-    if floor is None:
-        return
-    try:
-        encut_now = int(float(settings.get("ENCUT", 0)))
-    except Exception:
-        encut_now = 0
-    settings["ENCUT"] = max(encut_now, floor)
+def apply_common_incar_settings(user_incar: Mapping[str, Any] | None) -> dict:
+    """``user_incar`` with the BMD standard's common settings, which always win.
+
+    ENCUT 680 eV, ENAUG 1360 eV and LORBIT 11 on every stage BMD writes
+    (``bmd_standard.COMMON_INCAR``; Lee Burton, 28 Dec 2026). The r2SCAN
+    standard's MP24 jobs carry the same values from their own sets.
+    """
+
+    settings = dict(user_incar or {})
+    settings.update(_copy_mapping(COMMON_INCAR))
+    return settings

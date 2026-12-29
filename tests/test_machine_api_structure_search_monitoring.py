@@ -1057,6 +1057,13 @@ def test_the_runtime_package_is_the_reviewed_one():
     status-125 step's outputs with step validity off, and the finalists' unused ``step4_dispersion`` parameter is removed (``launcher``, ``finalists``,
     ``evidence_archive``'s docstring): still 88 files, ``e00422b4…`` (computed on Linux; v1.11.0 (feb3628)
     reproduces ``594603c9…``).
+    Then the geometry-convergence removal and the common VASP settings (v2.0.0, 28 Dec 2026):
+    ``geometry_convergence_jobs.py`` removed, the adaptive controller's wiring removed (``workflows``,
+    ``execution``, ``automatic_resources``, ``capabilities``, ``bmd_standard``), ENCUT 680 / ENAUG 1360 /
+    LORBIT 11 on every BMD stage (``bmd_standard``, ``vasp_stage_definitions``, ``phonons.workflow``) and the
+    POTCAR identity record in place of the plane-wave cutoff record (``geometry_relaxation``,
+    ``structure_search.incar_policy``): 87 files, ``214900dd…`` (computed on Linux; v1.11.0 (feb3628)
+    reproduces ``594603c9…``).
     Attempts staged with an earlier
     package are refused with ``runtime_package_changed`` and need a new attempt ID.
     """
@@ -1064,9 +1071,9 @@ def test_the_runtime_package_is_the_reviewed_one():
     from backend.runtime_package import build_runtime_package_manifest, runtime_package_manifest_digest
 
     manifest = build_runtime_package_manifest()
-    assert len(manifest) == 88
+    assert len(manifest) == 87
     assert runtime_package_manifest_digest(manifest) == (
-        "e00422b4a61fc284fcbe9d06b52fb74cfe3cda7a9ea44c8edd68a489c24061ff")
+        "214900dd31b9686fe8e28662917b13d875707fcbd15ab3278c02629c8fd23d8c")
 
 
 def test_scancel_command_takes_only_a_numeric_job_id():

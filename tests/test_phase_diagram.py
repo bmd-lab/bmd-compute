@@ -258,6 +258,24 @@ def test_hull_energies_and_stability():
     assert plot_figure(payload)["data"]
 
 
+def test_the_plot_cut_is_stated_and_a_phase_above_it_stays_in_the_table():
+    # PLOT_UNSTABLE_CUTOFF_EV is a display choice of the plot only (Lee
+    # Burton, 28 Dec 2026): the payload carries the constant for the caption,
+    # and a phase above it (CuAu3-like a3b, 250 meV/atom) is still a table row.
+    from phase_diagram.hull import PLOT_UNSTABLE_CUTOFF_EV
+
+    # A second Cu3Au, 100 meV/atom above the hull (below the cut): plotted.
+    entries = [*_binary_entries(), HullEntry("a3b_close", {"Cu": 3, "Au": 1}, -16.6)]
+    payload = build_hull(("Cu", "Au"), entries)
+    assert payload["plot_unstable_cutoff_ev"] == PLOT_UNSTABLE_CUTOFF_EV == 0.2
+    rows = {row["entry_id"]: row for row in payload["rows"]}
+    assert rows["a3b"]["e_above_hull_mev"] > 1000 * PLOT_UNSTABLE_CUTOFF_EV
+    assert rows["a3b_close"]["e_above_hull_mev"] == pytest.approx(100.0)
+    plotted = json.dumps(plot_figure(payload))
+    assert "(a3b_close)" in plotted and "(a3b)" not in plotted
+    assert build_hull(("Cu", "Au"), _binary_entries(), with_plot=False)["plot_unstable_cutoff_ev"] is None
+
+
 def test_missing_endpoint_draws_no_diagram():
     payload = build_hull(("Cu", "Au"), [e for e in _binary_entries() if e.entry_id != "b"])
     assert payload["status"] == "missing_endpoints" and payload["missing_endpoints"] == ["Au"]
@@ -870,6 +888,8 @@ def test_complete_page_shows_the_hull(client, store):
     html = client.get(f"/phase-diagram/{group_id}").text
     assert 'data-phase-diagram-section="hull"' in html
     assert "Stable phases:" in html and "data-phase-diagram-figure" in html
+    assert "data-phase-diagram-plot-caption" in html
+    assert "Phases more than 0.2 eV/atom above the hull are listed in the table but not plotted." in html
     # Recipe policy 2 (v1.11.0: "Spin-polarised PBE single points on BMD-relaxed (possibly PBE-D3) or
     # MP-relaxed geometries").
     assert "Spin-polarised r2SCAN single points on BMD r2SCAN-relaxed or MP-relaxed geometries" in html

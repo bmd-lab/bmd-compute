@@ -37,9 +37,13 @@ from backend.phonons.policy import PROVISIONAL_PHONON_POLICY
 PHONON_WORKFLOW_ID = "bmd_compute.phonons.atomate2_finite_displacement"
 # Version 2: the relaxation is the BMD Standard Geometry Relaxation
 # (``bmd_compute.geometry_relaxation/1``) and the displacement forces use its
-# species-dependent plane-wave cutoff instead of atomate2's ENCUT = 700 eV;
+# species-dependent plane-wave cutoff (v1.11.0) instead of atomate2's ENCUT = 700 eV;
 # no Hubbard U unless DFT+U is selected (phonon stages never select it).
-PHONON_WORKFLOW_VERSION = 2
+# Version 3 (v2.0.0): the relaxation is geometry_relaxation/2 and every stage,
+# forces included, runs at the BMD standard's common settings (ENCUT 680 eV,
+# ENAUG 1360 eV, LORBIT 11; Lee Burton, 28 Dec 2026) instead of the
+# species-dependent cutoff. v1.11.0 reproduces version 2.
+PHONON_WORKFLOW_VERSION = 3
 
 PHONON_DISPLACEMENT_ANGSTROM = PROVISIONAL_PHONON_POLICY.displacement_distance_angstrom
 PHONON_SYMPREC = PROVISIONAL_PHONON_POLICY.symprec
@@ -54,15 +58,8 @@ PHONON_KPATH_SCHEME = "seekpath"
 PHONON_USE_SYMMETRIZED_STRUCTURE = None
 PHONON_SYM_REDUCE = True
 
-# Historical (phonon workflow v1) settings of the Geometry Optimisation stage
-# that fed a phonon force stage. They apply only to workflows recorded before
-# the BMD Standard Geometry Relaxation, which carry no plane-wave cutoff record;
-# new plans relax with ``backend.calculations.geometry_relaxation`` (pass 2:
-# EDIFF 1e-7, EDIFFG -1e-3, species-dependent ENCUT shared with the forces).
-PHONON_PRECURSOR_RELAX_INCAR = {"ENCUT": 700, "EDIFF": 1e-7, "EDIFFG": -1e-3}
-
 # BMD amendments on top of atomate2's PhononDisplacementMaker input set:
-# - atomate2's base VASP set selects PBEsol (GGA = PS) with ENAUG/LMIXTAU;
+# - atomate2's base VASP set selects PBEsol (GGA = PS) with LMIXTAU;
 #   BMD Compute runs PBE, so these are removed exactly as for BMD Geometry
 #   Optimisation and Static Energy stages (backend.calculations.
 #   vasp_stage_definitions). Forces must use the same functional as the relax
@@ -81,12 +78,12 @@ PHONON_PRECURSOR_RELAX_INCAR = {"ENCUT": 700, "EDIFF": 1e-7, "EDIFFG": -1e-3}
 #   tags (for example U(Ni) on an oxide) are removed, exactly as BMD's plain
 #   PBE Geometry Optimisation does (backend.workflows.apply_dft_u_settings);
 #   the forces therefore use the same Hamiltonian as the relaxation.
-# - ENCUT is the species-dependent cutoff of the relaxation that produced the
-#   structure (backend.calculations.geometry_relaxation), passed per stage.
+# - ENCUT, ENAUG and LORBIT are the BMD standard's common settings
+#   (bmd_standard.COMMON_INCAR), as on the relaxation that produced the
+#   structure; they are applied after these amendments.
 # NCORE is deliberately left unset for force stages.
 PHONON_FORCE_BMD_INCAR_AMENDMENTS = {
     "GGA": None,
-    "ENAUG": None,
     "LMIXTAU": None,
     "LDAU": None,
     "LDAUTYPE": None,
@@ -149,15 +146,9 @@ def phonon_force_settings_payload() -> dict[str, Any]:
         "static_energy_maker": None,
         "born_maker": None,
         "precursor_relaxation": {
-            "protocol": "bmd_compute.geometry_relaxation/1 (final pass feeds the forces)",
-            "plane_wave_cutoff": (
-                "the force calculations use the frozen plane-wave cutoff record of the "
-                "relaxation that produced the structure; with the adaptive geometry "
-                "convergence (bmd_compute.geometry_convergence/1) they use its probe "
-                "cutoff, at which the accepted geometry was verified"
-            ),
+            "protocol": "bmd_compute.geometry_relaxation/2 (final pass feeds the forces)",
+            "common_settings": "the BMD standard's common settings, as the force calculations",
         },
-        "legacy_precursor_relax_incar": dict(PHONON_PRECURSOR_RELAX_INCAR),
         "force_bmd_incar_amendments": dict(PHONON_FORCE_BMD_INCAR_AMENDMENTS),
         "force_auto_ispin": PHONON_FORCE_AUTO_ISPIN,
         # One SIGMA for every displacement (see backend.calculations.custodian_policy).
@@ -186,10 +177,13 @@ def build_phonon_force_input_set_generator(
 
     from atomate2.vasp.jobs.phonons import PhononDisplacementMaker
 
+    from backend.calculations.vasp_stage_definitions import apply_common_incar_settings
+
     base = PhononDisplacementMaker().input_set_generator
     user_incar = dict(base.user_incar_settings or {})
     user_incar.update(incar or {})
     user_incar.update(PHONON_FORCE_BMD_INCAR_AMENDMENTS)
+    user_incar = apply_common_incar_settings(user_incar)
     # Never inherit NCORE from global settings for force stages.
     user_incar.pop("NCORE", None)
     return replace(
@@ -311,7 +305,6 @@ __all__ = [
     "PHONON_FORCE_CONSTANTS_FILENAME",
     "PHONON_JOB_NAMES",
     "PHONON_KPATH_SCHEME",
-    "PHONON_PRECURSOR_RELAX_INCAR",
     "PHONON_STORE_FORCE_CONSTANTS",
     "PHONON_SUPERCELL_MIN_LENGTH_ANGSTROM",
     "PHONON_SYMPREC",

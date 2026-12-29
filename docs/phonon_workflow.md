@@ -12,15 +12,14 @@ under "Results" below (Milestone B).
 
 1. **Stages 1–2 — BMD Standard Geometry Relaxation** (`stage_01`, `stage_02`;
    `bmd_compute.geometry_relaxation/1`, `methodology.md` section 3): two PBE
-   Geometry Optimisation passes at the species-dependent cutoff
-   (`ENCUT = ceil(1.3 × max ENMAX / 50) × 50` eV), pass 1 `EDIFF = 1e-6`,
+   Geometry Optimisation passes at the BMD standard's common settings
+   (`ENCUT = 680` eV, `ENAUG = 1360` eV, `LORBIT = 11`; v1.11.0 used the
+   species-dependent cutoff `ceil(1.3 × max ENMAX / 50) × 50` eV), pass 1 `EDIFF = 1e-6`,
    `EDIFFG = -0.01`, pass 2 `EDIFF = 1e-7`, `EDIFFG = -1e-3`, no `ADDGRID`, no
    LargeSigmaHandler. A Custom relax directly before a phonon stage uses the
    pass-2 convergence.
 2. **Stage 3 — Phonon Force Calculations** (`stage_03`): atomate2 0.1.5
-   `atomate2.vasp.flows.phonons.PhononMaker` on the geometry accepted by the
-   adaptive geometry convergence (`geometry_convergence`, between stages 2 and 3),
-   with `bulk_relax_maker`, `static_energy_maker` and `born_maker` set to
+   `atomate2.vasp.flows.phonons.PhononMaker` on the pass-2 geometry, with `bulk_relax_maker`, `static_energy_maker` and `born_maker` set to
    `None`:
    - `get_supercell_size` — automatic supercell, minimum image length 10 Å,
      `prefer_90_degrees=True` (Si: 2×2×2 conventional cell, 64 atoms,
@@ -35,11 +34,11 @@ under "Results" below (Milestone B).
      DOS. No LO–TO correction.
 
 Force calculations use atomate2's `PhononDisplacementMaker` input set
-(EDIFF 1e-7, reciprocal density 100, LREAL False, ALGO Normal) at the probe
-cutoff of the adaptive geometry convergence, `max(700 eV, E0 + 300 eV)`, at
-which the accepted geometry was verified (`methodology.md`; plans recorded
-without that record use the relaxation's cutoff, phonon workflow v2; v1 used
-atomate2's ENCUT 700), and only from an accepted geometry, with BMD amendments: `GGA`, `ENAUG`, `LMIXTAU` removed (PBE, as in every BMD stage;
+(EDIFF 1e-7, reciprocal density 100, LREAL False, ALGO Normal) at the
+common settings (`ENCUT = 680`, `ENAUG = 1360`, `LORBIT = 11`; `methodology.md`,
+phonon workflow v3; v2, in v1.11.0, used the relaxation's species-dependent
+cutoff, v1 atomate2's ENCUT 700, and the adaptive geometry convergence's probe
+cutoff, removed in v2.0.0, was used before), with BMD amendments: `GGA`, `LMIXTAU` removed (PBE, as in every BMD stage;
 atomate2's base set is PBEsol), `ISPIN = 1` with `auto_ispin` off, single-point
 Gaussian-smeared forces (`ISMEAR = 0`, `SIGMA = 0.2`, `IBRION = -1`, `NSW = 0`,
 `ISIF` unset — overriding atomate2 0.1.5's `IBRION = 2`/`ISIF = 3` and the

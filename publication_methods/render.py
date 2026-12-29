@@ -383,9 +383,9 @@ def geometry_paragraph(relax_stages: list[dict], convergence: dict | None, citat
 def convergence_sentence(summary: dict | None, notes: list[str]) -> str | None:
     if not isinstance(summary, dict) or summary.get("status") in (None, "unavailable"):
         return None
-    if summary.get("status") != "accepted":
-        notes.append("The adaptive geometry-convergence check did not accept this geometry.")
-        return None
+    # A v1.11.0-and-earlier record (the check was removed in v2.0.0). A geometry
+    # the check did not accept is described by its recorded probe values only.
+    accepted = summary.get("status") == "accepted"
     policy = summary.get("policy") or {}
     acceptance = policy.get("acceptance") or {}
     attempts = [a for a in summary.get("attempts") or [] if isinstance(a, dict)]
@@ -405,7 +405,7 @@ def convergence_sentence(summary: dict | None, notes: list[str]) -> str | None:
         f"{_number(acceptance['max_abs_pressure_kbar'])} kbar" if acceptance.get("max_abs_pressure_kbar") is not None else None,
         f"{_number(acceptance['max_abs_stress_component_kbar'])} kbar" if acceptance.get("max_abs_stress_component_kbar") is not None else None,
     ]
-    refined = summary.get("accepted_stage") == "refinement"
+    refined = accepted and summary.get("accepted_stage") == "refinement"
     text = f"The relaxed geometry was then checked by a single-point calculation at a plane-wave cutoff of {_energy(probe)}"
     if refined:
         text = (f"The relaxed geometry was checked by a single-point calculation at a plane-wave cutoff of {_energy(probe)}; "
@@ -413,10 +413,8 @@ def convergence_sentence(summary: dict | None, notes: list[str]) -> str | None:
                 f"and was accepted after a second check at {_energy(probe)}")
     if observed:
         text += f", which gave {_join(observed)}"
-    if all(limits) and not refined:
-        text += f" (acceptance limits {limits[0]}, {limits[1]} and {limits[2]})"
-    elif all(limits):
-        text += f" (limits {limits[0]}, {limits[1]} and {limits[2]})"
+    if accepted and all(limits):
+        text += f" ({'limits' if refined else 'acceptance limits'} {limits[0]}, {limits[1]} and {limits[2]})"
     return text + "."
 
 

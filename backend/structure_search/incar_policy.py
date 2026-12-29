@@ -88,10 +88,9 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from backend.calculations.geometry_relaxation import (
-    CUTOFF_INCREMENT_EV,
-    CUTOFF_RULE_ID,
-    CUTOFF_RULE_VERSION,
-    resolve_cutoff_record,
+    POTCAR_RECORD_SCHEMA,
+    POTCAR_RECORD_SCHEMA_VERSION,
+    resolve_potcar_record,
 )
 from backend.calculations.registry import CalculationValidationError
 from backend.calculations.resources import DEFAULT_NCORE
@@ -262,6 +261,7 @@ VALUES_NEEDING_LAB_DECISION: dict[str, Any] = {}
 # ENCUT = ceil(multiplier x max ENMAX / 50 eV) x 50 eV. 1.0 is the manual's
 # "default cutoff": the lowest 50 eV step at or above every POTCAR's ENMAX.
 EARLY_STEP_ENCUT_MULTIPLIER = 1.0
+EARLY_STEP_ENCUT_INCREMENT_EV = 50
 
 # MPI ranks of one relaxation (docs/structure_search.md section 4: 4 x 48 on
 # a 192-core node). The INCARs do not contain the rank count, but KPAR and
@@ -448,24 +448,22 @@ def search_cutoff_record(elements: Iterable[str], *, functional: str = POTCAR_FU
     The POTCAR symbols are MP24's (``potcar.bmd_potcar_symbols``) and the
     ENMAX values come from the versioned MP24 metadata
     (``potcar_enmax_PBE_64_mp24.json``), through the same resolver as every
-    BMD cutoff record (``geometry_relaxation.resolve_cutoff_record``). The
+    BMD POTCAR record (``geometry_relaxation.resolve_potcar_record``). The
     search uses it for the early-step cutoff, for the POTCAR identities it
-    checks on POWER, and to check that every step's cutoff covers ENMAX. Its
-    ``ENCUT`` field (BMD's species-dependent relaxation rule) is not a cutoff
-    of the MP24 ladder; steps 3-5 use MP24's fixed ENCUT. Raises that
-    module's validation error if the metadata has no ENMAX for a symbol.
+    checks on POWER, and to check that every step's cutoff covers ENMAX;
+    steps 3-5 use MP24's fixed ENCUT. Raises that module's validation error
+    if the metadata has no ENMAX for a symbol.
     """
 
     symbols = list(bmd_potcar_symbols(elements).values())
-    return resolve_cutoff_record(symbols, functional=functional, symbol_set=POTCAR_SYMBOL_SET)
+    return resolve_potcar_record(symbols, functional=functional, symbol_set=POTCAR_SYMBOL_SET)
 
 
 def _require_cutoff_record(record: Any) -> Mapping[str, Any]:
-    rule = record.get("rule") if isinstance(record, Mapping) else None
     valid = (
-        isinstance(rule, Mapping)
-        and rule.get("id") == CUTOFF_RULE_ID
-        and rule.get("version") == CUTOFF_RULE_VERSION
+        isinstance(record, Mapping)
+        and record.get("schema") == POTCAR_RECORD_SCHEMA
+        and record.get("schema_version") == POTCAR_RECORD_SCHEMA_VERSION
         and isinstance(record.get("max_enmax_ev"), (int, float))
         and math.isfinite(float(record["max_enmax_ev"]))
         and float(record["max_enmax_ev"]) > 0
@@ -477,7 +475,7 @@ def _require_cutoff_record(record: Any) -> Mapping[str, Any]:
     if not valid:
         raise IncarPolicyError(
             "The structure-search INCARs need the search's resolved POTCAR record "
-            f"(MP24 symbols, {CUTOFF_RULE_ID}/{CUTOFF_RULE_VERSION}); use search_cutoff_record().",
+            f"(MP24 symbols, {POTCAR_RECORD_SCHEMA}/{POTCAR_RECORD_SCHEMA_VERSION}); use search_cutoff_record().",
             code=INVALID_CUTOFF_RECORD_CODE,
         )
     return record
@@ -487,8 +485,8 @@ def early_step_encut(max_enmax_ev: float) -> int:
     """``ceil(EARLY_STEP_ENCUT_MULTIPLIER x max ENMAX / 50 eV) x 50 eV``."""
 
     scaled = Decimal(repr(float(max_enmax_ev))) * Decimal(repr(EARLY_STEP_ENCUT_MULTIPLIER))
-    steps = (scaled / Decimal(CUTOFF_INCREMENT_EV)).to_integral_value(rounding=ROUND_CEILING)
-    return int(steps) * CUTOFF_INCREMENT_EV
+    steps = (scaled / Decimal(EARLY_STEP_ENCUT_INCREMENT_EV)).to_integral_value(rounding=ROUND_CEILING)
+    return int(steps) * EARLY_STEP_ENCUT_INCREMENT_EV
 
 
 def ladder_cutoffs(cutoff_record: Mapping[str, Any]) -> dict[str, int]:
@@ -875,7 +873,7 @@ def incar_policy_record(
 ) -> dict[str, Any]:
     """JSON-safe record of one search's ladder, for provenance.
 
-    ``plane_wave_cutoff`` is the search's POTCAR record unchanged.
+    ``potcar_record`` is the search's POTCAR record unchanged.
     ``mp24_steps`` names the r2SCAN standard job each of steps 3-5 runs and
     which search-wide tags the search adds to or changes in that job's
     INCAR. ``energy_grade`` and ``equivalent_to_bmd_adaptive_relaxation`` mark
@@ -903,7 +901,7 @@ def incar_policy_record(
         "policy_version": INCAR_POLICY_VERSION,
         "lab_decisions": [dict(decision) for decision in LAB_DECISIONS],
         "ranks_per_relaxation": ranks,
-        "plane_wave_cutoff": dict(_require_cutoff_record(cutoff_record)),
+        "potcar_record": dict(_require_cutoff_record(cutoff_record)),
         "cutoffs": ladder_cutoffs(cutoff_record),
         "energy_grade": SEARCH_ENERGY_GRADE,
         "equivalent_to_bmd_adaptive_relaxation": EQUIVALENT_TO_BMD_ADAPTIVE_RELAXATION,
@@ -954,6 +952,7 @@ __all__ = [
     "CORRECTION_STEPS",
     "CUSTODIAN_CHECK_MODULE",
     "DEFAULT_RANKS_PER_RELAXATION",
+    "EARLY_STEP_ENCUT_INCREMENT_EV",
     "EARLY_STEP_ENCUT_MULTIPLIER",
     "ENCUT_BELOW_ENMAX_CODE",
     "EQUIVALENT_TO_BMD_ADAPTIVE_RELAXATION",

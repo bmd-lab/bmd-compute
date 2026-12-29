@@ -148,9 +148,11 @@ static_incar = static_job.input_set_generator.kwargs["user_incar_settings"]
 dos_incar = dos_job.input_set_generator.kwargs["user_incar_settings"]
 for inherited_key in ("ENCUT", "ENAUG", "ADDGRID", "GGA"):
     assert dos_incar[inherited_key] == static_incar[inherited_key]
-assert static_incar["ENCUT"] == 620
+# History: up to v1.11.0 (feb3628) the static ran at 620 eV with ENAUG unset; since the common settings (28 Dec 2026)
+# every stage runs at ENCUT 680, ENAUG 1360, LORBIT 11.
+assert static_incar["ENCUT"] == 680
 assert static_incar["ADDGRID"] is True
-assert static_incar["ENAUG"] is None
+assert static_incar["ENAUG"] == 1360
 assert static_incar["GGA"] is None
 assert dos_incar["NCORE"] == static_incar["NCORE"] == 4
 assert dos_incar["ICHARG"] == 11
@@ -179,8 +181,10 @@ override_dos_incar = override_dos_job.input_set_generator.kwargs[
 ]
 for inherited_key in ("ENCUT", "ENAUG", "ADDGRID", "GGA"):
     assert override_dos_incar[inherited_key] == override_static_incar[inherited_key]
-assert override_dos_incar["ENCUT"] == 700
-assert override_dos_incar["ENAUG"] == 1400
+# The common settings win over an internal ENCUT/ENAUG override (v1.11.0: 700/1400
+# were kept); clients cannot send INCAR values.
+assert override_dos_incar["ENCUT"] == 680
+assert override_dos_incar["ENAUG"] == 1360
 assert override_dos_incar["ADDGRID"] is False
 assert override_dos_incar["GGA"] == "PE"
 assert override_dos_incar["NEDOS"] == override_static_incar["NEDOS"] == 6001

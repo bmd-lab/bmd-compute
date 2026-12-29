@@ -639,14 +639,15 @@ def test_the_methods_package_stays_outside_the_runtime_package():
 
     manifest = build_runtime_package_manifest()
     assert not any("methods" in path for path in manifest)
-    # The runtime package after USPEX PR D (the MP24 search ladder) and its review; fa04caa3… before the review,
+    # The runtime package after the geometry-convergence removal and the common VASP settings (v2.0.0);
+    # e00422b4… after USPEX PR D (the MP24 search ladder) and its review; fa04caa3… before the review,
     # 47880f82… before PR D (r2SCAN spec PR 5,
     # the phase diagram on the r2SCAN standard), 4b418dc0… (PR 4, the r2SCAN switch; 3a37c255… before its
     # review's import merge), and 6da5817b…
     # was main's before the switch; v1.11.0 (feb3628) reproduces 594603c9… (history in
     # test_machine_api_structure_search_monitoring.test_the_runtime_package_is_the_reviewed_one).
     assert runtime_package_manifest_digest(manifest) == (
-        "e00422b4a61fc284fcbe9d06b52fb74cfe3cda7a9ea44c8edd68a489c24061ff")
+        "214900dd31b9686fe8e28662917b13d875707fcbd15ab3278c02629c8fd23d8c")
     for path in (ROOT / "backend").rglob("*.py"):
         assert "publication_methods" not in path.read_text(encoding="utf-8"), path
 
@@ -813,3 +814,20 @@ def test_a_pbe_run_under_standard_3_does_not_claim_the_r2scan_input_set(tmp_path
         {"index": 1, "stage_type": "static", "theory": "pbe", "modifiers": [], "dir": str(tmp_path / "s1")}]})
     methods = build_methods(evidence, result={"status": "success"}, submission_spec={"bmd_standard": {"version": 3}})
     assert "r²SCAN input set" not in methods["paragraphs"][0]
+
+
+def test_a_v111_geometry_the_check_did_not_accept_is_described_by_its_probe_values():
+    # v2.0.0 removed the adaptive geometry convergence; a v1.11.0 run whose
+    # geometry it did not accept is described by its recorded probe values,
+    # with no "did not accept" note and no acceptance limits.
+    from publication_methods.render import convergence_sentence
+
+    record = {**SI_CONVERGENCE, "status": "unresolved", "accepted_stage": None,
+              "attempts": [{**SI_CONVERGENCE["attempts"][0], "probe_pressure_kbar": 4.0, "decision": "stop"}]}
+    notes = []
+    sentence = convergence_sentence(record, notes)
+    assert notes == []
+    assert "plane-wave cutoff of 700 eV" in sentence and "hydrostatic pressure of 4.00 kbar" in sentence
+    assert "limit" not in sentence and "accept" not in sentence
+    accepted = convergence_sentence(SI_CONVERGENCE, [])
+    assert "acceptance limits" in accepted

@@ -19,7 +19,7 @@ from backend.calculations.models import (
     WorkflowSpec,
 )
 from backend.calculations.admission import require_admissible_new_calculation
-from backend.calculations.geometry_relaxation import freeze_plane_wave_cutoffs
+from backend.calculations.geometry_relaxation import freeze_potcar_records
 from backend.config import DEFAULT_POTCAR_FUNCTIONAL
 from backend.calculations.default_treatments import (
     AUTOMATIC_APPLICATION_ADVISORY,
@@ -930,29 +930,29 @@ def resolve_workflow_for_structure(
 ) -> tuple[WorkflowSpec, ResolvedDefaultWorkflow | None]:
     workflow = optional_form_value(workflow)
     if desired_output_workflow_spec(workflow) is None:
-        return with_plane_wave_cutoffs(structure_obj, validate_workflow_spec(workflow_spec)), None
+        return with_potcar_records(structure_obj, validate_workflow_spec(workflow_spec)), None
 
     resolution = resolve_default_treatments(
         structure_obj,
         desired_output_workflow_spec(workflow),
         desired_output=workflow,
     )
-    resolved = with_plane_wave_cutoffs(structure_obj, resolution.resolved_workflow)
+    resolved = with_potcar_records(structure_obj, resolution.resolved_workflow)
     return resolved, dataclasses.replace(resolution, resolved_workflow=resolved)
 
 
-def with_plane_wave_cutoffs(structure_obj, workflow_spec: WorkflowSpec) -> WorkflowSpec:
-    """Freeze the species-dependent plane-wave cutoff of every relax/phonon stage.
+def with_potcar_records(structure_obj, workflow_spec: WorkflowSpec) -> WorkflowSpec:
+    """Freeze the POTCAR identity record of every relax/static/phonon stage.
 
     Every route that builds, prepares or submits a calculation (browser and
-    machine API) resolves its workflow here, so the cutoff is decided once,
-    from the POTCARs Compute's executable generators select, and carried by
-    the workflow itself into previews, the plan digest and the POWER run
-    (``backend.calculations.geometry_relaxation``).
+    machine API) resolves its workflow here, so the POTCAR datasets are
+    recorded once, from the POTCARs Compute's executable generators select,
+    and carried by the workflow itself into previews, the plan digest and the
+    POWER run, which checks them (``backend.calculations.geometry_relaxation``).
     """
 
     return validate_workflow_spec(
-        freeze_plane_wave_cutoffs(
+        freeze_potcar_records(
             structure_obj,
             workflow_spec,
             potcar_functional=DEFAULT_POTCAR_FUNCTIONAL,
@@ -1491,9 +1491,9 @@ def build_submission_state_from_structure(
     # workflow JSON, legacy purpose/theory/modifiers). Structural validators,
     # which also read historical records, are deliberately left unchanged.
     workflow_spec = require_admissible_new_calculation(workflow_spec)
-    # Every prepared plan carries the species-dependent plane-wave cutoff,
+    # Every prepared plan carries the POTCAR identity records,
     # whichever route built it (deterministic; a resolved workflow is unchanged).
-    workflow_spec = with_plane_wave_cutoffs(structure_obj, workflow_spec)
+    workflow_spec = with_potcar_records(structure_obj, workflow_spec)
     calculation_spec = calculation_spec_from_workflow_spec(workflow_spec)
     summary = summarize_structure(structure_obj)
     potcar_functional = (
@@ -1614,11 +1614,6 @@ def resolve_resources_for_workflow(
         resources=preview_resources,
         potcar_functional=potcar_functional,
     )
-    # The adaptive geometry convergence may run a probe, one refinement
-    # relaxation and a final probe: the request covers that worst case.
-    from backend.calculations.geometry_convergence import worst_case_stage_previews
-
-    stage_previews = (*stage_previews, *worst_case_stage_previews(stage_previews))
     return resolve_execution_resources(
         requested,
         stage_previews=stage_previews,
