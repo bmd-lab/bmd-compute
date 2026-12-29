@@ -70,7 +70,7 @@ def _provenance(member: dict) -> str:
     ]
     if source.get("structure_functional"):
         parts.append(f"MP geometry functional: {source['structure_functional']}")
-    if source.get("merged_ids"):
+    if source.get("merged_ids"):  # groups recorded under selection policy 1 (up to v1.11.0, feb3628)
         parts.append("duplicates merged: " + ", ".join(source["merged_ids"]))
     if source.get("added_by_safeguard"):
         parts.append("added so the element has a reference")

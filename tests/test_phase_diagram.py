@@ -345,14 +345,18 @@ def test_a_failing_request_names_only_its_kind(caplog):
 # --- selection ------------------------------------------------------------------------
 
 
-def test_duplicates_are_merged_keeping_the_lowest():
+def test_mp_ids_are_taken_as_mp_returns_them():
+    """Selection policy 2 (Lee Burton, 28 Dec 2026): BMD merges no MP phases. History: up to v1.11.0
+    (feb3628) this was test_duplicates_are_merged_keeping_the_lowest (mp-2 merged into mp-30)."""
+
     cu_a, cu_b = _fcc("Cu", 3.61), _fcc("Cu", 3.62)
-    chosen = selection.deduplicate([_candidate("mp-2", cu_b, 0.001), _candidate("mp-30", cu_a, 0.0)])
-    assert [c.material_id for c in chosen] == ["mp-30"] and chosen[0].merged_ids == ["mp-2"]
+    result = selection.select_phases(("Cu",), [_candidate("mp-2", cu_b, 0.001), _candidate("mp-30", cu_a, 0.0)])
+    assert [c.material_id for c in result.selected] == ["mp-30", "mp-2"]
+    assert not hasattr(selection, "deduplicate")
+    assert selection.selection_record()["policy_version"] == 2
 
 
-def test_ranking_limit_and_cutoff(monkeypatch):
-    monkeypatch.setattr(selection, "deduplicate", lambda candidates: sorted(candidates, key=selection.rank_key))
+def test_ranking_limit_and_cutoff():
     au, cu = _fcc("Au", 4.08), _fcc("Cu", 3.61)
     candidates = [_candidate("mp-81", au, 0.0), _candidate("mp-30", cu, 0.0)]
     # 40 distinct Cu-Au cells (scaled CuAu) with increasing energy above hull
@@ -379,9 +383,68 @@ def test_the_bmd_compound_replaces_its_matching_mp_phase():
         _candidate("mp-522", _cuau_l10(), 0.0),
         _candidate("mp-2258", _cu3au(), 0.0),
     ]
-    result = selection.select_phases(("Au", "Cu"), candidates, target_structure=_cuau_l10())
+    # The phases MP's own structure search matched (policy 2); up to v1.11.0 (feb3628) BMD's
+    # StructureMatcher chose them from target_structure.
+    result = selection.select_phases(("Au", "Cu"), candidates, target_structure=_cuau_l10(),
+                                     target_match_ids=["mp-522"])
     assert [c.material_id for c in result.dropped_as_target] == ["mp-522"]
     assert "mp-2258" in {c.material_id for c in result.selected}
+    unmatched = selection.select_phases(("Au", "Cu"), candidates, target_structure=_cuau_l10())
+    assert unmatched.dropped_as_target == [] and "mp-522" in {c.material_id for c in unmatched.selected}
+
+
+def _fake_mp_api(monkeypatch, found, version="0.46.5"):
+    import sys
+    import types
+
+    calls = []
+
+    class Rester:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def find_structure(self, structure, **kwargs):
+            calls.append(kwargs)
+            return found
+
+    settings = types.ModuleType("mp_api.client.core.settings")
+    settings.MAPI_CLIENT_SETTINGS = types.SimpleNamespace(LTOL=0.2, STOL=0.3, ANGLE_TOL=5)
+    for name in ("mp_api", "mp_api.client", "mp_api.client.core"):
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    monkeypatch.setitem(sys.modules, "mp_api.client.core.settings", settings)
+    monkeypatch.setattr(mp_source, "_rester", lambda: Rester())
+    monkeypatch.setattr(mp_source, "_package_version", lambda name: {"mp-api": version}.get(name, "0.87.1"))
+    return calls
+
+
+def test_the_target_match_is_mp_find_structure_with_every_match(monkeypatch):
+    calls = _fake_mp_api(monkeypatch, ["mp-522", "mp-1234"])
+    match = mp_source.fetch_target_matches(_cuau_l10(), find=mp_source._mp_api_find_target)
+    assert calls == [{"allow_multiple_results": True}]
+    assert match["material_ids"] == ["mp-522", "mp-1234"]
+    assert match["statement"] == "MP's structure search matched mp-522, mp-1234"
+    assert match["mp_api_version"] == "0.46.5" and match["emmet_core_version"] == "0.87.1"
+    assert match["tolerances"] == {"ltol": 0.2, "stol": 0.3, "angle_tol": 5.0}
+    assert "ElementComparator" in match["matcher"]
+
+
+def test_no_mp_match_is_stated_and_another_mp_api_version_is_not_described(monkeypatch):
+    _fake_mp_api(monkeypatch, [], version="0.47.0")
+    match = mp_source.fetch_target_matches(_cuau_l10(), find=mp_source._mp_api_find_target)
+    assert match["material_ids"] == [] and match["statement"] == "no MP entry matches"
+    assert match["matcher"] == "as configured by mp-api 0.47.0; not checked by BMD for this version"
+
+
+def test_a_failing_structure_search_names_only_its_kind(caplog):
+    def failing(structure):
+        raise RuntimeError(f"401 Unauthorized for X-API-KEY {SECRET}")
+
+    with caplog.at_level(logging.DEBUG), pytest.raises(mp_source.MaterialsProjectRequestFailed) as info:
+        mp_source.fetch_target_matches(_cuau_l10(), find=failing)
+    assert info.value.kind == "RuntimeError" and SECRET not in str(info.value) and SECRET not in caplog.text
 
 
 def test_an_element_without_an_experimental_phase_stops_the_diagram():
@@ -581,9 +644,15 @@ def _mp_fetch(elements):
     }
 
 
+def _mp_match(structure):
+    return {"material_ids": ["mp-522"], "method": "mp-api MPRester.find_structure(allow_multiple_results=True)",
+            "mp_api_version": "0.46.5", "emmet_core_version": "0.87.1",
+            "tolerances": {"ltol": 0.2, "stol": 0.3, "angle_tol": 5.0}, "matcher": "fake"}
+
+
 def _create(store, job_state="COMPLETED", **kwargs):
     return service.create_group("4242", store=store, load_source=lambda job: _source(job_state), mp_fetch=_mp_fetch,
-                                **kwargs)
+                                mp_match=kwargs.pop("mp_match", _mp_match), **kwargs)
 
 
 def test_create_group_builds_a_review_and_submits_nothing(store, monkeypatch):
@@ -599,6 +668,11 @@ def test_create_group_builds_a_review_and_submits_nothing(store, monkeypatch):
     assert keys == ["bmd", "mp01", "mp02", "mp03"]  # mp-522 replaced by the BMD compound
     assert record["materials_project"]["dropped_as_target"] == ["mp-522"]
     assert record["materials_project"]["database_version"] == "2026.11.30"
+    assert record["materials_project"]["target_match"]["material_ids"] == ["mp-522"]
+    assert record["materials_project"]["target_match"]["statement"] == "MP's structure search matched mp-522"
+    assert record["materials_project"]["selection_policy"]["policy_version"] == 2
+    assert "candidates_after_dedup" not in record["materials_project"]
+    assert all("merged_ids" not in m["source"] for m in record["members"])
     for member in record["members"]:
         assert member["state"] == service.MEMBER_TO_CALCULATE, member["message"]
         assert member["plan"]["plan_digest"].startswith("sha256:")
@@ -801,15 +875,41 @@ def test_a_member_with_another_potcar_is_excluded_and_listed(store):
     assert excluded["reasons"] == ["POTCAR Cu for Cu, the standard is Cu_pv"]
 
 
-def test_a_later_group_reuses_matching_statics(store):
+def test_a_later_group_reuses_statics_of_the_same_mp_id_and_settings(store):
+    """Policy 2 (28 Dec 2026): reuse only for the same MP material ID and settings_key; the BMD
+    compound (no MP ID) is never reused. History: up to v1.11.0 (feb3628) every member, the BMD
+    compound included, was reused on a StructureMatcher match."""
+
     first = _create(store)
     _run_to_completion(store, first)
     second = store.read(_create(store))
-    states = {m["formula"]: m["state"] for m in second["members"]}
+    states = {m["key"]: m["state"] for m in second["members"]}
+    assert states.pop("bmd") == service.MEMBER_TO_CALCULATE
     assert set(states.values()) == {service.MEMBER_REUSE}
-    reused = second["members"][0]
-    assert reused["reused_from"]["group_id"] == first
-    assert reused["output_dir"] == "/bmd-db/guest/flows/pd_bmd"
+    earlier = {m["key"]: m for m in store.read(first)["members"]}
+    for member in second["members"][1:]:
+        assert member["reused_from"]["group_id"] == first
+        assert member["reused_from"]["matched_on"] == {"material_id": member["source"]["material_id"],
+                                                       "settings_key": member["plan"]["settings_key"]}
+        assert earlier[member["reused_from"]["member_key"]]["source"]["material_id"] == member["source"]["material_id"]
+
+
+def test_a_different_structure_with_the_same_mp_id_is_still_reused_and_another_id_is_not(store):
+    """BMD does not look at structures for reuse: the MP ID and settings decide."""
+
+    first = _create(store)
+    _run_to_completion(store, first)
+
+    def renumbered(elements):
+        fetched = _mp_fetch(elements)
+        fetched["candidates"][0].material_id = "mp-99999"  # Au under another ID
+        return fetched
+
+    second = store.read(service.create_group("4242", store=store, load_source=lambda job: _source(),
+                                             mp_fetch=renumbered, mp_match=_mp_match))
+    states = {m["source"].get("material_id"): m["state"] for m in second["members"][1:]}
+    assert states.pop("mp-99999") == service.MEMBER_TO_CALCULATE
+    assert set(states.values()) == {service.MEMBER_REUSE}
 
 
 def test_a_failed_static_completes_the_group_without_it(store):
@@ -1044,6 +1144,26 @@ def test_review_page_shows_members_cost_and_confirmation(client, store):
     assert "data-phase-diagram-cost" in html and "4 new statics" in html
     assert f'action="/phase-diagram/{group_id}/confirm"' in html
     assert "data-phase-diagram-gas-label" not in html
+
+
+def test_review_page_states_mp_matching_and_still_reads_policy_1_groups(client, store):
+    group_id = _create(store)
+    html = client.get(f"/phase-diagram/{group_id}").text
+    assert "MP's material IDs as MP returns them (no merging by BMD)" in html
+    assert "mp-api 0.46.5, find_structure; ltol 0.2, stol 0.3, angle_tol 5.0°" in html
+    assert "<span data-phase-diagram-target-match>MP&#39;s structure search matched mp-522</span>" in html
+
+    def as_policy_1(record):  # a group recorded up to v1.11.0 (feb3628)
+        mp = record["materials_project"]
+        mp.pop("selection_policy")
+        mp.pop("target_match")
+        mp["candidates_after_dedup"] = 4
+        record["members"][1]["source"]["merged_ids"] = ["mp-2"]
+
+    store.update(group_id, as_policy_1)
+    old = client.get(f"/phase-diagram/{group_id}").text
+    assert "4 after removing duplicates" in old and "duplicates merged: mp-2" in old
+    assert "data-phase-diagram-target-match" not in old
 
 
 def test_confirm_then_refresh_routes(client, store):
