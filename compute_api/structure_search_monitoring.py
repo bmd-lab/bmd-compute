@@ -590,13 +590,21 @@ def build_observation(power: Mapping[str, Any], *, record, principal: str) -> di
         blocked = "job_binding_not_established"
     elif identity["status"] == "not_reported":
         blocked = "job_not_reported"
-    elif identity["status"] not in ("verified", "partial") or not answered:
+    elif identity["status"] not in ("verified", "partial", "unverified") or not answered:
         blocked = "identity_not_established"
     elif not settled["settled"]:
         blocked = "not_terminal" if not scheduler["terminal_reported"] else "terminal_settling"
     else:
+        # An ``unverified`` identity (clocks not comparable, or name or directory not reported) no
+        # longer blocks: the state is derived and shown with the reason (audit item 29, 28 Dec 2026;
+        # up to v1.11.0, feb3628, it blocked for ever). Results are read from the attempt's own
+        # recorded run directory, never from anything found by job ID. ``contradicted`` still blocks.
         blocked = None
         derived = classify_job(scheduler["accounting_state"], document, attempt_id=attempt_id)["state"]
+    if identity["status"] == "unverified":
+        times = identity.get("times") or {}
+        identity["unverified_reason"] = (times.get("reason") if times.get("status") == "unverified"
+                                         else "name or directory not reported")
     return {
         "schema": OBSERVATION_SCHEMA,
         "schema_version": OBSERVATION_SCHEMA_VERSION,
@@ -679,7 +687,7 @@ def _summary(observation: Mapping[str, Any], sequence: int, sha256: str) -> dict
             "state", "source", "queue_state", "accounting_state", "terminal_reported", "settled", "reason",
             "remaining_s", "exit_code", "submit", "start", "end", "time_zone")},
         "identity": {key: observation["identity"].get(key) for key in ("status", "binding", "problems", "notes",
-                                                                      "other_jobs", "times")},
+                                                                      "other_jobs", "times", "unverified_reason")},
         "execution": {key: execution.get(key) for key in (
             "source", "present", "read_error", "sha256", "outcome", "master_exit_status", "finished_at",
             "job_started", "heartbeat_age_s")},
@@ -729,6 +737,7 @@ def _apply(record: dict, observation: Mapping[str, Any], sequence: int, sha256: 
                 "end": scheduler.get("end"), "execution_outcome": observation["execution"].get("outcome"),
                 "master_exit_status": observation["execution"].get("master_exit_status"),
                 "identity": observation["identity"]["status"], "binding": observation["identity"].get("binding"),
+                "identity_unverified_reason": observation["identity"].get("unverified_reason"),
             }
             if cancelling:
                 ended = scheduler.get("accounting_state")

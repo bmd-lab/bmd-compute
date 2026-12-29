@@ -299,9 +299,15 @@ def _finalists_paragraph(finalists: dict | None, finalist_evidence: dict | None,
     return " ".join(sentences)
 
 
+_ENDED_AS = {"SEARCH_FAILED": "failed", "SEARCH_CANCELLED": "was cancelled", "SEARCH_TIMED_OUT": "reached its walltime"}
+
+
 def build_search_methods(plan: dict | None, search_evidence: dict | None = None, finalists: dict | None = None,
-                         finalist_evidence: dict | None = None) -> dict:
-    """The Methods section of one completed structure search.
+                         finalist_evidence: dict | None = None, *, search_state: str | None = None) -> dict:
+    """The Methods section of one ended structure search.
+
+    ``search_state``: the search's terminal state. A search that did not complete is described as
+    such, and the candidates as those USPEX evaluated before it ended (item 31, 28 Dec 2026).
 
     ``plan``: the frozen plan record. ``search_evidence``: ``search_evidence.collect_search_evidence``.
     ``finalists``: the finalists record (``structure_search_browser_finalists``). ``finalist_evidence``:
@@ -311,7 +317,11 @@ def build_search_methods(plan: dict | None, search_evidence: dict | None = None,
     if not isinstance(plan, dict) or not plan.get("search"):
         return unavailable_methods(SUBJECT, "The search plan could not be read.")
     citations, notes = Citations(load_registry()), [PROVISIONAL_NOTE]
-    paragraphs = [_search_paragraph(plan, citations, notes)]
+    first = _search_paragraph(plan, citations, notes)
+    if search_state in _ENDED_AS:
+        first = (f"{first} The search did not complete: it {_ENDED_AS[search_state]} "
+                 f"({search_state}), and the candidates are those USPEX evaluated before it ended.")
+    paragraphs = [first]
     ladder = _ladder_paragraph(plan, search_evidence, citations, notes)
     if ladder:
         paragraphs.append(ladder)

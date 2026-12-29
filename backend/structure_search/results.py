@@ -114,10 +114,6 @@ KEPT_BEST_ORIGIN = "keptBest"
 # (Fd-3m) for symprec >= 0.05; 0.1 is a provisional default, not BMD policy.
 SYMMETRY_SYMPREC = 0.1
 
-# Safety limit so a damaged or unexpected file cannot make the parser read
-# gigabytes on a login node. Not a scientific setting.
-MAX_FILE_BYTES = 256 * 1024 * 1024
-
 # --- Format definitions (see module docstring) -------------------------------
 
 # Canonical field -> header names that map to it (compared lower-cased).
@@ -227,17 +223,13 @@ def _read_lines(path: str) -> tuple[list[str], bool] | None:
     Return ``(lines, ends_with_newline)``, or None if the file does not exist.
     """
 
+    # Read whole: USPEX's own tables are never capped by BMD (audit item 21,
+    # 28 Dec 2026; up to v1.11.0, feb3628, a file over 256 MiB refused the summary).
     try:
-        size = os.path.getsize(path)
+        with open(path, "rb") as handle:
+            data = handle.read()
     except OSError:
         return None
-    if size > MAX_FILE_BYTES:
-        raise USPEXResultsError(
-            f"{path} is {size} bytes, larger than the {MAX_FILE_BYTES}-byte "
-            "safety limit for USPEX result files."
-        )
-    with open(path, "rb") as handle:
-        data = handle.read(MAX_FILE_BYTES + 1)
     text = data.decode("utf-8", errors="replace")
     ends_with_newline = text.endswith("\n")
     lines = [line.rstrip("\r") for line in text.split("\n")]

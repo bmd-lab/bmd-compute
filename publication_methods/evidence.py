@@ -6,9 +6,9 @@ POWER runtime record ``runtime_environment.json``, for band structures the start
 k-point labels of ``KPOINTS`` (evidence for the band-path convention) and, for phonons, the header, supercell and
 displacements of ``phonopy.yaml`` and the header of one displacement force calculation.
 
-Standard library only and self-contained: the results service appends this file's source to the
-remote result parser (``backend.results.remote_result_parser_source``) so it runs on POWER in the
-same pass as the result parse, also for runs prepared before it existed. Nothing is written. A file
+Standard library only and self-contained: ``publication_methods.context`` sends this file's source to
+POWER as one read-only command, which prints the evidence in sections (one for the run and one for
+each stage), so it also runs for runs prepared before it existed. Nothing is written. A file
 that is missing or unreadable is reported in the evidence, never replaced by an assumed value.
 """
 
@@ -23,11 +23,11 @@ METHODS_EVIDENCE_SCHEMA = "bmd_compute.methods_evidence"
 METHODS_EVIDENCE_SCHEMA_VERSION = 1
 METHODS_PHONON_FORCE_DIR = _methods_re.compile(r"^phonon_static_(\d+)_of_(\d+)$")
 METHODS_PHONON_SEARCH_DEPTH = 3
-METHODS_MAX_TEXT = 200
 
 
 def _methods_text(value):
-    return None if value is None else str(value).strip()[:METHODS_MAX_TEXT]
+    # No truncation (R25, 28 Dec 2026; up to v1.11.0, feb3628, 200 characters).
+    return None if value is None else str(value).strip()
 
 
 def _methods_value(element):
@@ -145,8 +145,6 @@ def _methods_initial_structure(tags, names):
     return any(tag == "structure" and name == "initialpos" for tag, name in zip(tags, names))
 
 
-METHODS_KPOINTS_MAX_BYTES = 4 * 1024 * 1024
-METHODS_MAX_LABELS = 200
 
 
 def methods_kpoints_labels(stage_dir):
@@ -166,10 +164,8 @@ def methods_kpoints_labels(stage_dir):
     try:
         opener = _methods_gzip.open if path.endswith(".gz") else open
         with opener(path, "rb") as handle:
-            data = handle.read(METHODS_KPOINTS_MAX_BYTES + 1)
-        if len(data) > METHODS_KPOINTS_MAX_BYTES:
-            evidence["problem"] = "KPOINTS is unexpectedly large"
-            return evidence
+            # Read whole (R22, 28 Dec 2026; up to v1.11.0, feb3628, refused above 4 MiB).
+            data = handle.read()
         lines = data.decode("utf-8", errors="replace").splitlines()
     except (OSError, EOFError) as exc:
         evidence["problem"] = f"KPOINTS could not be read: {type(exc).__name__}"
@@ -187,7 +183,7 @@ def methods_kpoints_labels(stage_dir):
         if label and label != "None":
             labels.add(_methods_text(label))
     evidence.update(available=bool(labels), style="line" if style == "l" else "explicit",
-                    labels=sorted(labels)[:METHODS_MAX_LABELS])
+                    labels=sorted(labels))  # every label (R24; up to v1.11.0, the first 200)
     if not labels:
         evidence["problem"] = "KPOINTS has no k-point labels"
     return evidence
@@ -345,32 +341,34 @@ def methods_phonon_force_vasprun(stage_dir):
     return (found[0][2] if found else None), len(found), ({total for _, total, _ in found} if found else set())
 
 
-def collect_methods_evidence(context):
-    """The Methods evidence of one run. ``context``: ``run_dir``, ``stages`` (index, stage_type, theory,
-    modifiers, dir) and optionally ``phonopy_yaml``. Never raises for missing or unreadable files."""
+def methods_stage_evidence(stage):
+    """The Methods evidence of one stage (index, stage_type, theory, modifiers, dir). Never raises for
+    missing or unreadable files."""
+
+    entry = {key: stage.get(key) for key in ("index", "stage_type", "theory", "modifiers")}
+    directory = str(stage.get("dir") or "")
+    if stage.get("stage_type") == "phonon_forces":
+        path, count, totals = methods_phonon_force_vasprun(directory) if directory else (None, 0, set())
+        entry["vasp"] = methods_vasprun_header(path) if path else {"available": False,
+                                                           "problem": "no displacement force calculation found"}
+        entry["force_calculations"] = count
+        entry["force_calculations_declared"] = sorted(totals)
+    elif stage.get("stage_type") == "band_structure":
+        entry["vasp"] = methods_vasprun_header(_methods_os.path.join(directory, "vasprun.xml"), with_structure=True)
+        entry["kpoints_labels"] = methods_kpoints_labels(directory) if directory else \
+            {"source": "KPOINTS", "available": False, "problem": "no stage directory"}
+    else:
+        entry["vasp"] = methods_vasprun_header(_methods_os.path.join(directory, "vasprun.xml"))
+    return entry
+
+
+def methods_run_evidence(context):
+    """The Methods evidence of the run itself: schema, runtime record and Phonopy outputs (no stages)."""
 
     run_dir = str(context.get("run_dir") or "")
-    stages = []
-    for stage in context.get("stages") or []:
-        entry = {key: stage.get(key) for key in ("index", "stage_type", "theory", "modifiers")}
-        directory = str(stage.get("dir") or "")
-        if stage.get("stage_type") == "phonon_forces":
-            path, count, totals = methods_phonon_force_vasprun(directory) if directory else (None, 0, set())
-            entry["vasp"] = methods_vasprun_header(path) if path else {"available": False,
-                                                               "problem": "no displacement force calculation found"}
-            entry["force_calculations"] = count
-            entry["force_calculations_declared"] = sorted(totals)
-        elif stage.get("stage_type") == "band_structure":
-            entry["vasp"] = methods_vasprun_header(_methods_os.path.join(directory, "vasprun.xml"), with_structure=True)
-            entry["kpoints_labels"] = methods_kpoints_labels(directory) if directory else \
-                {"source": "KPOINTS", "available": False, "problem": "no stage directory"}
-        else:
-            entry["vasp"] = methods_vasprun_header(_methods_os.path.join(directory, "vasprun.xml"))
-        stages.append(entry)
     evidence = {
         "schema": METHODS_EVIDENCE_SCHEMA,
         "schema_version": METHODS_EVIDENCE_SCHEMA_VERSION,
-        "stages": stages,
         "runtime": methods_runtime_evidence(_methods_os.path.join(run_dir, "runtime_environment.json")) if run_dir else
         {"available": False, "problem": "no run directory"},
     }
@@ -379,3 +377,33 @@ def collect_methods_evidence(context):
     if context.get("phonon_dos"):
         evidence["phonon_dos"] = methods_phonon_dos_evidence(context["phonon_dos"])
     return evidence
+
+
+def collect_methods_evidence(context):
+    """The Methods evidence of one run. ``context``: ``run_dir``, ``stages`` (index, stage_type, theory,
+    modifiers, dir) and optionally ``phonopy_yaml``. Never raises for missing or unreadable files."""
+
+    evidence = methods_run_evidence(context)
+    evidence["stages"] = [methods_stage_evidence(stage) for stage in context.get("stages") or []]
+    return evidence
+
+
+def methods_emit_section(name, payload, start, end):
+    """Print one section of evidence and flush it, so that each reaches the reader as it is ready."""
+
+    print(start + " " + name)
+    print(_methods_json.dumps(payload, separators=(",", ":"), allow_nan=False))
+    print(end, flush=True)
+
+
+def methods_evidence_section_names(context, prefix=""):
+    return [prefix + "run"] + [prefix + "stage:" + str(stage.get("index")) for stage in context.get("stages") or []]
+
+
+def methods_emit_evidence_sections(context, start, end, prefix=""):
+    """The evidence of one run: one section for the run and one for each stage (item 31: no cap on the
+    collector's output; the reader waits only while sections keep arriving)."""
+
+    methods_emit_section(prefix + "run", methods_run_evidence(context), start, end)
+    for stage in context.get("stages") or []:
+        methods_emit_section(prefix + "stage:" + str(stage.get("index")), methods_stage_evidence(stage), start, end)

@@ -224,8 +224,8 @@ def refresh_with_state(monkeypatch, *, state_summary):
     monkeypatch.setattr(main, "monitor_submitted_job", fake_monitor)
     monkeypatch.setattr(
         main,
-        "load_results_for_completed_job",
-        expensive("load_results_for_completed_job"),
+        "load_results_for_ended_job",
+        expensive("load_results_for_ended_job"),
     )
 
     response = main.refresh_monitoring(
@@ -305,7 +305,7 @@ def test_completed_monitor_is_monitoring_only_and_shows_load_results(monkeypatch
         )
 
     monkeypatch.setattr(main, "monitor_submitted_job", fake_monitor)
-    monkeypatch.setattr(main, "load_results_for_completed_job", fail_results)
+    monkeypatch.setattr(main, "load_results_for_ended_job", fail_results)
 
     response = main.refresh_monitoring(
         request(),
@@ -346,7 +346,7 @@ def test_home_does_not_touch_results_loading(monkeypatch):
     def slow_results(*args, **kwargs):
         raise AssertionError("GET / should not wait for results work")
 
-    monkeypatch.setattr(main, "load_results_for_completed_job", slow_results)
+    monkeypatch.setattr(main, "load_results_for_ended_job", slow_results)
     response = main.home(
         Request(
             {
@@ -368,7 +368,7 @@ def test_initial_page_structure_input_is_expanded(monkeypatch):
     def slow_results(*args, **kwargs):
         raise AssertionError("the first pages should not wait for results work")
 
-    monkeypatch.setattr(main, "load_results_for_completed_job", slow_results)
+    monkeypatch.setattr(main, "load_results_for_ended_job", slow_results)
 
     response = main.calculate(
         Request(
@@ -484,7 +484,7 @@ def test_resume_restores_completed_monitoring_without_synchronous_results(monkey
         raise AssertionError("Resume should not synchronously load completed results")
 
     monkeypatch.setattr(main, "monitor_job", fake_monitor)
-    monkeypatch.setattr(main, "load_results_for_completed_job", slow_results)
+    monkeypatch.setattr(main, "load_results_for_ended_job", slow_results)
 
     response = main.resume_existing_calculation(
         resume_request(),
@@ -526,7 +526,7 @@ def test_resume_load_results_button_explicitly_loads_completed_results(monkeypat
         }
 
     monkeypatch.setattr(main, "monitor_job", fake_monitor)
-    monkeypatch.setattr(main, "load_results_for_completed_job", fake_results)
+    monkeypatch.setattr(main, "load_results_for_ended_job", fake_results)
 
     response = main.resume_existing_calculation(
         resume_request(),

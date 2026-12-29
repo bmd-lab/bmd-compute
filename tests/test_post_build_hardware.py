@@ -346,7 +346,8 @@ def _walltime_text(value: str) -> str:
 
     source = Path("templates/index.html").read_text(encoding="utf-8")
     start = source.index("{% macro walltime_text")
-    end = source.index("{%- endmacro %}") + len("{%- endmacro %}")
+    # The end of this macro, not of the first macro in the file (b0d8c7b added earlier ones).
+    end = source.index("{%- endmacro %}", start) + len("{%- endmacro %}")
     return Environment().from_string(source[start:end] + "{{ walltime_text(v) }}").render(v=value)
 
 

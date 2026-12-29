@@ -505,7 +505,9 @@ def test_remote_evidence_script_runs_standalone_and_reads_the_run(tmp_path):
     # Isolated interpreter, no repository on the path: exactly what POWER receives.
     run = subprocess.run([sys.executable, "-I", str(script)], capture_output=True, text=True, cwd=tmp_path, timeout=60)
     assert run.returncode == 0, run.stderr
-    evidence = evidence_from_stdout(run.stdout)
+    # One section for the run and one for each stage (item 31: no cap on the collector's output).
+    assert run.stdout.count("__BMD_RESULTS_SECTION__ ") == 1 + len(context["stages"])
+    evidence = evidence_from_stdout(run.stdout, context)
     assert evidence["phonopy"]["version"] == "4.8.1"
     assert evidence == json.loads(json.dumps(ev.collect_methods_evidence(context)))
 
@@ -524,6 +526,11 @@ def test_methods_context_for_the_recorded_stage_directories():
     assert [s["dir"] for s in context["stages"]] == ["/elsewhere/stage_01", "/bmd/run/stage_02", "/bmd/run/stage_03"]
     assert [s["stage_type"] for s in context["stages"]] == ["relax", "relax", "phonon_forces"]
     assert context["phonopy_yaml"] == "/bmd/run/stage_03/g/phonopy.yaml"
+    # Only the stages that returned a VASP result are read (item 31); Phonopy outputs only with
+    # the phonon stage.
+    described = methods_context(location, None, {1, 2})
+    assert [s["index"] for s in described["stages"]] == [1, 2] and "phonopy_yaml" not in described
+    assert methods_context(location, None, set()) is None
 
 
 def test_with_methods_never_breaks_a_result(monkeypatch):
@@ -542,6 +549,84 @@ def test_with_methods_never_breaks_a_result(monkeypatch):
     assert with_methods(result, {"job_id": "1"}) == {"status": "success", "run_dir": "/r", "final_energy_ev": -1.0}
 
 
+def test_an_ended_job_gets_methods_for_the_stages_that_returned_a_result(tmp_path, monkeypatch):
+    """Item 31 (28 Dec 2026): Methods for every result an ended job returned, the job's state in the
+    text, finished stages only; up to v1.11.0 (feb3628), successful results only."""
+
+    import publication_methods.context as context_module
+
+    context = write_si_phonon_run(tmp_path)
+    evidence = ev.collect_methods_evidence({**context, "stages": context["stages"][:1]})
+    asked = []
+
+    def collect(monitoring, spec, **kwargs):
+        asked.append(kwargs["described"])
+        return evidence
+
+    monkeypatch.setattr(context_module, "collect_evidence", collect)
+    clear_methods_cache()
+    statement = "VASP did not converge this stage (electronic: NELM reached); no result is provided"
+    result = {"status": "no_result", "run_dir": "/r", "job_state": "TIMEOUT", "stage_execution": {"stages": [
+        {"stage": 1, "stage_type": "relax", "outcome": {"status": "converged"}},
+        {"stage": 2, "stage_type": "static", "outcome": {"status": "not_converged", "statement": statement}},
+        {"stage": 3, "stage_type": "phonon_forces",
+         "outcome": {"status": "not_finished", "reason": "vasprun.xml not written"}}]}}
+    methods = with_methods(result, {"job_id": "7"})["methods"]
+    assert asked == [{1}]
+    assert methods["paragraphs"][-1] == (
+        "The job did not complete: it reached its walltime (TIMEOUT); only the stages that returned a VASP "
+        f"result are described. Stage 2 (static): {statement}. Stage 3 (phonon force) did not finish "
+        "(vasprun.xml not written) and is not described.")
+    assert "Phonopy" not in methods["text"]
+
+
+def test_a_stage_returned_without_a_convergence_assessment_is_flagged_for_review(tmp_path):
+    context = write_si_phonon_run(tmp_path)
+    evidence = ev.collect_methods_evidence({**context, "stages": context["stages"][:1]})
+    result = {"status": "success", "job_state": "COMPLETED", "stage_execution": {"stages": [
+        {"stage": 1, "stage_type": "relax", "outcome": {"status": "not_assessed", "convergence_assessment": {
+            "status": "not_assessed", "defect": True, "reason": "converged_ionic not reported"}}}]}}
+    methods = build_methods(evidence, result=result)
+    assert methods["status"] == "review"
+    assert "Stage 1 (geometry optimisation): Convergence not assessed (BMD defect): converged_ionic not reported." \
+        in methods["notes"]
+    assert "did not complete" not in methods["text"]
+
+
+def test_described_stages_follow_each_stage_outcome():
+    from publication_methods.render import described_stages
+
+    assert described_stages({"status": "success"}) is None
+    assert described_stages({"status": "no_result", "outcome": {"status": "not_converged"}}) == set()
+    stages = [{"stage": i, "outcome": {"status": status}} for i, status in
+              enumerate(("converged", "not_assessed", "not_converged", "not_finished"), start=1)]
+    assert described_stages({"status": "no_result", "stage_execution": {"stages": stages}}) == {1, 2}
+
+
+def test_a_result_still_being_read_gets_no_methods_yet(monkeypatch):
+    import publication_methods.context as context_module
+
+    monkeypatch.setattr(context_module, "collect_evidence", lambda *a, **k: pytest.fail("read"))
+    partial = {"status": "no_result", "run_dir": "/r", "not_parsed": [{"section": "stage:2"}]}
+    assert with_methods(partial, {"job_id": "1"}) is partial
+
+
+def test_the_evidence_reader_names_the_sections_that_did_not_arrive(tmp_path):
+    from backend.remote import RemoteCommandResult
+    from publication_methods.context import EVIDENCE_SILENCE_S, _stopped, received_sections
+
+    context = write_si_phonon_run(tmp_path)
+    full = ""
+    for name in ev.methods_evidence_section_names(context):
+        full += f"__BMD_RESULTS_SECTION__ {name}\n{{}}\n__BMD_RESULTS_SECTION_END__\n"
+    cut = full[:full.index("__BMD_RESULTS_SECTION__ stage:2")]
+    silent = RemoteCommandResult(command="evidence", returncode=-1, stdout=cut, metadata={"silence_timeout": True})
+    with pytest.raises(RuntimeError, match=rf"did not return stage:2, stage:3 \(no output for {EVIDENCE_SILENCE_S} s\)"):
+        received_sections(cut, ev.methods_evidence_section_names(context), stopped=_stopped(silent))
+    assert set(received_sections(full, ev.methods_evidence_section_names(context), stopped="")) == \
+        {"run", "stage:1", "stage:2", "stage:3"}
+
+
 def test_completed_phonon_result_carries_its_methods_section(tmp_path):
     """Results load unchanged; one extra read-only command reads the evidence and the Methods text is added."""
 
@@ -551,7 +636,7 @@ def test_completed_phonon_result_carries_its_methods_section(tmp_path):
     import test_results as result_cases
 
     from backend.remote import RemoteCommandResult
-    from backend.results import clear_results_cache, load_results_for_completed_job
+    from backend.results import clear_results_cache, load_results_for_ended_job
 
     context = write_si_phonon_run(tmp_path)
     run_dir = context["run_dir"]
@@ -583,7 +668,7 @@ def test_completed_phonon_result_carries_its_methods_section(tmp_path):
 
     clear_results_cache()
     clear_methods_cache()
-    plain = load_results_for_completed_job(result_cases.monitoring_success, submission_spec=spec,
+    plain = load_results_for_ended_job(result_cases.monitoring_success, submission_spec=spec,
                                            runner_factory=lambda: Runner(), cache=False)
     assert "methods" not in plain and len(sources) == 1
     result = with_methods(plain, result_cases.monitoring_success, spec, runner_factory=lambda: Runner())
@@ -639,7 +724,7 @@ def test_the_methods_package_stays_outside_the_runtime_package():
 
     manifest = build_runtime_package_manifest()
     assert not any("methods" in path for path in manifest)
-    # The runtime package after finalist selection policy 2 (28 Dec 2026, no BMD grouping); 5b3b2c4b… after
+    # The runtime package after the contained read streamed its file under a silence limit (R21, 28 Dec 2026; ``secure_remote_read``, ``paramiko_remote``); 11c269ef… after the success-only results gate removed (R1, 28 Dec 2026; ``results``); 07b632be… after results of ended jobs were read stage by stage by VASP's own verdict, in sections (item 1, 28 Dec 2026; ``remote_result_parser``); 92ea28c9… after non-finite phonon values dropped point by point (audit item 14, 28 Dec 2026; ``remote_result_parser``); 79b8ea7f… after no caps on USPEX tables or Custodian corrections (audit items 16 and 21, 28 Dec 2026; ``structure_search.results``, ``remote_result_parser``); ae89a222… after finalist selection policy 2 (28 Dec 2026, no BMD grouping); 5b3b2c4b… after
     # "BMD returns results; only VASP decides" (28 Dec 2026); 214900dd… after
     # the geometry-convergence removal and the common VASP settings (v2.0.0);
     # e00422b4… after USPEX PR D (the MP24 search ladder) and its review; fa04caa3… before the review,
@@ -649,7 +734,7 @@ def test_the_methods_package_stays_outside_the_runtime_package():
     # was main's before the switch; v1.11.0 (feb3628) reproduces 594603c9… (history in
     # test_machine_api_structure_search_monitoring.test_the_runtime_package_is_the_reviewed_one).
     assert runtime_package_manifest_digest(manifest) == (
-        "ae89a2229b227fbe99b23d59117521127835442465a376d1b8cba87f95945c63")
+        "0b9d95f1f27ee3680e918a38b9429ac3e07455dcbca8d4c700c783200254bb20")
     for path in (ROOT / "backend").rglob("*.py"):
         assert "publication_methods" not in path.read_text(encoding="utf-8"), path
 
@@ -833,3 +918,17 @@ def test_a_v111_geometry_the_check_did_not_accept_is_described_by_its_probe_valu
     assert "limit" not in sentence and "accept" not in sentence
     accepted = convergence_sentence(SI_CONVERGENCE, [])
     assert "acceptance limits" in accepted
+
+
+def test_kpoints_labels_are_read_whole_and_never_truncated(tmp_path):
+    """R22, R24, R25 (28 Dec 2026): KPOINTS read whole, every label, no label shortened (up to
+    v1.11.0, feb3628: refused above 4 MiB, the first 200 labels, 200 characters)."""
+
+    long_label = "L" * 250
+    rows = [f"0.0 0.0 {i % 1000 / 1000:.3f} 0 P{i % 250:03d}" for i in range(200_000)]
+    text = "\n".join(["labelled path", str(len(rows) + 1), "Reciprocal", *rows, f"0.5 0.5 0.5 0 {long_label}"]) + "\n"
+    assert len(text.encode()) > 4 * 1024 * 1024
+    (tmp_path / "KPOINTS").write_text(text, encoding="utf-8")
+    evidence = ev.methods_kpoints_labels(str(tmp_path))
+    assert evidence["available"] is True and evidence["style"] == "explicit"
+    assert len(evidence["labels"]) == 251 and long_label in evidence["labels"]

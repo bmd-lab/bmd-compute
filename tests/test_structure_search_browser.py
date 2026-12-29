@@ -205,10 +205,40 @@ def test_cancelling_needs_the_confirmation_box(site, state_dir, cluster):
     assert search_record(state_dir, attempt_id)["state"] in ("CANCEL_REQUESTED", "SEARCH_CANCELLED")
 
 
-def test_results_are_refused_before_the_search_completes(site, state_dir, cluster):
+def test_results_are_refused_while_the_search_runs(site, state_dir, cluster):
+    # USPEX is still writing its tables. (v1.11.0, feb3628: refused until SEARCH_COMPLETED, "not_completed".)
     attempt_id = submitted_search(site, cluster)
     response = site.post(f"/structure-searches/{attempt_id}/results", follow_redirects=False)
-    assert response.status_code == 409 and 'data-structure-search-error="not_completed"' in response.text
+    assert response.status_code == 409 and 'data-structure-search-error="not_ended"' in response.text
+
+
+@pytest.mark.parametrize("state", ["SEARCH_CANCELLED", "SEARCH_TIMED_OUT", "SEARCH_FAILED"])
+def test_a_search_that_did_not_complete_returns_its_evaluated_candidates_marked(site, state_dir, cluster, state):
+    # Item 1 and Q2 (28 Dec 2026): fetched in every terminal state, marked, and finalists planned with the
+    # search's state in their origin (v1.11.0, feb3628: "not_completed", nothing returned).
+    from compute_api import structure_search_browser_finalists as finalists_browser
+
+    attempt_id = submitted_search(site, cluster)
+    record = search_record(state_dir, attempt_id)
+    record["state"] = state
+    write_search_record(state_dir, record)
+    results = cluster.at(f"{WORKSPACE}/{record['staging']['run_name']}") / "search" / "results1"
+    results.mkdir(parents=True, exist_ok=True)
+    (results / "Individuals").write_text(INDIVIDUALS)
+    (results / "Parameters.txt").write_text("% atomType\nSi\n% EndAtomType\n")
+    (results / "gatheredPOSCARS").write_text(GATHERED)
+    page = site.get(f"/structure-searches/{attempt_id}").text
+    assert "data-structure-search-fetch-results" in page
+    response = site.post(f"/structure-searches/{attempt_id}/results", follow_redirects=False)
+    assert response.status_code == 303, response.text
+    document = browser.read_results(attempt_id)
+    assert document["search_state"] == state
+    assert [c["id"] for c in document["summary"]["candidates"]] == [2, 1]
+    page = site.get(f"/structure-searches/{attempt_id}").text
+    assert f'data-structure-search-results-state="{state}"' in page
+    assert "these are the candidates USPEX evaluated before it ended" in page
+    fin = finalists_browser.read(attempt_id)
+    assert fin["members"] and all(m["origin"]["search_state"] == state for m in fin["members"])
 
 
 INDIVIDUALS = (
@@ -251,6 +281,91 @@ def test_a_completed_search_shows_its_ranked_candidates(site, state_dir, cluster
     assert json.loads((browser.BrowserSearchStore.from_environment().results_dir / attempt_id
                        / "summary.json").read_text())["files"] == ["results1/Individuals", "results1/Parameters.txt",
                                                                      "results1/gatheredPOSCARS"]
+
+
+def test_every_results_folder_and_every_file_size_is_fetched(site, state_dir, cluster):
+    # Audit items 19 and 20 (28 Dec 2026): every results<N>/ folder and no per-file cap
+    # (v1.11.0, feb3628: at most 10 folders, and a file over 16 MiB refused the whole fetch).
+    attempt_id = submitted_search(site, cluster)
+    record = search_record(state_dir, attempt_id)
+    record["state"] = "SEARCH_COMPLETED"
+    write_search_record(state_dir, record)
+    search = cluster.at(f"{WORKSPACE}/{record['staging']['run_name']}") / "search"
+    for index in range(1, 12):
+        folder = search / f"results{index}"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "Individuals").write_text(INDIVIDUALS)
+        (folder / "Parameters.txt").write_text("% atomType\nSi\n% EndAtomType\n")
+        (folder / "gatheredPOSCARS").write_text(GATHERED)
+    large = "% atomType\nSi\n% EndAtomType\n" + "\n" * (17 * 1024 * 1024)
+    (search / "results11" / "Parameters.txt").write_text(large)
+    response = site.post(f"/structure-searches/{attempt_id}/results", follow_redirects=False)
+    assert response.status_code == 303, response.text
+    document = browser.read_results(attempt_id)
+    assert "results11/Parameters.txt" in document["files"] and document["unreadable"] == []
+    assert document["summary"]["results_folders"] == [f"results{index}" for index in range(1, 12)]
+    local = browser.BrowserSearchStore.from_environment().results_dir / attempt_id / "search"
+    assert (local / "results11" / "Parameters.txt").stat().st_size == len(large)
+
+
+def test_a_file_that_cannot_be_read_safely_is_listed_and_the_rest_returned(site, state_dir, cluster):
+    # Audit item 20: one unreadable file no longer refuses the fetch (v1.11.0: results_unreadable, 503).
+    attempt_id = submitted_search(site, cluster)
+    record = search_record(state_dir, attempt_id)
+    record["state"] = "SEARCH_COMPLETED"
+    write_search_record(state_dir, record)
+    results = cluster.at(f"{WORKSPACE}/{record['staging']['run_name']}") / "search" / "results1"
+    results.mkdir(parents=True, exist_ok=True)
+    (results / "Individuals").write_text(INDIVIDUALS)
+    (results / "Parameters.txt").write_text("% atomType\nSi\n% EndAtomType\n")
+    (results / "gatheredPOSCARS").write_text(GATHERED)
+    (results / "BESTIndividuals").mkdir()  # not a regular file
+    response = site.post(f"/structure-searches/{attempt_id}/results", follow_redirects=False)
+    assert response.status_code == 303, response.text
+    document = browser.read_results(attempt_id)
+    assert document["unreadable"] == [{"file": "results1/BESTIndividuals", "reason": "not_regular"}]
+    assert [c["id"] for c in document["summary"]["candidates"]] == [2, 1]
+    page = site.get(f"/structure-searches/{attempt_id}").text
+    assert "Not fetched (could not be read safely): results1/BESTIndividuals (not_regular)" in page
+
+
+def test_every_ranked_candidate_is_on_the_page_50_to_a_page(site, state_dir, cluster):
+    # Audit item 18: all candidates, paginated (v1.11.0, feb3628: the first 20 only).
+    attempt_id = submitted_search(site, cluster)
+    record = search_record(state_dir, attempt_id)
+    record["state"] = "SEARCH_COMPLETED"
+    write_search_record(state_dir, record)
+    rows = "".join(
+        f"         1      {n:3d}             [2]    {-10.0 - n / 1000:.3f}        40.000             1    Random        []"
+        "          0.000          0.000           0.000     1.000     1.000\n" for n in range(1, 61))
+    gathered = "".join(
+        f"number={n}, energy=-10.0, e_above_hull=0.0, opt_property=0.0\n1.0\n3.0 0.0 0.0\n0.0 3.0 0.0\n0.0 0.0 4.4\n"
+        "Si\n2\nDirect\n0.0 0.0 0.0\n0.25 0.25 0.25\n" for n in range(1, 61))
+    results = cluster.at(f"{WORKSPACE}/{record['staging']['run_name']}") / "search" / "results1"
+    results.mkdir(parents=True, exist_ok=True)
+    (results / "Individuals").write_text(INDIVIDUALS.splitlines(keepends=True)[0] + rows)
+    (results / "Parameters.txt").write_text("% atomType\nSi\n% EndAtomType\n")
+    (results / "gatheredPOSCARS").write_text(gathered)
+    assert site.post(f"/structure-searches/{attempt_id}/results", follow_redirects=False).status_code == 303
+    assert len(browser.read_results(attempt_id)["summary"]["candidates"]) == 60
+    page = site.get(f"/structure-searches/{attempt_id}").text
+    assert page.count('data-candidate-page="1"') == 50 and page.count('data-candidate-page="2"') == 10
+    assert len(re.findall(r'<tr data-candidate-page="2" hidden>', page)) == 10
+    assert 'data-candidate-page-button="2"' in page
+
+
+def test_a_state_derived_with_an_unverified_identity_says_so_on_the_page(site, state_dir, cluster):
+    # Audit item 29 (28 Dec 2026): the state is shown with the reason (v1.11.0, feb3628: never derived).
+    attempt_id = submitted_search(site, cluster)
+    record = search_record(state_dir, attempt_id)
+    record["state"] = "SEARCH_COMPLETED"
+    record["monitoring"] = {**(record.get("monitoring") or {}), "terminal": {
+        "state": "SEARCH_COMPLETED", "identity": "unverified",
+        "identity_unverified_reason": "clock skew 400 s is too large to compare times"}}
+    write_search_record(state_dir, record)
+    page = site.get(f"/structure-searches/{attempt_id}").text
+    assert "data-structure-search-identity-unverified" in page
+    assert "Identity not verified: clock skew 400 s is too large to compare times." in page
 
 
 def test_the_search_limits_are_read_from_one_place():

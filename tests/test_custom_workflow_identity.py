@@ -181,7 +181,7 @@ def intercepted(monkeypatch):
 
     monkeypatch.setattr(main, "prepare_remote_submission", fake_prepare)
     monkeypatch.setattr(main, "submit_remote_workflow", fake_submit)
-    monkeypatch.setattr(main, "load_results_for_completed_job", lambda *a, **k: None)
+    monkeypatch.setattr(main, "load_results_for_ended_job", lambda *a, **k: None)
     return captured
 
 

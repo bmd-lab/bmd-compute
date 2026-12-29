@@ -1201,17 +1201,29 @@ button.hardware-custom-toggle[aria-expanded="true"] {
 </head>
 
 <body>
-{% macro stage_execution_panel(execution) -%}
-<details class="stage-execution" data-stage-execution data-stage-execution-corrections="{{ execution.correction_count or 0 }}"{% if execution.correction_count %} open{% endif %}>
+{% macro stage_outcome_cell(outcome) -%}
+{% if outcome.status == "converged" %}<span data-stage-outcome="converged">Converged{% if outcome.energy_per_atom_ev is not none and outcome.energy_per_atom_ev is defined %}; {{ outcome.energy_per_atom_ev }} eV/atom{% endif %}{% if outcome.run_count %} ({{ outcome.run_count }} displacement run{{ "s" if outcome.run_count != 1 }}){% endif %}</span>
+{% elif outcome.status == "not_converged" %}<span data-stage-outcome="not_converged">{{ outcome.statement }}{% if outcome.runs_not_converged %} (displacement run{{ "s" if outcome.runs_not_converged | length != 1 }} {{ outcome.runs_not_converged | join(", ") }}){% endif %}</span>
+{% elif outcome.status == "not_finished" %}<span data-stage-outcome="not_finished">Did not finish: {{ outcome.reason }}</span>
+{% elif outcome.status == "not_assessed" %}<span data-stage-outcome="not_assessed">{% if outcome.energy_per_atom_ev is defined and outcome.energy_per_atom_ev is not none %}{{ outcome.energy_per_atom_ev }} eV/atom. {% endif %}Convergence not assessed (BMD defect): {{ (outcome.convergence_assessment or {}).reason }}</span>
+{% elif outcome.status == "not_parsed" %}<span data-stage-outcome="not_parsed">{{ outcome.reason }}</span>
+{% endif %}
+{%- endmacro %}
+
+{% macro stage_execution_panel(execution, not_parsed=None) -%}
+{% set outcomes = execution.stages | selectattr("outcome") | map(attribute="outcome") | list %}
+{% set unconverged = outcomes | rejectattr("status", "equalto", "converged") | list %}
+<details class="stage-execution" data-stage-execution data-stage-execution-corrections="{{ execution.correction_count or 0 }}"{% if execution.correction_count or unconverged or not_parsed %} open{% endif %}>
     <summary>What each stage ran with: {% if execution.correction_count %}{{ execution.correction_count }} run-time correction{{ "s" if execution.correction_count != 1 }} by Custodian (stage{{ "s" if execution.stages_with_corrections | length != 1 }} {{ execution.stages_with_corrections | join(", ") }}){% else %}no run-time corrections{% endif %}</summary>
     {% set truncated_stages = execution.stages | selectattr("custodian") | map(attribute="custodian") | selectattr("truncated") | list %}
     <p>Values read after the run from each stage's INCAR, as Custodian left it, with VASP's own count of irreducible k-points from OUTCAR, and {% if truncated_stages %}the corrections Custodian recorded in custodian.json (the first 50 per stage; see the stage row for the total){% else %}every correction Custodian recorded in custodian.json{% endif %}. A correction can change a stage's settings during the run.</p>
     <table>
-        <tr><th>Stage</th><th>ENCUT (eV)</th><th>k-points</th><th>ISMEAR</th><th>SIGMA (eV)</th><th>Custodian corrections</th></tr>
+        <tr><th>Stage</th>{% if outcomes %}<th>Result</th>{% endif %}<th>ENCUT (eV)</th><th>k-points</th><th>ISMEAR</th><th>SIGMA (eV)</th><th>Custodian corrections</th></tr>
         {% for stage in execution.stages %}
         {% set values = (stage.incar or {}).get("values") or {} %}
         <tr data-stage-execution-stage="{{ stage.stage }}">
             <td>{{ stage.stage }}{% if stage.stage_type %} ({{ stage.stage_type | replace("_", " ") }}){% endif %}</td>
+            {% if outcomes %}<td>{{ stage_outcome_cell(stage.outcome or {}) }}</td>{% endif %}
             {% if stage.status != "available" %}
             <td colspan="5">{{ stage.reason }}</td>
             {% else %}
@@ -1223,9 +1235,18 @@ button.hardware-custom-toggle[aria-expanded="true"] {
             {% endif %}
         </tr>
         {% endfor %}
+        {% for missing in not_parsed or () %}{% if missing.section.startswith("stage:") %}
+        <tr data-stage-execution-not-parsed="{{ missing.section }}"><td>{{ missing.section[6:] }}</td><td colspan="{{ 6 if outcomes else 5 }}">{{ missing.reason }}</td></tr>
+        {% endif %}{% endfor %}
     </table>
 </details>
 {% endmacro %}
+
+{% macro results_frame(summary) -%}
+{% if summary.job_state %}<p class="results-frame" data-results-job-state="{{ summary.job_state }}">The job ended {{ summary.job_state }}{% if summary.job_exit_code %} (exit code {{ summary.job_exit_code }}){% endif %}; these are the results of its finished stages, each as VASP converged it.</p>{% endif %}
+{% if summary.missing_files %}<p data-results-missing-files>Not written by the reported stage: {{ summary.missing_files | join(", ") }}.</p>{% endif %}
+{% for missing in summary.not_parsed or () %}{% if not missing.section.startswith("stage:") %}<p data-results-not-parsed="{{ missing.section }}">The {{ missing.section }} section was not read ({{ missing.reason }}).</p>{% endif %}{% endfor %}
+{%- endmacro %}
 
 {% macro geometry_convergence_panel(convergence) -%}
 {% set labels = {"accepted": "Accepted", "scientific_non_acceptance": "Not accepted (scientific criteria)", "missing_or_invalid_evidence": "Missing or invalid evidence", "execution_failure": "Execution failure", "resource_exhaustion": "Resource budget exhausted", "interrupted_or_abandoned": "Interrupted or abandoned (no failure observed)"} %}
@@ -1572,6 +1593,8 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                 {% if att.staging %}<tr><td>Run directory</td><td>{{ att.staging.run_name }}</td></tr>{% endif %}
                 {% set last = (att.monitoring or {}).last %}
                 {% if last %}<tr><td>Last observed</td><td>{{ last.observed_at }}: scheduler {{ (last.scheduler or {}).state or "not reported" }}</td></tr>{% endif %}
+                {% set terminal = (att.monitoring or {}).terminal %}
+                {% if terminal and terminal.identity == "unverified" %}<tr data-structure-search-identity-unverified><td>Job identity</td><td>Identity not verified: {{ terminal.identity_unverified_reason or "not recorded" }}. The state is SLURM's for job {{ (att.submission or {}).job_id }}; the results are read from this search's own run directory.</td></tr>{% endif %}
                 {% if att.cancellation %}<tr><td>Cancellation</td><td>{{ att.cancellation.status | replace("_", " ") }}</td></tr>{% endif %}
             </table>
             <div class="button-row">
@@ -1589,12 +1612,23 @@ button.hardware-custom-toggle[aria-expanded="true"] {
             {% set sm = ss.results.summary %}
             <details class="disclosure details-wide" open data-structure-search-results>
                 <summary>Ranked Candidates ({{ sm.n_candidates }} ranked, every keptBest member included; {{ sm.n_individuals }} structures relaxed; fetched {{ ss.results.fetched_at }})</summary>
+                {% if ss.results.search_state and ss.results.search_state != "SEARCH_COMPLETED" %}<div class="summary-line" data-structure-search-results-state="{{ ss.results.search_state }}">The search ended {{ ss.results.search_state | replace("SEARCH_", "") | replace("_", " ") | lower }}; these are the candidates USPEX evaluated before it ended.</div>{% endif %}
                 <table class="compact-table">
                     <tr><td>Rank</td><td>ID</td><td>Formula</td><td>Energy (eV/atom)</td><td>Space group (USPEX)</td><td>Volume (&Aring;&sup3;/atom)</td></tr>
-                    {% for c in sm.candidates[:20] %}
-                    <tr><td>{{ c.rank }}</td><td>{{ c.id }}</td><td>{{ c.formula }}</td><td>{{ c.energy_ev_per_atom }}</td><td>{{ c.space_group_uspex }}</td><td>{{ c.volume_per_atom_a3 }}</td></tr>
+                    {# Every candidate is rendered, 50 to a page; all pages are reachable (v1.11.0, feb3628: the first 20 only). #}
+                    {% for c in sm.candidates %}
+                    <tr data-candidate-page="{{ loop.index0 // 50 + 1 }}"{% if loop.index0 >= 50 %} hidden{% endif %}><td>{{ c.rank }}</td><td>{{ c.id }}</td><td>{{ c.formula }}</td><td>{{ c.energy_ev_per_atom }}</td><td>{{ c.space_group_uspex }}</td><td>{{ c.volume_per_atom_a3 }}</td></tr>
                     {% endfor %}
                 </table>
+                {% set n_pages = ((sm.candidates | length) + 49) // 50 %}
+                {% if n_pages > 1 %}
+                <div class="button-row" data-candidate-pages>
+                    {% for page in range(1, n_pages + 1) %}<button type="button" data-candidate-page-button="{{ page }}" onclick="(function(b){var t=b.closest('details');t.querySelectorAll('tr[data-candidate-page]').forEach(function(r){r.hidden=r.getAttribute('data-candidate-page')!=='{{ page }}';});})(this)">Page {{ page }}</button>{% endfor %}
+                </div>
+                {% endif %}
+                {% if ss.results.unreadable %}
+                <div class="summary-line" data-structure-search-unreadable>Not fetched (could not be read safely): {% for u in ss.results.unreadable %}{{ u.file }} ({{ u.reason }}){% if not loop.last %}; {% endif %}{% endfor %}. The other files are shown.</div>
+                {% endif %}
                 <div class="summary-line">Energies are the search's ranking step (BMD Static standard, without SOC); they rank candidates only. The final energies come from the finalist statics below. Files: {{ sm.calculation_dir }}.</div>
             </details>
             {% endif %}
@@ -1768,7 +1802,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
             <div class="stage-header">
                 <div>
                     <h2>Convex hull: {{ pd.system }}</h2>
-                    <div class="summary-line">Raw energies with no correction scheme, from the statics above that pass the compatibility check (same recipe policy, r2SCAN with the BMD standard's PBE_64 POTCARs, MP24's k-point rule, spin-polarised, no dispersion correction, no +U, converged, and the standard's POTCAR for each element).</div>
+                    <div class="summary-line">Raw energies with no correction scheme, from the statics above that pass the compatibility check (same recipe policy, r2SCAN with the BMD standard's PBE_64 POTCARs, MP24's k-point rule, spin-polarised, no dispersion correction, no +U, converged, and the standard's POTCAR for each element). Each static is shown with the state its job ended in; a static VASP did not converge is listed below with the statement and no values.</div>
                 </div>
                 <div class="stage-status">
                     {% if hull.status == "ok" %}<span class="pill ready">Built</span>{% else %}<span class="pill warning">Not enough data</span>{% endif %}
@@ -1776,9 +1810,10 @@ button.hardware-custom-toggle[aria-expanded="true"] {
             </div>
             {% if hull.status == "empty" %}
             <p class="summary-line" data-phase-diagram-empty>No finished static passes the compatibility check, so no hull can be built.</p>
-            {% elif hull.status == "missing_endpoints" %}
-            <p class="summary-line" data-phase-diagram-missing>The hull needs an energy for each pure element. Missing: {{ hull.missing_endpoints | join(", ") }}.</p>
             {% else %}
+            {% if hull.status == "missing_endpoints" %}
+            <p class="summary-line" data-phase-diagram-missing>The hull can't be built without an energy for each pure element. Missing: {{ hull.missing_endpoints | join(", ") }}. The compatible statics are listed with their energies; the hull columns stay empty.</p>
+            {% endif %}
             {% if hull.plot_json %}
             <div class="plot-pane" id="phase-diagram-plot" data-phase-diagram-plot style="min-height: 460px;"></div>
             <script type="application/json" data-phase-diagram-figure="phase-diagram-plot">{{ hull.plot_json | safe }}</script>
@@ -1786,21 +1821,22 @@ button.hardware-custom-toggle[aria-expanded="true"] {
             <p class="summary-line" data-phase-diagram-plot-caption>Phases more than {{ hull.plot_unstable_cutoff_ev }} eV/atom above the hull are listed in the table but not plotted.</p>
             {% endif %}
             {% endif %}
-            <p class="summary-line" data-phase-diagram-stable>Stable phases: {{ hull.stable | join(", ") }}</p>
+            {% if hull.status == "ok" %}<p class="summary-line" data-phase-diagram-stable>Stable phases: {{ hull.stable | join(", ") }}</p>{% endif %}
             <div class="table-wrap">
                 <table class="compact-table" data-phase-diagram-table>
-                    <thead><tr><th>Formula</th><th>Source</th><th>Atoms</th><th>E (eV/atom)</th><th>Formation E (eV/atom)</th><th>E above hull (meV/atom)</th><th>Stable</th><th>Decomposes to</th></tr></thead>
+                    <thead><tr><th>Formula</th><th>Source</th><th>Job ended</th><th>Atoms</th><th>E (eV/atom)</th><th>Formation E (eV/atom)</th><th>E above hull (meV/atom)</th><th>Stable</th><th>Decomposes to</th></tr></thead>
                     <tbody>
                     {% for row in hull.rows %}
                     <tr data-phase-diagram-row="{{ row.entry_id }}">
                         <td>{{ row.formula }}</td>
                         <td>{{ row.label }}</td>
+                        <td data-phase-diagram-job-state>{{ row.job_state or "" }}</td>
                         <td>{{ row.natoms }}</td>
                         <td>{{ "%.4f"|format(row.energy_per_atom_ev) }}</td>
-                        <td>{{ "%.4f"|format(row.formation_energy_per_atom_ev) }}</td>
-                        <td>{{ "%.1f"|format(row.e_above_hull_mev) }}</td>
-                        <td>{{ "yes" if row.stable else "no" }}</td>
-                        <td>{{ row.decomposition }}</td>
+                        <td>{% if row.formation_energy_per_atom_ev is not none %}{{ "%.4f"|format(row.formation_energy_per_atom_ev) }}{% endif %}</td>
+                        <td>{% if row.e_above_hull_mev is not none %}{{ "%.1f"|format(row.e_above_hull_mev) }}{% endif %}</td>
+                        <td>{% if row.stable is not none %}{{ "yes" if row.stable else "no" }}{% endif %}</td>
+                        <td>{{ row.decomposition or "" }}</td>
                     </tr>
                     {% endfor %}
                     </tbody>
@@ -3268,24 +3304,42 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                     </div>
                     <div class="summary-line">
                         {% if results_summary.status == "success" %}
-                        Final calculation summary from completed VASP outputs.
+                        Results of the finished stages, from the VASP outputs.
+                        {% elif results_summary.status == "no_result" %}
+                        The reported stage gave no result.
                         {% else %}
-                        Completed job detected, but results could not be parsed.
+                        The job ended, but its results could not be parsed.
                         {% endif %}
                     </div>
                 </div>
                 <div class="stage-status">
                     {% if results_summary.status == "success" %}
                     <span class="pill ready">Ready</span>
+                    {% elif results_summary.status == "no_result" %}
+                    <span class="pill failed" data-results-no-result>No result</span>
                     {% else %}
                     <span class="pill failed">Failed</span>
                     {% endif %}
                 </div>
             </div>
 
+            {% if results_summary.status == "no_result" %}
+            {% set outcome = results_summary.outcome or {} %}
+            <div class="prep-panel failed" data-results-outcome="{{ outcome.status }}">
+                <div class="prep-title">Results Summary</div>
+                {{ results_frame(results_summary) }}
+                <p data-results-statement>{% if outcome.status == "not_converged" %}{{ outcome.statement }}{% elif outcome.status == "not_finished" %}The reported stage did not finish: {{ outcome.reason }}.{% else %}The reported stage was not read: {{ outcome.reason }}.{% endif %}</p>
+                {% if results_summary.stage_execution %}
+                {{ stage_execution_panel(results_summary.stage_execution, results_summary.not_parsed) }}
+                {% endif %}
+            </div>
+            {% endif %}
+
             {% if results_summary.status == "success" %}
             <div class="prep-panel success">
                 <div class="prep-title">Results Summary</div>
+                {{ results_frame(results_summary) }}
+                {% if results_summary.convergence_assessment %}<p data-results-convergence-not-assessed>Convergence not assessed (BMD defect): {{ results_summary.convergence_assessment.reason }}</p>{% endif %}
                 <div class="details-grid">
                     <div class="callout">
                         <div class="callout-title">Completion</div>
@@ -3339,9 +3393,20 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                     {{ geometry_convergence_panel(results_summary.geometry_convergence) }}
                     {% endif %}
                     {% if results_summary.stage_execution %}
-                    {{ stage_execution_panel(results_summary.stage_execution) }}
+                    {{ stage_execution_panel(results_summary.stage_execution, results_summary.not_parsed) }}
                     {% endif %}
                     {% set relaxation = results_summary.geometry_relaxation %}
+                    {% if relaxation and relaxation.status == "not_converged" %}
+                    <div class="callout" data-geometry-relaxation-not-converged>
+                        <div class="callout-title">Final Geometry Optimisation</div>
+                        <div class="callout-value">{{ relaxation.statement }}</div>
+                    </div>
+                    {% elif relaxation and relaxation.status == "not_finished" %}
+                    <div class="callout" data-geometry-relaxation-not-finished>
+                        <div class="callout-title">Final Geometry Optimisation</div>
+                        <div class="callout-value">Did not finish: {{ relaxation.reason }}</div>
+                    </div>
+                    {% endif %}
                     {% if relaxation and relaxation.status == "available" %}
                     {% if relaxation.residual_stress %}
                     <div class="callout" title="Final stress of {% if relaxation.stage_label %}the accepted relaxation: {{ relaxation.stage_label }}{% else %}the final Geometry Optimisation stage (stage {{ relaxation.stage_index }}){% endif %}, as VASP wrote it; VASP's ionic convergence uses the force criterion only.">
@@ -3459,6 +3524,12 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                         <div class="callout-value">{{ phonon_bands.min_frequency_thz }} THz at {% if phonon_bands.min_frequency_q_label %}{{ phonon_bands.min_frequency_q_label }}{% elif phonon_bands.min_frequency_q_position %}({{ phonon_bands.min_frequency_q_position | map("round", 4) | join(", ") }}){% endif %}</div>
                     </div>
                     {% endif %}
+                    {% for part, label in ((results_summary.phonons.band_structure, "dispersion"), (results_summary.phonons.dos, "DOS")) %}{% if part and part.non_finite_points %}
+                    <div class="callout" data-phonon-non-finite>
+                        <div class="callout-title">Non-finite Values</div>
+                        <div class="callout-value">{{ part.non_finite_points | length }} {{ label }} point{{ "s" if part.non_finite_points | length != 1 }} that Phonopy wrote as NaN or Infinity {{ "are" if part.non_finite_points | length != 1 else "is" }} left out of the plot; the rest is shown.</div>
+                    </div>
+                    {% endif %}{% endfor %}
                     {% for problem in results_summary.phonons.problems %}
                     <div class="callout">
                         <div class="callout-title">Phonon Output</div>
@@ -3629,7 +3700,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                     {% endif %}
                 </table>
             </details>
-            {% else %}
+            {% elif results_summary.status != "no_result" %}
             <div class="prep-panel failed">
                 <div class="prep-title">Results Summary Failed</div>
                 <table class="compact-table failure-table">

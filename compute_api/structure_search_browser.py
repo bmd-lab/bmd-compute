@@ -83,9 +83,10 @@ _ACTIVE_LEDGER_STATES = frozenset({
 })
 TERMINAL_STATES = ("SEARCH_COMPLETED", "SEARCH_FAILED", "SEARCH_CANCELLED", "SEARCH_TIMED_OUT")
 
-RESULTS_MAX_FOLDERS = 10
+# Every results<N>/ folder USPEX wrote is fetched, whole: USPEX numbers them results1, results2, ... with no
+# gap (manual §3.2, §4.7). A file that cannot be read safely is listed and the rest are returned. (Up to
+# v1.11.0, feb3628: at most 10 folders, and a file over 16 MiB or unreadable refused the whole fetch.)
 RESULTS_FILES = ("Individuals", "BESTIndividuals", "Parameters.txt", "good_structures_POSCARS", "gatheredPOSCARS")
-RESULTS_MAX_BYTES = 16 * 1024 * 1024
 
 _THREADS: dict[str, threading.Thread] = {}
 _THREADS_LOCK = threading.Lock()
@@ -498,7 +499,8 @@ def view(attempt_id: str) -> dict[str, Any]:
         and state not in (*TERMINAL_STATES, "SUBMITTED", "CANCEL_REQUESTED"),
         "can_observe": bool((attempt or {}).get("observation_available")),
         "can_cancel": bool((attempt or {}).get("cancellation_available")),
-        "can_fetch_results": state == "SEARCH_COMPLETED",
+        # Every terminal state (item 1, 28 Dec 2026; up to v1.11.0, feb3628, SEARCH_COMPLETED only).
+        "can_fetch_results": state in TERMINAL_STATES,
         "results": results,
     }
 
@@ -538,7 +540,12 @@ def cancel(attempt_id: str, *, confirmed: bool) -> dict:
 
 
 def fetch_results(attempt_id: str) -> dict:
-    """Copy a completed search's USPEX result tables from POWER (read-only) and summarise them."""
+    """Copy an ended search's USPEX result tables from POWER (read-only) and summarise them.
+
+    Every terminal state is fetched (completed, failed, cancelled, timed out): the candidates USPEX
+    evaluated are returned, marked with the search's state (item 1, 28 Dec 2026). A search still
+    running is not fetched, since USPEX is still writing the tables.
+    """
 
     from backend.remote_runtime import connected_remote_runner, connection_profile_from_cluster
     from backend.secure_remote_read import ContainedReadError
@@ -551,26 +558,29 @@ def fetch_results(attempt_id: str) -> dict:
     if store.read(attempt_id) is None:
         raise BrowserSearchError("not_found", "No such structure search.", status_code=404)
     stored = SearchAttemptLedger(store.root).read(attempt_id)
-    if not stored or stored.get("principal") != PRINCIPAL or stored.get("state") != "SEARCH_COMPLETED":
-        raise BrowserSearchError("not_completed", "Results are available once the search has completed.")
+    if not stored or stored.get("principal") != PRINCIPAL or stored.get("state") not in TERMINAL_STATES:
+        raise BrowserSearchError("not_ended", "Results are available once the search has ended.")
     spec = stored["staging"]["spec"]
     run_dir = spec["paths"]["run_dir"]
     local = store.results_dir / attempt_id / SEARCH_SUBDIR
     copied: list[str] = []
+    unreadable: list[dict] = []
     with connected_remote_runner(profile=connection_profile_from_cluster(spec["cluster"]),
                                  runner_factory=execution.RUNNER_FACTORY) as runner:
-        for index in range(1, RESULTS_MAX_FOLDERS + 1):
+        index = 0
+        while True:
+            index += 1
             folder = f"results{index}"
             found = False
             for name in RESULTS_FILES:
                 try:
-                    data = runner.read_contained_file(run_dir, [SEARCH_SUBDIR, folder, name],
-                                                      max_bytes=RESULTS_MAX_BYTES)
+                    data = runner.read_contained_file(run_dir, [SEARCH_SUBDIR, folder, name], max_bytes=None)
                 except ContainedReadError as exc:
                     if exc.code == "missing":
                         continue
-                    raise BrowserSearchError("results_unreadable", f"{folder}/{name} could not be read safely "
-                                             f"({exc.code}).", status_code=503) from None
+                    unreadable.append({"file": f"{folder}/{name}", "reason": exc.code})
+                    found = True
+                    continue
                 target = local / folder / name
                 target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
                 target.write_bytes(data)
@@ -583,7 +593,8 @@ def fetch_results(attempt_id: str) -> dict:
                                  status_code=404)
     summary = summarise_search(str(local))
     summary["calculation_dir"] = f"{run_dir}/{SEARCH_SUBDIR}"
-    document = {"fetched_at": _now(), "files": copied, "summary": summary}
+    document = {"fetched_at": _now(), "search_state": stored["state"], "files": copied, "unreadable": unreadable,
+                "summary": summary}
     (store.results_dir / attempt_id / "summary.json").write_text(json.dumps(document, indent=1), encoding="utf-8")
     return document
 

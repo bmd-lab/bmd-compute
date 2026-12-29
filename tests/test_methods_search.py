@@ -238,15 +238,22 @@ def test_the_collector_reads_the_archive_and_matches_the_plan(plan, tmp_path):
 def test_the_remote_script_runs_standalone(plan, tmp_path):
     search = tmp_path / "search"
     _archive(search, plan, step=5, request_id="z")
-    source = methods_context.remote_search_evidence_source(str(search), {})
+    static = str(tmp_path / "f0")
+    contexts = {"results1-1": {"run_dir": static, "stages": [
+        {"index": 1, "stage_type": "static", "theory": None, "modifiers": [], "dir": static}]}}
+    source = methods_context.remote_search_evidence_source(str(search), contexts)
     script = tmp_path / "remote.py"
     script.write_text(source, encoding="utf-8")
     completed = subprocess.run([sys.executable, "-I", str(script)], capture_output=True, text=True, timeout=120)
     assert completed.returncode == 0, completed.stderr
-    evidence = methods_context.evidence_from_stdout(completed.stdout)
-    assert evidence["search"]["steps"]["5"]["records"] == 1 and evidence["finalists"] == {}
+    # Sections: the search, then each finalist's run and stage (item 31: no cap on the output).
+    assert methods_context.search_section_names(contexts) == [
+        "search", "finalist:results1-1/run", "finalist:results1-1/stage:1"]
+    search_evidence, finalists = methods_context.search_evidence_from_stdout(completed.stdout, contexts, stopped="")
+    assert search_evidence["steps"]["5"]["records"] == 1
+    assert finalists["results1-1"]["stages"][0]["vasp"]["available"] is False
     assert hashlib.sha256(plan["incar_files"]["INCAR_5"]["text"].encode()).hexdigest() in \
-        evidence["search"]["steps"]["5"]["incar_sha256"]
+        search_evidence["steps"]["5"]["incar_sha256"]
 
 
 def test_finalist_contexts_cover_finished_statics_only():
@@ -282,6 +289,26 @@ def test_with_search_methods_adds_the_section_and_never_raises(plan):
     assert methods_context.with_search_methods({**page, "results": None}, "attempt-1", collect=broken)["results"] is None
 
 
+@pytest.mark.parametrize("state, phrase", [("SEARCH_CANCELLED", "it was cancelled"),
+                                           ("SEARCH_TIMED_OUT", "it reached its walltime"),
+                                           ("SEARCH_FAILED", "it failed")])
+def test_a_search_that_did_not_complete_gets_methods_that_say_so(plan, state, phrase):
+    # Item 31 (28 Dec 2026): Methods for every returned result, the state in the text (v1.11.0,
+    # feb3628: SEARCH_COMPLETED only).
+    page = {"state": state, "results": {"summary": {}}, "finalists": _finalists()}
+
+    def collect(attempt_id, finalists):
+        return plan, _evidence(plan), {m["key"]: _static_evidence() for m in finalists["members"]}
+
+    methods_context.clear_methods_cache()
+    added = methods_context.with_search_methods(page, f"attempt-{state}", collect=collect)
+    first = added["methods"]["paragraphs"][0]
+    assert f"The search did not complete: {phrase} ({state})" in first
+    assert "the candidates are those USPEX evaluated before it ended" in first
+    completed = _methods(plan)["paragraphs"][0]
+    assert "did not complete" not in completed
+
+
 def test_the_search_page_includes_the_shared_card_and_resume_links(plan):
     import main
 
@@ -311,3 +338,24 @@ def test_the_new_modules_stay_outside_the_runtime_package():
     assert not any("search_render" in path or "search_evidence" in path for path in manifest)
     for path in (ROOT / "backend").rglob("*.py"):
         assert "publication_methods" not in path.read_text(encoding="utf-8"), path
+
+
+def test_every_archive_record_is_read_whole(plan, tmp_path):
+    """R19, R23 (28 Dec 2026): every record listed, each file read whole (up to v1.11.0, feb3628: at
+    most 20000 records, files above 1 MiB skipped)."""
+
+    search = tmp_path / "search"
+    steps = search / "bmd_evidence" / "steps"
+    steps.mkdir(parents=True)
+    record = json.dumps({"step": 2, "launch": {"status": 0}})
+    for index in range(20_001):
+        folder = steps / f"r{index:05d}"
+        folder.mkdir()
+        (folder / "record.json").write_text(record, encoding="utf-8")
+    big = steps / "r99999"
+    big.mkdir()
+    (big / "record.json").write_text(json.dumps({"step": 3, "launch": {"status": 0}, "padding": "x" * (1024 * 1024 + 1)}),
+                                     encoding="utf-8")
+    evidence = search_evidence.collect_search_evidence({"search_dir": str(search)})
+    assert evidence["archive"] == {"available": True}
+    assert evidence["steps"]["2"]["records"] == 20_001 and evidence["steps"]["3"]["records"] == 1

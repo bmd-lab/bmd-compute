@@ -17,19 +17,19 @@ from backend.config import (
     DEFAULT_REMOTE_HOST,
     DEFAULT_USERNAME,
 )
+from backend.remote_result_parser import RESULT_SECTION_END, RESULT_SECTION_START
 from backend.results import (
-    REMOTE_RESULT_JSON_END,
-    REMOTE_RESULT_JSON_START,
     clear_results_cache,
-    load_results_for_completed_job,
-    monitoring_indicates_success,
+    job_has_ended,
+    load_results_for_ended_job,
     parse_vasp_result_files,
     remote_result_parser_context,
     remote_result_parser_source,
+    remote_result_sections,
     remote_job_state_path,
     results_cache_info,
 )
-from backend.remote import RemoteCommandResult, RemoteJobStatus
+from backend.remote import RemoteCommandResult, RemoteJobStatus, RemoteRunner
 
 
 monitoring_success = {
@@ -141,13 +141,16 @@ class RemoteParserRunner(ResultsRunner):
             returncode=0,
             stdout=(
                 "diagnostic before payload\n"
-                f"{REMOTE_RESULT_JSON_START}\n"
+                f"{RESULT_SECTION_START} reported\n"
                 f"{payload}\n"
-                f"{REMOTE_RESULT_JSON_END}\n"
+                f"{RESULT_SECTION_END}\n"
             ),
             stderr="",
             elapsed_s=1.25,
         )
+
+    # The runner's own default: run_python with the silence limit as its time limit.
+    run_python_sections = RemoteRunner.run_python_sections
 
     def read_bytes(self, remote_path, *, max_bytes=None):
         raise AssertionError(f"Raw result file should not be downloaded: {remote_path}")
@@ -260,16 +263,22 @@ def fake_band_parser(files, monitoring_result):
     return result
 
 
-def test_monitoring_success_detection_requires_completed_success():
-    assert monitoring_indicates_success(monitoring_success)
-    assert not monitoring_indicates_success({**monitoring_success, "summary": "RUNNING"})
-    assert not monitoring_indicates_success({**monitoring_success, "exit_code": "1:0"})
-    assert not monitoring_indicates_success({**monitoring_success, "slurm_state": "FAILED"})
+def test_a_job_has_ended_in_every_terminal_state():
+    # Results are read for every ended job (item 1, 28 Dec 2026); up to v1.11.0
+    # (feb3628) only for COMPLETED with exit code 0:0.
+    assert job_has_ended(monitoring_success)
+    for state in ("FAILED", "CANCELLED", "TIMEOUT", "OUT_OF_MEMORY", "NODE_FAIL"):
+        assert job_has_ended({**monitoring_success, "slurm_state": state, "summary": "FAILURE", "exit_code": "0:15"})
+    assert not job_has_ended({**monitoring_success, "summary": "RUNNING", "slurm_state": "RUNNING"})
+    assert not job_has_ended({**monitoring_success, "summary": "PENDING", "slurm_state": "PENDING"})
+    assert not job_has_ended({**monitoring_success, "summary": "UNKNOWN", "slurm_state": ""})
+    assert not job_has_ended({**monitoring_success, "status": "failed"})
+    assert not job_has_ended(None)
 
 
 def test_results_load_for_submitted_completed_job_uses_submission_profile():
     runner = ResultsRunner()
-    result = load_results_for_completed_job(
+    result = load_results_for_ended_job(
         monitoring_success,
         submission_spec=submission_spec,
         runner_factory=lambda: runner,
@@ -307,7 +316,7 @@ def test_results_for_double_relax_use_final_stage_directory():
         },
     }
     runner = ResultsRunner()
-    result = load_results_for_completed_job(
+    result = load_results_for_ended_job(
         monitoring_success,
         submission_spec=double_relax_spec,
         runner_factory=lambda: runner,
@@ -339,7 +348,7 @@ def test_results_for_relax_static_use_final_stage_directory():
         },
     }
     runner = ResultsRunner()
-    result = load_results_for_completed_job(
+    result = load_results_for_ended_job(
         monitoring_success,
         submission_spec=relax_static_spec,
         runner_factory=lambda: runner,
@@ -375,7 +384,7 @@ def test_results_for_dos_use_final_stage_directory_and_doscar():
         },
     }
     runner = ResultsRunner()
-    result = load_results_for_completed_job(
+    result = load_results_for_ended_job(
         monitoring_success,
         submission_spec=dos_spec,
         runner_factory=lambda: runner,
@@ -414,7 +423,7 @@ def test_results_for_band_structure_use_final_stage_directory_and_kpoints():
         },
     }
     runner = ResultsRunner()
-    result = load_results_for_completed_job(
+    result = load_results_for_ended_job(
         monitoring_success,
         submission_spec=band_spec,
         runner_factory=lambda: runner,
@@ -444,7 +453,7 @@ def test_results_for_band_structure_use_final_stage_directory_and_kpoints():
 
 def test_results_load_for_resumed_completed_job_uses_default_profile():
     runner = ResultsRunner()
-    result = load_results_for_completed_job(
+    result = load_results_for_ended_job(
         monitoring_success,
         runner_factory=lambda: runner,
         parser=fake_parser,
@@ -482,7 +491,7 @@ def test_resumed_double_relax_uses_final_stage_directory_from_job_state():
         },
     }
     runner = ResultsRunner(state_payload=double_relax_state)
-    result = load_results_for_completed_job(
+    result = load_results_for_ended_job(
         monitoring_success,
         runner_factory=lambda: runner,
         parser=fake_parser,
@@ -517,7 +526,7 @@ def test_resumed_dos_uses_final_stage_directory_from_job_state():
         },
     }
     runner = ResultsRunner(state_payload=dos_state)
-    result = load_results_for_completed_job(
+    result = load_results_for_ended_job(
         monitoring_success,
         runner_factory=lambda: runner,
         parser=fake_dos_parser,
@@ -558,7 +567,7 @@ def test_resumed_band_structure_uses_final_stage_directory_from_job_state():
         },
     }
     runner = ResultsRunner(state_payload=band_state)
-    result = load_results_for_completed_job(
+    result = load_results_for_ended_job(
         monitoring_success,
         runner_factory=lambda: runner,
         parser=fake_band_parser,
@@ -584,12 +593,12 @@ def test_resumed_band_structure_uses_final_stage_directory_from_job_state():
     assert result["band_structure"]["kpoints"] == f"{final_stage_dir}/KPOINTS"
 
 
-def test_results_are_skipped_until_monitoring_reports_success():
+def test_results_are_skipped_until_the_job_has_ended():
     class UnusedRunner(ResultsRunner):
         def connect(self, profile):
-            raise AssertionError("Results should not connect before successful completion")
+            raise AssertionError("Results should not connect before the job has ended")
 
-    result = load_results_for_completed_job(
+    result = load_results_for_ended_job(
         {**monitoring_success, "summary": "RUNNING", "slurm_state": "RUNNING"},
         runner_factory=UnusedRunner,
         parser=fake_parser,
@@ -607,7 +616,7 @@ def test_completed_results_are_cached_without_repeated_download_or_parse():
         return fake_parser(files, monitoring_result)
 
     first_runner = ResultsRunner()
-    first = load_results_for_completed_job(
+    first = load_results_for_ended_job(
         monitoring_success,
         submission_spec=submission_spec,
         runner_factory=lambda: first_runner,
@@ -620,7 +629,7 @@ def test_completed_results_are_cached_without_repeated_download_or_parse():
         def connect(self, profile):
             raise AssertionError("Cached submitted results should not reconnect")
 
-    second = load_results_for_completed_job(
+    second = load_results_for_ended_job(
         monitoring_success,
         submission_spec=submission_spec,
         runner_factory=UnusedRunner,
@@ -637,7 +646,7 @@ def test_completed_results_are_cached_without_repeated_download_or_parse():
     assert second["final_formula"] == "TiO2"
     assert second["files"]["vasprun"] == f"{RUN_DIR}/vasprun.xml"
 
-    resumed = load_results_for_completed_job(
+    resumed = load_results_for_ended_job(
         monitoring_success,
         runner_factory=UnusedRunner,
         parser=counting_parser,
@@ -674,7 +683,7 @@ def test_completed_results_cache_is_bounded():
                 "run_dir": run_dir,
             },
         }
-        result = load_results_for_completed_job(
+        result = load_results_for_ended_job(
             {
                 **monitoring_success,
                 "job_id": str(200000 + index),
@@ -694,7 +703,7 @@ def test_completed_results_cache_is_bounded():
 def test_remote_completed_results_parse_without_downloading_raw_vasprun():
     clear_results_cache()
     runner = RemoteParserRunner()
-    result = load_results_for_completed_job(
+    result = load_results_for_ended_job(
         monitoring_success,
         submission_spec=submission_spec,
         runner_factory=lambda: runner,
@@ -708,7 +717,11 @@ def test_remote_completed_results_parse_without_downloading_raw_vasprun():
     assert result["diagnostics"]["parser"] == "pymatgen-remote"
     remote_metadata = result["diagnostics"]["remote_parsing"]
     assert remote_metadata["source_bytes"] == 145000000
-    assert remote_metadata["compact_result_bytes"] < remote_metadata["source_bytes"]
+    # The output is sectioned (28 Dec 2026); up to v1.11.0 (feb3628) it was one
+    # payload, measured as compact_result_bytes.
+    assert remote_metadata["sections_received"] == ["reported"]
+    assert remote_metadata["stdout_bytes"] < remote_metadata["source_bytes"]
+    assert remote_metadata["silence_timeout_s"] == 900
     assert remote_metadata["remote_command_elapsed_s"] == 1.25
     assert result["files"]["vasprun"] == f"{RUN_DIR}/vasprun.xml"
     assert runner.closed is True
@@ -717,7 +730,7 @@ def test_remote_completed_results_parse_without_downloading_raw_vasprun():
 def test_remote_completed_results_cache_reuses_compact_payload_without_reconnecting():
     clear_results_cache()
     runner = RemoteParserRunner()
-    first = load_results_for_completed_job(
+    first = load_results_for_ended_job(
         monitoring_success,
         submission_spec=submission_spec,
         runner_factory=lambda: runner,
@@ -728,7 +741,7 @@ def test_remote_completed_results_cache_reuses_compact_payload_without_reconnect
         def connect(self, profile):
             raise AssertionError("Cached remote results should not reconnect")
 
-    second = load_results_for_completed_job(
+    second = load_results_for_ended_job(
         monitoring_success,
         submission_spec=submission_spec,
         runner_factory=UnusedRunner,
@@ -785,7 +798,7 @@ def test_resumed_remote_results_context_drops_remote_job_status_object():
             "submission_spec": workflow_submission_spec,
         }
     )
-    result = load_results_for_completed_job(
+    result = load_results_for_ended_job(
         {
             **monitoring_success,
             "job_status": status,
@@ -846,7 +859,7 @@ def test_remote_result_parser_context_is_narrow_json_contract():
 def test_remote_result_parser_failure_does_not_download_oversized_raw_fallback():
     clear_results_cache()
     runner = RemoteParserRunner(returncode=2)
-    result = load_results_for_completed_job(
+    result = load_results_for_ended_job(
         monitoring_success,
         submission_spec=submission_spec,
         runner_factory=lambda: runner,
@@ -862,7 +875,7 @@ def test_remote_result_parser_failure_does_not_download_oversized_raw_fallback()
 def test_remote_result_parser_timeout_closes_connection_without_raw_fallback():
     clear_results_cache()
     runner = RemoteParserRunner(raise_exc=TimeoutError("remote parser timed out"))
-    result = load_results_for_completed_job(
+    result = load_results_for_ended_job(
         monitoring_success,
         submission_spec=submission_spec,
         runner_factory=lambda: runner,
@@ -875,23 +888,50 @@ def test_remote_result_parser_timeout_closes_connection_without_raw_fallback():
     assert runner.closed is True
 
 
-def test_results_report_missing_required_output_file():
-    runner = ResultsRunner(missing="vasprun")
-    result = load_results_for_completed_job(
-        monitoring_success,
-        runner_factory=lambda: runner,
-        parser=fake_parser,
-    )
+def test_results_list_a_missing_output_file_and_read_the_rest():
+    # Item 12 (28 Dec 2026): a missing file is listed and the rest are read. Up
+    # to v1.11.0 (feb3628) the whole result was refused ("Results Discovery").
+    seen = {}
 
-    assert result["status"] == "failed"
-    assert result["stage"] == "Results Discovery"
-    assert "vasprun.xml" in result["reason"]
+    def parser(files, monitoring_result):
+        seen["files"] = set(files)
+        return parse_vasp_result_files(files, monitoring_result)
+
+    runner = ResultsRunner(missing="vasprun")
+    with fake_pymatgen_results_modules():
+        result = load_results_for_ended_job(
+            monitoring_success,
+            runner_factory=lambda: runner,
+            parser=parser,
+            cache=False,
+        )
+
+    assert seen["files"] == {"contcar", "outcar"}
+    assert result["status"] == "no_result"
+    assert result["outcome"] == {"status": "not_finished", "reason": "vasprun.xml not written"}
+    assert result["missing_files"] == ["vasprun.xml"]
+    assert result["job_state"] == "COMPLETED"
     assert runner.closed is True
+
+
+def test_results_without_contcar_use_the_vasprun_structure():
+    runner = ResultsRunner(missing="contcar")
+    with fake_pymatgen_results_modules():
+        result = load_results_for_ended_job(
+            monitoring_success,
+            runner_factory=lambda: runner,
+            parser=parse_vasp_result_files,
+            cache=False,
+        )
+
+    assert result["status"] == "success"
+    assert result["final_formula"] == "Si"
+    assert result["missing_files"] == ["CONTCAR"]
 
 
 def test_results_report_missing_bmd_job_state_for_resume():
     runner = ResultsRunner(missing="state")
-    result = load_results_for_completed_job(
+    result = load_results_for_ended_job(
         monitoring_success,
         runner_factory=lambda: runner,
         parser=fake_parser,
@@ -1045,10 +1085,7 @@ def execute_remote_parser_source(paths, context):
     stream = io.StringIO()
     with redirect_stdout(stream):
         exec(source, {"__name__": "__main__"})
-    stdout = stream.getvalue()
-    start = stdout.index(REMOTE_RESULT_JSON_START) + len(REMOTE_RESULT_JSON_START)
-    end = stdout.index(REMOTE_RESULT_JSON_END, start)
-    return json.loads(stdout[start:end].strip())
+    return dict(remote_result_sections(stream.getvalue()))["reported"]
 
 
 def comparable_result_payload(result):
@@ -1183,7 +1220,9 @@ def test_parse_vasp_result_files_uses_vasprun_band_structure_for_band_workflow()
     vasprun_kwargs = FakeVasprun.calls[-1]["kwargs"]
     assert "parse_dos" not in vasprun_kwargs
     assert "parse_eigenvalues" not in vasprun_kwargs
-    assert vasprun_kwargs["exception_on_bad_xml"] is False
+    # A stage is finished only when vasprun.xml parses completely (Lee Burton,
+    # 28 Dec 2026); up to v1.11.0 (feb3628) a truncated file was read (False).
+    assert vasprun_kwargs["exception_on_bad_xml"] is True
     assert vasprun_kwargs["parse_potcar_file"] is False
     assert FakeVasprun.band_calls
     assert FakeVasprun.band_calls[-1]["line_mode"] is True
@@ -1207,28 +1246,115 @@ def test_parse_vasp_result_files_uses_vasprun_band_structure_for_band_workflow()
     assert result["visualizations"][0]["plot"]["traces"][0]["showlegend"] is False
 
 
-def test_parse_vasp_result_files_carries_ionic_convergence_for_relaxation_results():
-    files = {
-        "contcar": {"path": "/remote/CONTCAR", "text": "contcar"},
-        "outcar": {"path": "/remote/OUTCAR", "text": "outcar"},
-        "vasprun": {"path": "/remote/vasprun.xml", "text": "<modeling />"},
-    }
-    context = {
+RELAX_FILES = {
+    "contcar": {"path": "/remote/CONTCAR", "text": "contcar"},
+    "outcar": {"path": "/remote/OUTCAR", "text": "outcar"},
+    "vasprun": {"path": "/remote/vasprun.xml", "text": "<modeling />"},
+}
+
+
+def _relax_context():
+    return {
         **monitoring_success,
         "calculation_spec": CalculationSpec(Purpose.RELAX, Theory.PBE).to_dict(),
     }
 
-    with fake_pymatgen_results_modules():
-        result = parse_vasp_result_files(files, context)
 
+def test_a_relaxation_vasp_did_not_converge_ionically_returns_no_values():
+    # Lee Burton, 28 Dec 2026: a stage VASP did not converge returns no values,
+    # only the statement naming what failed. Up to v1.11.0 (feb3628) the values
+    # were returned with ionic_convergence False (FakeVasprun: converged_ionic False).
+    with fake_pymatgen_results_modules():
+        result = parse_vasp_result_files(RELAX_FILES, _relax_context())
+
+    assert result["status"] == "no_result"
+    assert result["outcome"]["status"] == "not_converged"
+    assert result["outcome"]["statement"] == (
+        "VASP did not converge this stage (ionic: NSW reached); no result is provided"
+    )
+    for key in ("final_energy_ev", "energy_per_atom_ev", "final_formula", "viewer", "visualizations"):
+        assert key not in result
+
+
+def test_a_stage_vasp_did_not_converge_names_every_part_that_failed(monkeypatch):
+    original = FakeVasprun.__init__
+
+    def init(self, path, **kwargs):
+        original(self, path, **kwargs)
+        self.converged_electronic = False
+
+    monkeypatch.setattr(FakeVasprun, "__init__", init)
+    with fake_pymatgen_results_modules():
+        result = parse_vasp_result_files(RELAX_FILES, _relax_context())
+        static = parse_vasp_result_files(RELAX_FILES, {
+            **monitoring_success,
+            "calculation_spec": CalculationSpec(Purpose.STATIC, Theory.PBE).to_dict(),
+        })
+
+    assert result["outcome"]["statement"] == (
+        "VASP did not converge this stage (electronic: NELM reached / ionic: NSW reached); no result is provided"
+    )
+    # A static is judged on electronic convergence only.
+    assert static["outcome"]["statement"] == (
+        "VASP did not converge this stage (electronic: NELM reached); no result is provided"
+    )
+
+
+def test_a_converged_relaxation_returns_its_values(monkeypatch):
+    original = FakeVasprun.__init__
+
+    def init(self, path, **kwargs):
+        original(self, path, **kwargs)
+        self.converged_ionic = True
+
+    monkeypatch.setattr(FakeVasprun, "__init__", init)
+    with fake_pymatgen_results_modules():
+        result = parse_vasp_result_files(RELAX_FILES, _relax_context())
+
+    assert result["status"] == "success"
     assert result["electronic_convergence"] is True
-    assert result["converged_electronic"] is True
-    assert result["ionic_convergence"] is False
-    assert result["converged_ionic"] is False
+    assert result["ionic_convergence"] is True
+    assert result["energy_per_atom_ev"] == -2.0
+    assert "convergence_assessment" not in result
+
+
+def test_no_readable_verdict_returns_the_values_marked_not_assessed(monkeypatch):
+    original = FakeVasprun.__init__
+
+    def init(self, path, **kwargs):
+        original(self, path, **kwargs)
+        self.converged_ionic = None
+
+    monkeypatch.setattr(FakeVasprun, "__init__", init)
+    with fake_pymatgen_results_modules():
+        result = parse_vasp_result_files(RELAX_FILES, _relax_context())
+
+    assert result["status"] == "success"
+    assert result["energy_per_atom_ev"] == -2.0
+    assert result["convergence_assessment"] == {
+        "status": "not_assessed",
+        "defect": True,
+        "reason": "converged_ionic not reported",
+    }
+
+
+def test_an_incomplete_vasprun_means_the_stage_did_not_finish(monkeypatch):
+    def init(self, path, **kwargs):
+        raise ValueError("no element found: line 9000, column 0")
+
+    monkeypatch.setattr(FakeVasprun, "__init__", init)
+    with fake_pymatgen_results_modules():
+        result = parse_vasp_result_files(RELAX_FILES, _relax_context())
+
+    assert result["status"] == "no_result"
+    assert result["outcome"] == {
+        "status": "not_finished",
+        "reason": "vasprun.xml did not parse completely: no element found: line 9000, column 0",
+    }
 
 
 if __name__ == "__main__":
-    test_monitoring_success_detection_requires_completed_success()
+    test_a_job_has_ended_in_every_terminal_state()
     test_results_load_for_submitted_completed_job_uses_submission_profile()
     test_results_for_double_relax_use_final_stage_directory()
     test_results_for_relax_static_use_final_stage_directory()
@@ -1238,12 +1364,12 @@ if __name__ == "__main__":
     test_resumed_double_relax_uses_final_stage_directory_from_job_state()
     test_resumed_dos_uses_final_stage_directory_from_job_state()
     test_resumed_band_structure_uses_final_stage_directory_from_job_state()
-    test_results_are_skipped_until_monitoring_reports_success()
+    test_results_are_skipped_until_the_job_has_ended()
     test_completed_results_are_cached_without_repeated_download_or_parse()
     test_completed_results_cache_is_bounded()
-    test_results_report_missing_required_output_file()
+    test_results_list_a_missing_output_file_and_read_the_rest()
     test_results_report_missing_bmd_job_state_for_resume()
     test_parse_vasp_result_files_uses_vasprun_dos_for_dos_workflow()
     test_parse_vasp_result_files_uses_vasprun_band_structure_for_band_workflow()
-    test_parse_vasp_result_files_carries_ionic_convergence_for_relaxation_results()
+    test_a_relaxation_vasp_did_not_converge_ionically_returns_no_values()
     print("results smoke test passed")

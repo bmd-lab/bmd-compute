@@ -27,7 +27,7 @@ import main
 from backend.calculations.phase_diagram_recipe import POLICY
 from backend.calculations.r2scan_standard import KSPACING_UNKNOWN_GAP
 from backend.monitoring import RESUMED_SUBMISSION_SPEC_KEY
-from backend.remote import RemoteCommandResult
+from backend.remote import RemoteCommandResult, RemoteRunner
 from phase_diagram import compatibility, mp_source, page, planning, selection, service, source_run
 from phase_diagram.compatibility import (
     REASON_KPOINTS,
@@ -284,9 +284,19 @@ def test_the_plot_cut_is_stated_and_a_phase_above_it_stays_in_the_table():
     assert build_hull(("Cu", "Au"), _binary_entries(), with_plot=False)["plot_unstable_cutoff_ev"] is None
 
 
-def test_missing_endpoint_draws_no_diagram():
-    payload = build_hull(("Cu", "Au"), [e for e in _binary_entries() if e.entry_id != "b"])
+def test_a_missing_endpoint_returns_every_entry_without_hull_values():
+    # Audit item 27 (28 Dec 2026): rows with formula, energy and source; hull fields null
+    # (v1.11.0, feb3628: "missing_endpoints" with no rows).
+    entries = [e for e in _binary_entries() if e.entry_id != "b"]
+    payload = build_hull(("Cu", "Au"), entries)
     assert payload["status"] == "missing_endpoints" and payload["missing_endpoints"] == ["Au"]
+    assert sorted(row["entry_id"] for row in payload["rows"]) == sorted(e.entry_id for e in entries)
+    for row in payload["rows"]:
+        entry = next(e for e in entries if e.entry_id == row["entry_id"])
+        assert row["energy_per_atom_ev"] == pytest.approx(entry.energy_ev / sum(entry.composition.values()), abs=1e-6)
+        assert row["e_above_hull_mev"] is None and row["stable"] is None
+        assert row["formation_energy_per_atom_ev"] is None and row["decomposition"] is None
+    assert payload["stable"] == [] and "plot_json" not in payload
 
 
 def test_no_entries():
@@ -401,18 +411,22 @@ def _relaxed_energy_spec(structure, desired_output="relaxed_energy"):
     return spec
 
 
-def _monitor(spec, summary="SUCCESS"):
+def _monitor(spec, summary="SUCCESS", state=None):
     def monitor(job_id):
         return {
             "status": "success",
             "summary": summary,
-            "slurm_state": "COMPLETED" if summary == "SUCCESS" else "RUNNING",
+            "slurm_state": state or ("COMPLETED" if summary == "SUCCESS" else "RUNNING"),
             "exit_code": "0:0",
             "job_id": job_id,
             RESUMED_SUBMISSION_SPEC_KEY: spec,
         }
 
     return monitor
+
+
+def _converged(directory):
+    return {"status": "converged", "energy_per_atom_ev": -4.5}
 
 
 def _poscar(structure):
@@ -431,13 +445,17 @@ def test_a_finished_r2scan_relaxation_unlocks_with_its_relaxed_structure(desired
 
     spec = _relaxed_energy_spec(_cuau_l10(), desired_output)
     read = []
+    outcome_read = []
     run = source_run.load_source_run(
-        "4242", monitor=_monitor(spec), read_text=lambda path: read.append(path) or _poscar(_cuau_l10())
+        "4242", monitor=_monitor(spec), read_text=lambda path: read.append(path) or _poscar(_cuau_l10()),
+        read_outcome=lambda directory: outcome_read.append(directory) or _converged(directory),
     )
     assert run.elements == ("Au", "Cu") and run.formula == "CuAu"
     assert run.d3_in_relaxation is False and run.recipe == desired_output
     relax_dir = workflow_stage_directories(workflow_spec_from_submission_spec(spec))[1]
     assert read == [run.contcar_path] == [f"/bmd-db/guest/flows/run_x/{relax_dir}/CONTCAR"]
+    assert outcome_read == [f"/bmd-db/guest/flows/run_x/{relax_dir}"]
+    assert run.job_state == "COMPLETED" and run.relaxation_outcome == {"status": "converged"}
     assert source_run.unlocks_phase_diagram(spec) is True
 
 
@@ -457,7 +475,8 @@ def test_a_custom_r2scan_relaxation_unlocks_too():
     "job, monitor_args, message",
     [
         ("abc", None, "numeric SLURM job ID"),
-        ("4242", ("relaxed_energy", "RUNNING"), "has not completed successfully"),
+        # Up to v1.11.0 (feb3628): "has not completed successfully" for any state but COMPLETED 0:0.
+        ("4242", ("relaxed_energy", "RUNNING"), "has not ended"),
         ("4242", ("energy_only", "SUCCESS"), "is not the BMD standard r2SCAN relaxation"),
         # A PBE relaxation (the HSE06 DOS's until spec PR 7, phonons, every run
         # before v2.0.0) does not unlock the r2SCAN phase-diagram static
@@ -473,7 +492,41 @@ def test_phase_diagram_is_locked_otherwise(job, monitor_args, message):
         if monitor_args[1] == "SUCCESS":
             assert source_run.unlocks_phase_diagram(spec) is False
     with pytest.raises(source_run.LockedError, match=message):
-        source_run.load_source_run(job, monitor=monitor, read_text=lambda path: _poscar(_cuau_l10()))
+        source_run.load_source_run(job, monitor=monitor, read_text=lambda path: _poscar(_cuau_l10()),
+                                   read_outcome=_converged)
+
+
+def test_a_timed_out_job_with_a_converged_r2scan_relaxation_unlocks_marked_timeout():
+    # Q3 (Lee Burton, 28 Dec 2026): a TIMEOUT job's converged r2SCAN relaxation
+    # is on the hull, marked TIMEOUT. Up to v1.11.0 (feb3628) only COMPLETED 0:0 unlocked.
+    spec = _relaxed_energy_spec(_cuau_l10())
+    run = source_run.load_source_run("4242", monitor=_monitor(spec, "FAILURE", "TIMEOUT"),
+                                     read_text=lambda path: _poscar(_cuau_l10()), read_outcome=_converged)
+    assert run.job_state == "TIMEOUT" and run.formula == "CuAu"
+
+
+@pytest.mark.parametrize(
+    "outcome, message",
+    [
+        ({"status": "not_converged",
+          "statement": "VASP did not converge this stage (ionic: NSW reached); no result is provided"},
+         "Job 4242's r2SCAN relaxation: VASP did not converge this stage \\(ionic: NSW reached\\); no result is provided."),
+        ({"status": "not_finished", "reason": "vasprun.xml not written"},
+         "Job 4242's r2SCAN relaxation did not finish \\(vasprun.xml not written\\)"),
+        ({"status": "not_assessed", "convergence_assessment": {"status": "not_assessed", "defect": True,
+                                                               "reason": "converged_ionic not reported"}},
+         "Convergence not assessed \\(BMD defect\\): converged_ionic not reported"),
+    ],
+)
+def test_only_a_relaxation_vasp_converged_unlocks(outcome, message):
+    spec = _relaxed_energy_spec(_cuau_l10())
+
+    def never(path):
+        raise AssertionError("no structure is read from a relaxation that gives no result")
+
+    with pytest.raises(source_run.LockedError, match=message):
+        source_run.load_source_run("4242", monitor=_monitor(spec, "FAILURE", "TIMEOUT"), read_text=never,
+                                   read_outcome=lambda directory: outcome)
 
 
 def test_unlocks_phase_diagram_is_false_without_a_record():
@@ -504,7 +557,7 @@ def store(tmp_path, monkeypatch):
     return store
 
 
-def _source():
+def _source(job_state="COMPLETED"):
     return source_run.SourceRun(
         job_id="4242",
         recipe="relaxed_energy",
@@ -512,6 +565,7 @@ def _source():
         structure=_cuau_l10(),
         contcar_path="/bmd-db/guest/flows/run_x/relax_02/CONTCAR",
         run_dir="/bmd-db/guest/flows/run_x",
+        job_state=job_state,
     )
 
 
@@ -527,8 +581,9 @@ def _mp_fetch(elements):
     }
 
 
-def _create(store, **kwargs):
-    return service.create_group("4242", store=store, load_source=lambda job: _source(), mp_fetch=_mp_fetch, **kwargs)
+def _create(store, job_state="COMPLETED", **kwargs):
+    return service.create_group("4242", store=store, load_source=lambda job: _source(job_state), mp_fetch=_mp_fetch,
+                                **kwargs)
 
 
 def test_create_group_builds_a_review_and_submits_nothing(store, monkeypatch):
@@ -631,17 +686,18 @@ def _static_outputs(member):
     }
 
 
-def _run_to_completion(store, group_id):
+def _run_to_completion(store, group_id, *, scheduler=None, outputs_for=None):
     service.confirm_group(group_id, store=store)
     service.submit_group(group_id, store=store, execute=_fake_execute([]), output_dir_for=_output_dir_for)
 
     def lookup(attempt_id):
-        return {"submission": {"job_id": "9001"}, "scheduler": {"summary": "SUCCESS", "state": "COMPLETED", "terminal": True}}
+        return {"submission": {"job_id": "9001"},
+                "scheduler": scheduler or {"summary": "SUCCESS", "state": "COMPLETED", "terminal": True}}
 
     def read_outputs(output_dirs):
         record = store.read(group_id)
         by_dir = {m["output_dir"]: m for m in record["members"]}
-        return {path: _static_outputs(by_dir[path]) for path in output_dirs}
+        return {path: (outputs_for or _static_outputs)(by_dir[path]) for path in output_dirs}
 
     return service.refresh_group(group_id, store=store, lookup=lookup, read_outputs=read_outputs, output_dir_for=_output_dir_for)
 
@@ -653,9 +709,62 @@ def test_refresh_reads_finished_statics_and_builds_the_hull(store):
     hull = service.hull_for_group(record)
     assert hull["status"] == "ok", hull
     rows = {row["formula"]: row for row in hull["rows"]}
-    assert rows["CuAu"]["label"] == "BMD job 4242" and rows["CuAu"]["stable"]
+    # Every row carries the state its job ended in; the source's own job state
+    # is in its label (Q3, 28 Dec 2026; v1.11.0, feb3628: "BMD job 4242").
+    assert rows["CuAu"]["label"] == "BMD job 4242 (relaxation job ended COMPLETED)" and rows["CuAu"]["stable"]
+    assert {row["job_state"] for row in hull["rows"]} == {"COMPLETED"}
     assert rows["CuAu"]["formation_energy_per_atom_ev"] == pytest.approx(-1.0)
     assert hull["excluded"] == [] and hull["not_finished"] == []
+
+
+def test_converged_statics_of_timed_out_jobs_go_on_the_hull_marked_timeout(store):
+    # Q3 (Lee Burton, 28 Dec 2026). Up to v1.11.0 (feb3628) a member whose job
+    # did not end SUCCESS was not read and was listed as failed.
+    group_id = _create(store, job_state="TIMEOUT")
+    record = _run_to_completion(store, group_id,
+                                scheduler={"summary": "FAILURE", "state": "TIMEOUT", "terminal": True})
+    assert record["status"] == service.STATUS_COMPLETE
+    assert {m["state"] for m in record["members"]} == {service.MEMBER_SUCCESS}
+    hull = service.hull_for_group(record)
+    assert hull["status"] == "ok"
+    assert {row["job_state"] for row in hull["rows"]} == {"TIMEOUT"}
+    assert {row["label"] for row in hull["rows"] if row["formula"] == "CuAu"} == {
+        "BMD job 4242 (relaxation job ended TIMEOUT)"}
+
+
+def test_a_static_vasp_did_not_converge_is_listed_with_the_statement_and_no_values(store):
+    from phase_diagram.remote_read import NOT_CONVERGED_STATEMENT
+
+    group_id = _create(store)
+
+    def outputs_for(member):
+        if member["formula"] == "Cu3Au":
+            return {"output_dir": member["output_dir"], "not_converged": NOT_CONVERGED_STATEMENT}
+        return _static_outputs(member)
+
+    record = _run_to_completion(store, group_id, outputs_for=outputs_for)
+    [cu3au] = [m for m in record["members"] if m["formula"] == "Cu3Au"]
+    assert cu3au["state"] == service.MEMBER_FAILURE and cu3au["message"] == NOT_CONVERGED_STATEMENT
+    assert "final_energy_ev" not in cu3au["outputs"]
+    hull = service.hull_for_group(record)
+    assert "Cu3Au" not in {row["formula"] for row in hull["rows"]}
+    assert hull["not_finished"] == [
+        {"label": cu3au["key"], "formula": "Cu3Au", "state": service.MEMBER_FAILURE, "message": NOT_CONVERGED_STATEMENT}]
+
+
+def test_a_static_not_read_before_the_silence_limit_is_read_at_the_next_refresh(store):
+    group_id = _create(store)
+
+    def outputs_for(member):
+        if member["formula"] == "Cu3Au":
+            return {"output_dir": member["output_dir"], "not_parsed": "no output for 300 s"}
+        return _static_outputs(member)
+
+    record = _run_to_completion(store, group_id, outputs_for=outputs_for)
+    [cu3au] = [m for m in record["members"] if m["formula"] == "Cu3Au"]
+    assert cu3au["state"] == service.MEMBER_SUBMITTED and cu3au["outputs"] is None
+    assert cu3au["message"] == "Not read yet (no output for 300 s); refresh again."
+    assert record["status"] == service.STATUS_RUNNING
 
 
 def test_a_plus_u_static_is_excluded_not_mixed(store):
@@ -714,6 +823,8 @@ def test_a_failed_static_completes_the_group_without_it(store):
     record = service.refresh_group(group_id, store=store, lookup=lookup, read_outputs=lambda dirs: {}, output_dir_for=_output_dir_for)
     assert record["status"] == service.STATUS_COMPLETE
     assert {m["state"] for m in record["members"]} == {service.MEMBER_FAILURE}
+    # The ended job's static was looked for and not found (v1.11.0, feb3628: not read).
+    assert {m["message"] for m in record["members"]} == {"The static's job ended without a readable result on POWER."}
     assert service.hull_for_group(record)["status"] == "empty"
 
 
@@ -734,6 +845,29 @@ class LocalRunner:
         self.calls.append(source)
         completed = subprocess.run([sys.executable, "-c", source], capture_output=True, text=True, timeout=120)
         return RemoteCommandResult("python", completed.returncode, completed.stdout, completed.stderr)
+
+    run_python_sections = RemoteRunner.run_python_sections
+
+
+def test_statics_read_before_a_silence_are_kept_and_the_rest_listed(tmp_path, monkeypatch):
+    # Audit items 10/11/26 (28 Dec 2026): one section per static; up to v1.11.0
+    # (feb3628) a 300 s limit on the whole read and a 16 MiB output cap.
+    monkeypatch.setattr("backend.remote_runtime.default_connection_profile", lambda: None)
+    first, second = (tmp_path / "a").as_posix(), (tmp_path / "b").as_posix()
+
+    class SilentAfterOne(LocalRunner):
+        def run_python_sections(self, source, *, python, silence_timeout_s):
+            assert silence_timeout_s == service.READ_SILENCE_S == 300
+            command = self.run_python(source, python=python)
+            end = "__BMD_RESULTS_SECTION_END__\n"
+            stdout = command.stdout[: command.stdout.index(end) + len(end)]
+            return RemoteCommandResult("python", -1, stdout, "", metadata={"silence_timeout": True})
+
+    result = service.read_outputs_on_power([first, second], runner_factory=SilentAfterOne)
+    assert result == {
+        first: {"output_dir": first, "error": "no vasprun.xml"},
+        second: {"output_dir": second, "not_parsed": "no output for 300 s"},
+    }
 
 
 def test_remote_read_runs_one_read_only_script(tmp_path, monkeypatch):
@@ -788,6 +922,31 @@ def test_static_output_reader_feeds_the_compatibility_check(tmp_path, monkeypatc
     # +U is refused per run (v1.11.0: a PBE+U static passed the per-run checks).
     _outputs_u, (_on_hull, excluded) = read({**r2scan, "LDAU": True, "LDAUU": [5.3, 0.0]})
     assert excluded[0].reasons == [compatibility.REASON_DFT_U]
+
+    # A static VASP did not converge gives the statement and no values (Lee
+    # Burton, 28 Dec 2026; v1.11.0, feb3628, kept its values, excluded for SCF).
+    original = StubVasprun.__init__
+
+    def unconverged(self, path, **kwargs):
+        original(self, path, **kwargs)
+        self.converged_electronic = False
+
+    monkeypatch.setattr(StubVasprun, "__init__", unconverged)
+    outputs, _ = read(r2scan)
+    assert outputs == {"output_dir": str(tmp_path), "not_converged": remote_read.NOT_CONVERGED_STATEMENT}
+
+    # No readable verdict: the values, marked, and not on the hull.
+    def unknown(self, path, **kwargs):
+        original(self, path, **kwargs)
+        self.converged_electronic = None
+
+    monkeypatch.setattr(StubVasprun, "__init__", unknown)
+    outputs, (on_hull, excluded) = read(r2scan)
+    assert outputs["final_energy_ev"] == -28.0 and outputs["electronic_converged"] is None
+    assert outputs["convergence_assessment"] == {
+        "status": "not_assessed", "defect": True, "reason": "converged_electronic not reported"}
+    assert on_hull == [] and excluded[0].reasons == ["Convergence not assessed (BMD defect): converged_electronic not reported"]
+    monkeypatch.setattr(StubVasprun, "__init__", original)
     # No KSPACING in the INCAR: vasprun's default 0.5 is never taken for MP24's.
     outputs_default, (_on_hull, excluded) = read({"METAGGA": "R2scan", "ENCUT": 680.0, "ISPIN": 2})
     assert outputs_default["incar_kspacing"] is None and excluded[0].reasons == [REASON_KPOINTS]
@@ -795,6 +954,15 @@ def test_static_output_reader_feeds_the_compatibility_check(tmp_path, monkeypatc
     (tmp_path / "KPOINTS").write_text("Automatic\n0\nGamma\n4 4 4\n", encoding="utf-8")
     outputs_kpoints, (_on_hull, excluded) = read(r2scan)
     assert outputs_kpoints["kpoints_file"] is True and excluded[0].reasons == [REASON_KPOINTS]
+    assert outputs_kpoints["kpoints_text"] == "Automatic\n0\nGamma\n4 4 4\n"
+    # An explicit k-point list over 64 KiB is read whole (v1.11.0: left out of the record above 64 KiB).
+    points = "".join(f"{i / 5000:.6f} 0.000000 0.000000 1\n" for i in range(5000))
+    large = f"Explicit list\n5000\nReciprocal\n{points}"
+    assert len(large.encode("utf-8")) > 64 * 1024
+    (tmp_path / "KPOINTS").write_text(large, encoding="utf-8")
+    outputs_large, (_on_hull, excluded) = read(r2scan)
+    assert outputs_large["kpoints_text"] == large and excluded[0].reasons == [REASON_KPOINTS]
+    assert not hasattr(remote_read, "MAX_KPOINTS_BYTES")
 
 
 # --- pages and routes ----------------------------------------------------------------------------
@@ -805,7 +973,7 @@ def client(store, monkeypatch):
     def no_remote(*args, **kwargs):
         raise AssertionError("no remote work in page tests")
 
-    for name in ("monitor_job", "prepare_remote_submission", "submit_remote_workflow", "load_results_for_completed_job"):
+    for name in ("monitor_job", "prepare_remote_submission", "submit_remote_workflow", "load_results_for_ended_job"):
         monkeypatch.setattr(main, name, no_remote)
     monkeypatch.setattr(service, "start_submission", lambda group_id, **kwargs: True)
     return TestClient(main.app)
@@ -856,7 +1024,7 @@ def test_a_locked_job_is_explained(client, monkeypatch):
     monkeypatch.setattr(mp_source, "configuration_problem", lambda environ=None: None)
 
     def locked(job):
-        raise source_run.LockedError("Job 4242 has not completed successfully (state: RUNNING), so Phase diagram is locked.",
+        raise source_run.LockedError("Job 4242 has not ended (state: RUNNING), so Phase diagram is locked.",
                                      source_run.UNLOCK_SUGGESTION)
 
     monkeypatch.setattr(service, "load_source_run", locked)
@@ -917,6 +1085,10 @@ def test_complete_page_lists_a_run_with_another_potcar_as_excluded(client, store
     assert "data-phase-diagram-mixed" not in html and "Not built" not in html
     assert "POTCAR Cu for Cu, the standard is Cu_pv" in html
     assert "data-phase-diagram-missing" in html
+    # Audit item 27: the compatible statics are still listed, with empty hull columns.
+    assert "The compatible statics are listed with their energies" in html
+    assert "data-phase-diagram-table" in html and "data-phase-diagram-row=" in html
+    assert "data-phase-diagram-stable" not in html
 
 
 def test_gas_label_on_diagrams_with_a_gas_element(store):
@@ -933,3 +1105,28 @@ def test_gas_label_on_diagrams_with_a_gas_element(store):
 
 def test_unknown_group_is_404(client):
     assert client.get("/phase-diagram/00000000-0000-4000-8000-000000000000").status_code == 404
+
+
+def test_the_relaxed_structure_is_read_whole(monkeypatch):
+    """R18 (28 Dec 2026): CONTCAR is read whole; up to v1.11.0 (feb3628) the read stopped at 4 MiB."""
+
+    import backend.remote_runtime as remote_runtime
+    from phase_diagram import source_run
+
+    text = "x" * (4 * 1024 * 1024 + 1)
+
+    class Runner:
+        def is_file(self, path):
+            return True
+
+        def read_text(self, path, **kwargs):
+            assert kwargs == {}
+            return text
+
+    @contextlib.contextmanager
+    def connected(**kwargs):
+        yield Runner()
+
+    monkeypatch.setattr(remote_runtime, "connected_remote_runner", connected)
+    monkeypatch.setattr(remote_runtime, "default_connection_profile", lambda: None)
+    assert source_run._read_remote_text("/run/stage_01/CONTCAR") == text

@@ -502,3 +502,15 @@ def test_package_init_is_one_line():
     assert init.read_text(encoding="utf-8") == (
         '"""USPEX structure search (see docs/structure_search.md)."""\n'
     )
+
+
+def test_uspex_tables_are_read_whole(tmp_path):
+    # Audit item 21 (28 Dec 2026): no size limit on USPEX's own tables (v1.11.0, feb3628: a file
+    # over 256 MiB refused the summary, MAX_FILE_BYTES).
+    assert not hasattr(uspex_results, "MAX_FILE_BYTES")
+    path = tmp_path / "Individuals"
+    text = "header\n" + "x" * (2 * 1024 * 1024) + "\nlast"
+    path.write_text(text)
+    lines, ends_with_newline = uspex_results._read_lines(str(path))
+    assert lines == ["header", "x" * (2 * 1024 * 1024), "last"] and ends_with_newline is False
+    assert uspex_results._read_lines(str(tmp_path / "missing")) is None

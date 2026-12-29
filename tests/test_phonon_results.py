@@ -6,6 +6,8 @@ atomate2 analysis path (see its README). Nothing here contacts POWER.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 import json
 import shutil
 from pathlib import Path
@@ -16,7 +18,7 @@ from backend.remote_result_parser import (
     _phonon_result_payload,
     _result_has_final_relaxation_stage,
 )
-from backend.results import load_results_for_completed_job, phonon_result_directories
+from backend.results import load_results_for_ended_job, phonon_result_directories
 from backend.workflow_results import PHONON_RESULT_FILES
 
 import test_results as result_cases
@@ -43,6 +45,28 @@ PHONON_SUBMISSION_SPEC = {
     },
 }
 ANALYSIS_DIR = f"{RUN_DIR}/stage_02/generate_frequencies_eigenvectors"
+
+
+@contextmanager
+def converged_relaxation():
+    """The relaxation VASP converged.
+
+    The shared FakeVasprun is not converged ionically, and an unconverged stage
+    returns no values (Lee Burton, 28 Dec 2026); up to v1.11.0 (feb3628) the
+    phonons were presented beside its values.
+    """
+
+    original = result_cases.FakeVasprun.__init__
+
+    def init(self, path, **kwargs):
+        original(self, path, **kwargs)
+        self.converged_ionic = True
+
+    result_cases.FakeVasprun.__init__ = init
+    try:
+        yield
+    finally:
+        result_cases.FakeVasprun.__init__ = original
 
 
 def fixture_paths(directory: Path = FIXTURES) -> dict:
@@ -83,7 +107,7 @@ def test_phonon_results_read_the_relax_vasp_outputs_and_the_nested_analysis_file
     assert phonon_result_directories(RUN_DIR, PHONON_SUBMISSION_SPEC, None) is None
     captured = {}
     runner = PhononResultsRunner()
-    result = load_results_for_completed_job(
+    result = load_results_for_ended_job(
         result_cases.monitoring_success,
         submission_spec=PHONON_SUBMISSION_SPEC,
         runner_factory=lambda: runner,
@@ -106,7 +130,7 @@ def test_phonon_results_read_the_relax_vasp_outputs_and_the_nested_analysis_file
 
 def test_missing_phonon_outputs_do_not_fail_the_relaxation_results():
     captured = {}
-    result = load_results_for_completed_job(
+    result = load_results_for_ended_job(
         result_cases.monitoring_success,
         submission_spec=PHONON_SUBMISSION_SPEC,
         runner_factory=lambda: PhononResultsRunner(phonon_files_present=False),
@@ -277,7 +301,7 @@ def test_remote_parser_presents_phonons_alongside_relaxation_results(tmp_path):
     paths, _ = result_cases.fixture_result_files(tmp_path)
     paths.update(fixture_paths())
     context = {**result_cases.monitoring_success, "workflow_spec": PHONON_WORKFLOW_SPEC}
-    with result_cases.fake_pymatgen_results_modules():
+    with result_cases.fake_pymatgen_results_modules(), converged_relaxation():
         result = result_cases.execute_remote_parser_source(paths, context)
     assert result["status"] == "success"
     assert result["phonons"]["available"] is True
@@ -286,7 +310,10 @@ def test_remote_parser_presents_phonons_alongside_relaxation_results(tmp_path):
     assert "dos" not in result and "band_structure" not in result  # no electronic payloads
 
 
-def test_non_finite_band_values_are_rejected_without_losing_the_dos(tmp_path):
+def test_a_non_finite_band_value_drops_only_that_point(tmp_path):
+    # Audit item 14 (28 Dec 2026): the point is null and listed, the rest is returned (v1.11.0,
+    # feb3628: the whole band structure was "could not be read").
+    baseline, baseline_plots = payload(FIXTURES)
     for index, bad in enumerate(("nan", ".inf", "-.inf")):
         directory = tmp_path / f"case_{index}"
         shutil.copytree(FIXTURES, directory)
@@ -296,14 +323,39 @@ def test_non_finite_band_values_are_rejected_without_losing_the_dos(tmp_path):
             encoding="utf-8",
         )
         summary, plots = payload(directory)
-        assert summary["band_structure"]["available"] is False
-        assert any("non-finite" in problem for problem in summary["problems"])
-        assert summary["dos"]["available"] is True and list(plots) == ["phonon_dos"]
+        assert summary["band_structure"]["available"] is True and summary["problems"] == []
+        [point] = summary["band_structure"]["non_finite_points"]
+        assert point["field"] == "frequency"
+        traces = plots["phonon_band_structure"]["plot"]["traces"]
+        before = baseline_plots["phonon_band_structure"]["plot"]["traces"]
+        changed = [(b, i) for b, (new, old) in enumerate(zip(traces, before))
+                   for i, (x, y) in enumerate(zip(new["y"], old["y"])) if x != y]
+        assert len(changed) == 1
+        branch, position = changed[0]
+        assert branch == point["branch"] and traces[branch]["y"][position] is None
+        assert before[branch]["y"][position] == pytest.approx(15.233209, abs=1e-6)
+        assert summary["dos"] == baseline["dos"]
         json.dumps(summary, allow_nan=False)
         json.dumps(list(plots.values()), allow_nan=False)
 
 
-def test_non_finite_dos_values_are_rejected_without_losing_the_dispersion(tmp_path):
+def test_a_non_finite_q_position_drops_that_q_point(tmp_path):
+    directory = tmp_path / "si"
+    shutil.copytree(FIXTURES, directory)
+    band = directory / "phonon_band_structure.yaml"
+    text = band.read_text(encoding="utf-8")
+    start = text.index("distance:", text.index("distance:") + 1)  # the second q-point
+    end = text.index("\n", start)
+    band.write_text(text[:start] + "distance: nan" + text[end:], encoding="utf-8")
+    summary, plots = payload(directory)
+    assert summary["band_structure"]["non_finite_points"] == [{"qpoint": 1, "field": "distance"}]
+    plot = plots["phonon_band_structure"]["plot"]
+    assert plot["x"][1] is None and all(trace["y"][1] is None for trace in plot["traces"])
+    json.dumps(list(plots.values()), allow_nan=False)
+
+
+def test_a_non_finite_dos_value_drops_only_that_point(tmp_path):
+    baseline, _ = payload(FIXTURES)
     directory = tmp_path / "si"
     shutil.copytree(FIXTURES, directory)
     dos = directory / "phonon_dos.yaml"
@@ -311,10 +363,18 @@ def test_non_finite_dos_values_are_rejected_without_losing_the_dispersion(tmp_pa
     lines[5] = "        5.0000000000        nan"
     dos.write_text("\n".join(lines) + "\n", encoding="utf-8")
     summary, plots = payload(directory)
-    assert summary["dos"]["available"] is False
-    assert any("phonon_dos.yaml DOS values contains non-finite" in problem for problem in summary["problems"])
-    assert summary["band_structure"]["available"] is True and list(plots) == ["phonon_band_structure"]
+    assert summary["dos"]["available"] is True and summary["problems"] == []
+    [point] = summary["dos"]["non_finite_points"]
+    assert point["field"] == "dos"
+    assert plots["phonon_dos"]["plot"]["traces"][0]["y"][point["point"]] is None
+    assert summary["dos"]["points"] == baseline["dos"]["points"]
+    assert summary["band_structure"] == baseline["band_structure"]
+    json.dumps(summary, allow_nan=False)
     json.dumps(list(plots.values()), allow_nan=False)
+    from test_geometry_convergence_records import _render_results
+
+    html = _render_results({"phonons": {**summary, "available": True}})
+    assert "1 DOS point that Phonopy wrote as NaN or Infinity is left out of the plot" in html
 
 
 def test_unreadable_phonopy_yaml_reports_missing_metadata_without_assuming_values(tmp_path):
@@ -339,13 +399,15 @@ def test_remote_parser_keeps_relaxation_results_when_phonon_files_are_corrupt(tm
     shutil.copytree(FIXTURES, directory)
     (directory / "phonopy.yaml").write_bytes(b"\xff\xfe")
     band = directory / "phonon_band_structure.yaml"
-    band.write_text(band.read_text(encoding="utf-8").replace("frequency:   15.2332087512", "frequency: nan", 1), encoding="utf-8")
+    # An unparseable value (v1.11.0, feb3628, used NaN, which now drops only that point).
+    band.write_text(band.read_text(encoding="utf-8").replace("frequency:   15.2332087512", "frequency: garbled", 1),
+                    encoding="utf-8")
     vasp_dir = tmp_path / "relax"
     vasp_dir.mkdir()
     paths, _ = result_cases.fixture_result_files(vasp_dir)
     paths.update(fixture_paths(directory))
     context = {**result_cases.monitoring_success, "workflow_spec": PHONON_WORKFLOW_SPEC}
-    with result_cases.fake_pymatgen_results_modules():
+    with result_cases.fake_pymatgen_results_modules(), converged_relaxation():
         result = result_cases.execute_remote_parser_source(paths, context)
     assert result["status"] == "success"
     assert result["phonons"]["band_structure"]["available"] is False

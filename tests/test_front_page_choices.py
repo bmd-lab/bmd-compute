@@ -24,7 +24,7 @@ def client(monkeypatch):
         raise AssertionError("the front page and the New structure preview never touch POWER")
 
     for name in ("monitor_job", "prepare_remote_submission", "submit_remote_workflow",
-                 "load_results_for_completed_job"):
+                 "load_results_for_ended_job"):
         monkeypatch.setattr(main, name, no_remote)
     return TestClient(main.app)
 

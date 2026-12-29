@@ -449,3 +449,49 @@ def test_results_fetched_before_the_finalist_step_ask_for_a_fetch_again(site, st
     assert "data-structure-search-finalists-missing" not in page
     assert 'data-structure-search-finalists="review"' in page
     assert finalists_browser.read(attempt_id)["planned_with"]["same_package_as_search"] is True
+
+
+def test_moment_files_are_read_whole(monkeypatch):
+    """R20 (28 Dec 2026): OSZICAR and OUTCAR read whole; up to v1.11.0 (feb3628) at most 64 MiB."""
+
+    import gzip
+
+    from backend.secure_remote_read import ContainedReadError
+
+    big = b"x" * (64 * 1024 * 1024 + 1)
+    asked = []
+
+    class Runner:
+        def read_contained_file(self, root, parts, *, max_bytes):
+            asked.append((parts[0], max_bytes))
+            if parts[0] == "OSZICAR":
+                return big
+            if parts[0] == "OUTCAR.gz":
+                return gzip.compress(b"outcar")
+            raise ContainedReadError("missing")
+
+    assert finalists_browser._read_text(Runner(), "/run", "OSZICAR") == big.decode()
+    assert finalists_browser._read_text(Runner(), "/run", "OUTCAR") == "outcar"
+    assert finalists_browser._read_text(Runner(), "/run", "INCAR") is None
+    assert {max_bytes for _, max_bytes in asked} == {None}
+
+
+def test_a_moment_file_that_could_not_be_read_is_not_taken_as_missing(monkeypatch):
+    import contextlib
+
+    import backend.remote_runtime as remote_runtime
+    from backend.secure_remote_read import ContainedReadError
+
+    class Runner:
+        def read_contained_file(self, root, parts, *, max_bytes):
+            raise ContainedReadError("silence_timeout")
+
+    @contextlib.contextmanager
+    def connected(**kwargs):
+        yield Runner()
+
+    monkeypatch.setattr(remote_runtime, "connected_remote_runner", connected)
+    monkeypatch.setattr(remote_runtime, "default_connection_profile", lambda: None)
+    check = finalists_browser._default_moment_check("/run", 2)
+    assert check == {"status": "not_reported",
+                     "reason": "the static's outputs could not be read on POWER (silence_timeout); refresh again"}

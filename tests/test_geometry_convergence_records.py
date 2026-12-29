@@ -416,12 +416,16 @@ def test_the_paramiko_helper_runs_the_same_checks_remotely_in_one_process(tmp_pa
 
     commands = []
 
-    def run_python(self, source, *, python, env=None, check=False, timeout_s=None):
+    from backend.paramiko_remote import CONTAINED_READ_SILENCE_S
+
+    def run_python_sections(self, source, *, python, silence_timeout_s):
+        # A silence limit, not a limit on the whole read (R21).
+        assert silence_timeout_s == CONTAINED_READ_SILENCE_S
         commands.append(python)
         done = subprocess.run([sys.executable, "-I", "-"], input=source, capture_output=True, text=True, timeout=60)
         return RemoteCommandResult(command="python -", returncode=done.returncode, stdout=done.stdout, stderr=done.stderr)
 
-    monkeypatch.setattr(ParamikoRemoteRunner, "run_python", run_python)
+    monkeypatch.setattr(ParamikoRemoteRunner, "run_python_sections", run_python_sections)
     monkeypatch.setattr(ParamikoRemoteRunner, "read_bytes", lambda *a, **k: pytest.fail("general reader used"))
     runner = ParamikoRemoteRunner.__new__(ParamikoRemoteRunner)
     _write_record(tmp_path / "run", json.dumps(_unresolved_record()))

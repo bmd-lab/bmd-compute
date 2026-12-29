@@ -62,22 +62,46 @@ def build_hull(elements: tuple[str, ...], entries: list[HullEntry], *, with_plot
     ``status`` is ``"ok"``, ``"missing_endpoints"`` or ``"empty"``. (Up to v1.11.0,
     feb3628, ``refused_hull`` also gave ``"mixed_treatments"`` when runs disagreed on
     POTCAR; such runs are now excluded one by one.)
+
+    Without an energy for every pure element no hull can be built, but every
+    compatible static is still returned as a row (formula, energy per atom,
+    source) with the hull fields null (audit item 27, 28 Dec 2026; up to v1.11.0
+    there were no rows).
     """
 
     if not entries:
         return {"status": "empty", "elements": list(elements), "rows": [], "stable": []}
+    from pymatgen.analysis.phase_diagram import PhaseDiagram
+    from pymatgen.core import Composition, Element
+
     missing = missing_endpoints(elements, entries)
     if missing:
+        rows = []
+        for entry in entries:
+            composition = Composition(entry.composition)
+            rows.append(
+                {
+                    "entry_id": entry.entry_id,
+                    "label": entry.label,
+                    "formula": composition.reduced_formula,
+                    "natoms": int(round(composition.num_atoms)),
+                    "energy_per_atom_ev": round(entry.energy_ev / composition.num_atoms, 6),
+                    "formation_energy_per_atom_ev": None,
+                    "e_above_hull_mev": None,
+                    "stable": None,
+                    "decomposition": None,
+                    **entry.data,
+                }
+            )
+        rows.sort(key=lambda row: (row["formula"], row["energy_per_atom_ev"], row["entry_id"]))
         return {
             "status": "missing_endpoints",
             "elements": list(elements),
             "missing_endpoints": missing,
-            "rows": [],
+            "rows": rows,
             "stable": [],
         }
 
-    from pymatgen.analysis.phase_diagram import PhaseDiagram
-    from pymatgen.core import Composition, Element
     from pymatgen.entries.computed_entries import ComputedEntry
 
     computed = [

@@ -35,8 +35,14 @@ from backend.remote_result_parser import (
     GEOMETRY_CONVERGENCE_RECORD_KEY,
     GEOMETRY_RELAXATION_VASPRUN_KEY,
     PRECEDING_STATIC_OUTCAR_KEY,
+    RESULT_SECTION_END,
+    RESULT_SECTION_MANIFEST,
+    RESULT_SECTION_REPORTED,
+    RESULT_SECTION_START,
     STAGE_DIRECTORIES_CONTEXT_KEY,
+    STAGE_NOT_ASSESSED,
     parse_result_paths,
+    stage_execution_summary,
 )
 from backend.workflow_results import (
     PHONON_RESULT_FILES,
@@ -63,10 +69,13 @@ RESULT_FILES = {
 }
 LOGGER = logging.getLogger(__name__)
 RESULTS_CACHE_MAX_ENTRIES = 4
-REMOTE_RESULT_PARSE_TIMEOUT_S = 900
-REMOTE_RESULT_STDOUT_MAX_BYTES = 64 * 1024 * 1024
-REMOTE_RESULT_JSON_START = "__BMD_RESULTS_JSON_START__"
-REMOTE_RESULT_JSON_END = "__BMD_RESULTS_JSON_END__"
+# The longest wait for the remote parser's next section (audit items 10/11/26,
+# 28 Dec 2026): a hung NFS read or SSH channel cannot hold a web worker for
+# ever, and sections received before it are kept. Up to v1.11.0 (feb3628) this
+# was a 900 s limit on the whole parse, with a 64 MiB cap on its output.
+REMOTE_RESULT_SECTION_SILENCE_S = 900
+# Monitoring summaries of a job SLURM has ended (backend.monitoring).
+JOB_ENDED_SUMMARIES = ("SUCCESS", "FAILURE")
 _RESULTS_CACHE_LOCK = threading.Lock()
 _RESULTS_CACHE: OrderedDict[str, dict] = OrderedDict()
 _RESULTS_CACHE_JOB_INDEX: dict[str, str] = {}
@@ -80,21 +89,20 @@ def _log_results(message: str) -> None:
     LOGGER.debug(message)
 
 
-def monitoring_indicates_success(monitoring_result: dict | None) -> bool:
+def job_has_ended(monitoring_result: dict | None) -> bool:
+    """Whether SLURM has ended the job, in any state (item 1, 28 Dec 2026).
+
+    The results of an ended job are those of its finished stages, each returned
+    by VASP's own convergence verdict. Up to v1.11.0 (feb3628) results were read
+    only for COMPLETED with exit code 0:0.
+    """
+
     if not monitoring_result or monitoring_result.get("status") != "success":
         return False
-
-    summary = str(monitoring_result.get("summary") or "").upper()
-    state = str(monitoring_result.get("slurm_state") or "").upper()
-    exit_code = monitoring_result.get("exit_code")
-
-    if summary != "SUCCESS" or not state.startswith("COMPLETED"):
-        return False
-
-    return exit_code is None or str(exit_code).startswith("0:0")
+    return str(monitoring_result.get("summary") or "").upper() in JOB_ENDED_SUMMARIES
 
 
-def load_results_for_completed_job(
+def load_results_for_ended_job(
     monitoring_result: dict | None,
     *,
     submission_spec: dict | None = None,
@@ -103,12 +111,11 @@ def load_results_for_completed_job(
     cache: bool | None = None,
 ) -> dict | None:
     _log_results("ENTER results")
-    _log_results("Check monitoring success")
-    if not monitoring_indicates_success(monitoring_result):
-        _log_results("Monitoring did not report SUCCESS")
+    if not job_has_ended(monitoring_result):
+        _log_results("Job has not ended")
         _log_results("RETURN results")
         return None
-    _log_results("Monitoring reported SUCCESS")
+    _log_results("Job has ended")
 
     use_cache = (parser is None) if cache is None else bool(cache)
     local_location = (
@@ -149,7 +156,7 @@ def load_results_for_completed_job(
                 _log_results("RETURN results")
                 return _failure_result(
                     "Results Discovery",
-                    "Completed job has no canonical BMD run directory.",
+                    "Ended job has no canonical BMD run directory.",
                     "Check that BMD Compute wrote the remote job state record for this SLURM job.",
                 )
             _log_results("Run directory found")
@@ -170,20 +177,15 @@ def load_results_for_completed_job(
             _log_results("Verify result files")
             missing = missing_result_files(runner, paths)
             _log_results("Result file verification complete")
+            # A file the reported stage did not write is listed, and the rest
+            # are read (item 12); without vasprun.xml the stage did not finish.
+            missing_keys = {key for key in paths if RESULT_FILES[key] in missing}
+            paths = {key: value for key, value in paths.items() if key not in missing_keys}
             for key, remote_path in (location.get("optional_result_file_paths") or {}).items():
                 # Optional outputs (phonons): include those present; the parser
                 # reports any that are missing.
                 if runner.is_file(remote_path):
                     paths[key] = remote_path
-            if missing:
-                _log_results("Required result file missing")
-                _log_results("RETURN results")
-                return _failure_result(
-                    "Results Discovery",
-                    f"Completed calculation is missing required output files: {', '.join(missing)}.",
-                    "Check the BMD run directory and confirm VASP wrote CONTCAR, OUTCAR, and vasprun.xml.",
-                    files=paths,
-                )
 
             parse_context = _results_parse_context(monitoring_result, location)
             if parser is None:
@@ -198,6 +200,8 @@ def load_results_for_completed_job(
                     parse_context,
                     python=location.get("remote_python"),
                 )
+                if result.get("not_parsed"):
+                    use_cache = False
                 _log_results("Remote result parsing complete")
                 files = {
                     key: {
@@ -264,6 +268,11 @@ def load_results_for_completed_job(
     result.setdefault("job_id", monitoring_result.get("job_id"))
     result.setdefault("files", {key: value["path"] for key, value in files.items()})
     result.setdefault("visualizations", [])
+    result["job_state"] = monitoring_result.get("slurm_state")
+    result["job_exit_code"] = monitoring_result.get("exit_code")
+    if missing:
+        result["missing_files"] = sorted(set(result.get("missing_files") or ()) | set(missing))
+    _log_not_assessed(result)
     if use_cache:
         store_completed_result(monitoring_result, location, result)
     _log_results("RETURN results")
@@ -433,12 +442,19 @@ def results_cache_key(
     monitoring_result: dict | None,
     location: dict | None,
 ) -> str | None:
+    """The cache key: job, run and result directories, and the job state.
+
+    An ended job's outputs no longer change, so its state fixes the set of
+    finished stages the cached result holds.
+    """
+
     job_id = str((monitoring_result or {}).get("job_id") or "").strip()
     run_dir = str((location or {}).get("run_dir") or "").strip()
     output_dir = str((location or {}).get("output_dir") or "").strip()
+    job_state = str((monitoring_result or {}).get("slurm_state") or "").strip()
     if not job_id or not run_dir:
         return None
-    return "|".join((job_id, run_dir, output_dir))
+    return "|".join((job_id, run_dir, output_dir, job_state))
 
 
 def cached_completed_result(
@@ -469,7 +485,8 @@ def store_completed_result(
     result: dict,
 ) -> None:
     key = results_cache_key(monitoring_result, location)
-    if key is None or result.get("status") != "success":
+    # A result with sections not parsed is partial and is never cached.
+    if key is None or result.get("status") not in ("success", "no_result") or result.get("not_parsed"):
         return
     job_id = str((monitoring_result or {}).get("job_id") or "").strip()
 
@@ -746,52 +763,113 @@ def extract_remote_vasp_result(
     context: dict,
     *,
     python: str | None = None,
-    timeout_s: float = REMOTE_RESULT_PARSE_TIMEOUT_S,
+    silence_timeout_s: float = REMOTE_RESULT_SECTION_SILENCE_S,
 ) -> dict:
     source = remote_result_parser_source(paths, context)
     started = time.time()
     try:
-        command_result = runner.run_python(
+        command_result = runner.run_python_sections(
             source,
             python=python or DEFAULT_REMOTE_PYTHON,
-            check=False,
-            timeout_s=timeout_s,
+            silence_timeout_s=silence_timeout_s,
         )
     except Exception as exc:
         raise RemoteResultExtractionError(_clean_message(exc)) from exc
 
-    if not command_result.ok:
+    stdout = command_result.stdout or ""
+    try:
+        sections = remote_result_sections(stdout)
+    except Exception as exc:
+        raise RemoteResultExtractionError(_clean_message(exc)) from exc
+    silence_timeout = bool((command_result.metadata or {}).get("silence_timeout"))
+    if not sections:
         message = (
             (command_result.stderr or "").strip()
+            or (f"Remote parser gave no output for {silence_timeout_s:g} s." if silence_timeout else "")
             or (command_result.stdout or "").strip()
             or f"Remote parser exited with code {command_result.returncode}."
         )
         raise RemoteResultExtractionError(message)
-
-    stdout = command_result.stdout or ""
-    stdout_bytes = len(stdout.encode("utf-8"))
-    if stdout_bytes > REMOTE_RESULT_STDOUT_MAX_BYTES:
-        raise RemoteResultExtractionError(
-            "Remote result parser returned an unexpectedly large payload "
-            f"({stdout_bytes} bytes)."
-        )
-
-    try:
-        payload_json = _remote_result_json_from_stdout(stdout)
-        result = json.loads(payload_json)
-        if not isinstance(result, dict):
-            raise RuntimeError("Remote result parser returned a non-object payload.")
-    except Exception as exc:
-        raise RemoteResultExtractionError(_clean_message(exc)) from exc
+    if silence_timeout:
+        stopped = f"no output for {silence_timeout_s:g} s"
+    else:
+        first_error = ((command_result.stderr or "").strip().splitlines() or [""])[-1]
+        stopped = f"the parser stopped (exit code {command_result.returncode}){': ' + first_error if first_error else ''}"
+    result = assemble_result_sections(sections, stopped=stopped)
 
     diagnostics = result.setdefault("diagnostics", {})
     remote_parsing = diagnostics.setdefault("remote_parsing", {})
-    remote_parsing["compact_result_bytes"] = len(payload_json.encode("utf-8"))
+    remote_parsing["sections_received"] = [name for name, _ in sections]
     remote_parsing["remote_command_elapsed_s"] = _round_float(command_result.elapsed_s)
     remote_parsing["local_processing_elapsed_s"] = _round_float(time.time() - started)
-    remote_parsing["stdout_bytes"] = stdout_bytes
-    remote_parsing["timeout_s"] = timeout_s
+    remote_parsing["stdout_bytes"] = len(stdout.encode("utf-8"))
+    remote_parsing["silence_timeout_s"] = silence_timeout_s
     return result
+
+
+def remote_result_sections(stdout: str) -> list[tuple[str, dict]]:
+    """The complete sections in the parser's output, in order; an incomplete last one is left out."""
+
+    sections = []
+    position = 0
+    text = stdout or ""
+    while True:
+        start = text.find(RESULT_SECTION_START, position)
+        if start < 0:
+            return sections
+        line_end = text.find("\n", start)
+        end = text.find(RESULT_SECTION_END, start)
+        if line_end < 0 or end < 0:
+            return sections
+        name = text[start + len(RESULT_SECTION_START):line_end].strip()
+        payload = json.loads(text[line_end + 1:end].strip())
+        if not isinstance(payload, dict):
+            raise RuntimeError(f"Remote result section {name!r} is not an object.")
+        sections.append((name, payload))
+        position = end + len(RESULT_SECTION_END)
+
+
+def assemble_result_sections(sections: list[tuple[str, dict]], *, stopped: str) -> dict:
+    """One result from the sections received; the sections not received are listed as not parsed."""
+
+    received = dict(sections)
+    manifest = received.get(RESULT_SECTION_MANIFEST) or {}
+    expected = [str(name) for name in manifest.get("sections") or ()] or [RESULT_SECTION_REPORTED]
+    result = received.get(RESULT_SECTION_REPORTED)
+    if result is None:
+        result = {
+            "status": "no_result",
+            "title": "Results Summary",
+            "outcome": {"status": "not_parsed", "reason": stopped},
+        }
+    else:
+        result = dict(result)
+    records = [received[name] for name in expected if name.startswith("stage:") and name in received]
+    execution = stage_execution_summary(records)
+    if execution is not None:
+        result["stage_execution"] = execution
+    not_parsed = [
+        {"section": name, "reason": f"not_parsed: {stopped}"}
+        for name in expected
+        if name not in received
+    ]
+    if not_parsed:
+        result["not_parsed"] = not_parsed
+    return result
+
+
+def _log_not_assessed(result: dict) -> None:
+    """A stage whose convergence was not assessed is a BMD defect: logged at ERROR."""
+
+    job_id = result.get("job_id")
+    assessment = result.get("convergence_assessment") or {}
+    if assessment.get("status") == STAGE_NOT_ASSESSED:
+        LOGGER.error("Convergence not assessed (BMD defect), job %s, reported stage: %s", job_id, assessment.get("reason"))
+    for stage in (result.get("stage_execution") or {}).get("stages") or ():
+        outcome = stage.get("outcome") or {}
+        if outcome.get("status") == STAGE_NOT_ASSESSED:
+            reason = (outcome.get("convergence_assessment") or {}).get("reason")
+            LOGGER.error("Convergence not assessed (BMD defect), job %s, stage %s: %s", job_id, stage.get("stage"), reason)
 
 
 def remote_result_parser_source(paths: dict[str, str], context: dict) -> str:
@@ -807,8 +885,6 @@ def remote_result_parser_source(paths: dict[str, str], context: dict) -> str:
         sort_keys=True,
         allow_nan=False,
     )
-    start = json.dumps(REMOTE_RESULT_JSON_START)
-    end = json.dumps(REMOTE_RESULT_JSON_END)
     return (
         parser_source
         + "\n\n"
@@ -816,41 +892,8 @@ def remote_result_parser_source(paths: dict[str, str], context: dict) -> str:
         + "    import json as _json\n"
         + f"    _paths = _json.loads({paths_json!r})\n"
         + f"    _context = _json.loads({context_json!r})\n"
-        + "    _cwd = os.getcwd()\n"
-        + "    _stage_dir = os.path.dirname(_paths.get('vasprun') or '')\n"
-        + "    try:\n"
-        + "        if _stage_dir:\n"
-        + "            os.chdir(_stage_dir)\n"
-        + "        _result = parse_result_paths(\n"
-        + "            _paths,\n"
-        + "            _context,\n"
-        + "            parser_name='pymatgen-remote',\n"
-        + "            include_remote_metadata=True,\n"
-        + "        )\n"
-        + "    except Exception as _exc:\n"
-        + "        _result = remote_failure_result(_paths, _exc)\n"
-        + "    finally:\n"
-        + "        os.chdir(_cwd)\n"
-        + "    _payload = _json.dumps(_result, separators=(',', ':'), allow_nan=False)\n"
-        + f"    print({start})\n"
-        + "    print(_payload)\n"
-        + f"    print({end})\n"
+        + "    run_result_sections(_paths, _context)\n"
     )
-
-
-def _remote_result_json_from_stdout(stdout: str) -> str:
-    text = stdout or ""
-    start_index = text.find(REMOTE_RESULT_JSON_START)
-    if start_index < 0:
-        raise RuntimeError("Remote result parser did not emit a result payload.")
-    start_index += len(REMOTE_RESULT_JSON_START)
-    end_index = text.find(REMOTE_RESULT_JSON_END, start_index)
-    if end_index < 0:
-        raise RuntimeError("Remote result parser payload was incomplete.")
-    payload = text[start_index:end_index].strip()
-    if not payload:
-        raise RuntimeError("Remote result parser returned an empty payload.")
-    return payload
 
 
 def remote_result_parser_context(context: dict | None) -> dict:
@@ -927,9 +970,9 @@ def parse_vasp_result_files(files: dict, monitoring_result: dict) -> dict:
         _log_results("Write temporary VASP files")
         tmp = Path(tmpdir)
         local_paths = {
-            "contcar": tmp / "CONTCAR",
-            "outcar": tmp / "OUTCAR",
-            "vasprun": tmp / "vasprun.xml",
+            key: tmp / filename
+            for key, filename in (("contcar", "CONTCAR"), ("outcar", "OUTCAR"), ("vasprun", "vasprun.xml"))
+            if key in files
         }
         if "doscar" in files:
             local_paths["doscar"] = tmp / "DOSCAR"
@@ -1029,14 +1072,16 @@ def _round_float(value: float | None, digits: int = 6) -> float | None:
 __all__ = [
     "cached_completed_result",
     "clear_results_cache",
+    "assemble_result_sections",
     "extract_remote_vasp_result",
-    "load_results_for_completed_job",
+    "job_has_ended",
+    "load_results_for_ended_job",
     "missing_result_files",
-    "monitoring_indicates_success",
     "parse_vasp_result_files",
     "read_result_files",
     "remote_result_parser_context",
     "remote_result_parser_source",
+    "remote_result_sections",
     "remote_job_state_path",
     "resolve_results_location",
     "resolve_results_run_dir",

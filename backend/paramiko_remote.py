@@ -54,6 +54,11 @@ from backend.submission import (
 )
 
 
+# Reading sectioned output: block size and how often the channel is polled.
+SECTION_READ_BYTES = 1 << 16
+SECTION_POLL_INTERVAL_S = 0.05
+# The longest wait for more of a contained read's output (R21); not a limit on the whole read.
+CONTAINED_READ_SILENCE_S = 300
 LOGGER = logging.getLogger(__name__)
 
 DEFAULT_CONNECT_TIMEOUT_S = 20
@@ -709,6 +714,75 @@ class ParamikoRemoteRunner(RemoteRunner):
         command = f"{env_prefix}{shlex.quote(python)} - <<'PY'\n{source}\nPY"
         return self.run(command, check=check, timeout_s=timeout_s)
 
+    def run_python_sections(
+        self,
+        source: str,
+        *,
+        python: str,
+        silence_timeout_s: float,
+    ) -> RemoteCommandResult:
+        """Read the output as it arrives; keep it when the output stops for ``silence_timeout_s``."""
+
+        self.ensure_available()
+        full_command = "\n".join(
+            ["set -e -o pipefail", f"{shlex.quote(python)} - <<'PY'\n{source}\nPY"]
+        )
+        started = time.time()
+        out: list[bytes] = []
+        err: list[bytes] = []
+        silence_timeout = False
+        returncode = -1
+        stdin = stdout = stderr = None
+        channel = None
+        try:
+            self._ssh_exec_count += 1
+            stdin, stdout, stderr = self.client.exec_command(
+                full_command,
+                get_pty=False,
+                timeout=silence_timeout_s,
+            )
+            _close_quietly(stdin)
+            channel = stdout.channel
+            last_output = time.monotonic()
+            while True:
+                received = False
+                while channel.recv_ready():
+                    data = channel.recv(SECTION_READ_BYTES)
+                    if not data:
+                        break
+                    out.append(data)
+                    received = True
+                while channel.recv_stderr_ready():
+                    data = channel.recv_stderr(SECTION_READ_BYTES)
+                    if not data:
+                        break
+                    err.append(data)
+                if received:
+                    # Only the sections count as output for the silence limit.
+                    last_output = time.monotonic()
+                if channel.exit_status_ready() and not channel.recv_ready() and not channel.recv_stderr_ready():
+                    returncode = channel.recv_exit_status()
+                    break
+                if time.monotonic() - last_output > silence_timeout_s:
+                    silence_timeout = True
+                    break
+                time.sleep(SECTION_POLL_INTERVAL_S)
+        finally:
+            if channel is None and stdout is not None:
+                channel = getattr(stdout, "channel", None)
+            _close_quietly(stderr)
+            _close_quietly(stdout)
+            _close_quietly(stdin)
+            _close_quietly(channel)
+        return RemoteCommandResult(
+            command=full_command,
+            returncode=returncode,
+            stdout=b"".join(out).decode("utf-8", "ignore"),
+            stderr=b"".join(err).decode("utf-8", "ignore"),
+            elapsed_s=time.time() - started,
+            metadata={"silence_timeout": silence_timeout},
+        )
+
     def stat(self, remote_path: str) -> RemotePathInfo:
         command = (
             "if [ -e {path} ]; then "
@@ -866,8 +940,8 @@ class ParamikoRemoteRunner(RemoteRunner):
         data = self.read_bytes(remote_path, max_bytes=max_bytes)
         return data.decode("utf-8", "ignore")
 
-    def read_contained_file(self, root: str, parts, *, max_bytes: int, python: str | None = None) -> bytes:
-        """One regular file under ``root``: no symbolic link, at most ``max_bytes`` (narrow helper).
+    def read_contained_file(self, root: str, parts, *, max_bytes: int | None, python: str | None = None) -> bytes:
+        """One regular file under ``root``: no symbolic link, at most ``max_bytes`` if given (narrow helper).
 
         The checks and the read happen in one remote process on one file
         descriptor (``backend.secure_remote_read``); nothing is followed or
@@ -877,12 +951,13 @@ class ParamikoRemoteRunner(RemoteRunner):
         from backend.config import DEFAULT_REMOTE_PYTHON
         from backend.secure_remote_read import ContainedReadError, parse_remote_output, remote_source
 
-        result = self.run_python(
+        result = self.run_python_sections(
             remote_source(root, parts, max_bytes),
             python=python or DEFAULT_REMOTE_PYTHON,
-            check=False,
-            timeout_s=60,
+            silence_timeout_s=CONTAINED_READ_SILENCE_S,
         )
+        if (result.metadata or {}).get("silence_timeout"):
+            raise ContainedReadError("silence_timeout")
         if not result.ok:
             raise ContainedReadError("remote_failure")
         return parse_remote_output(result.stdout, max_bytes)

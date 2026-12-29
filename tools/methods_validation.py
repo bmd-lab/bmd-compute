@@ -118,7 +118,7 @@ def main_(argv: list[str]) -> int:
     out.mkdir(parents=True, exist_ok=False)
 
     from backend.monitoring import RESUMED_SUBMISSION_SPEC_KEY, monitor_job
-    from backend.results import load_results_for_completed_job, monitoring_indicates_success
+    from backend.results import job_has_ended, load_results_for_ended_job
     from publication_methods.context import with_methods
 
     timings = {}
@@ -126,13 +126,13 @@ def main_(argv: list[str]) -> int:
     monitoring_result = monitor_job(args.job_id)
     timings["monitoring_s"] = time.perf_counter() - started
     recorded_spec = monitoring_result.pop(RESUMED_SUBMISSION_SPEC_KEY, None) if isinstance(monitoring_result, dict) else None
-    if not monitoring_indicates_success(monitoring_result):
+    if not job_has_ended(monitoring_result):
         _write(out, "monitoring.json", monitoring_result)
-        print("The job is not a successfully completed job; nothing else was done.")
+        print("The job has not ended; nothing else was done.")
         return 1
 
     started = time.perf_counter()
-    plain = load_results_for_completed_job(monitoring_result)
+    plain = load_results_for_ended_job(monitoring_result)
     timings["results_s"] = time.perf_counter() - started
     started = time.perf_counter()
     result = with_methods(plain, monitoring_result,
