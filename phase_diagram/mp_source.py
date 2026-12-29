@@ -7,7 +7,9 @@ stored or put in an error message: failures are reported by kind only.
 One query per phase diagram: ``summary.search`` over every subsystem with
 ``theoretical=False`` (experimentally reported phases), plus one cheap,
 optional query for the calculation type of the task each structure came from
-(provenance only; "not available" if it fails).
+(provenance only; "not available" if it fails). The MP phases that match the
+BMD compound are found by MP's own structure search, ``MPRester.find_structure``
+(selection policy 2, ``phase_diagram.selection``).
 
 MP's own material builder chooses each material's structure from its best
 calculation, r2SCAN first (emmet ``VASP_STRUCTURE_QUALITY_SCORES``: r2SCAN 5,
@@ -21,7 +23,7 @@ from __future__ import annotations
 
 import itertools
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Callable
 
 KEY_ENV = "MP_API_KEY"
@@ -72,7 +74,6 @@ class Candidate:
     nsites: int
     spacegroup: str = ""
     calc_type: str = CALC_TYPE_NOT_AVAILABLE
-    merged_ids: list[str] = field(default_factory=list)
 
     @property
     def composition_key(self) -> str:
@@ -133,17 +134,20 @@ def _structure(value):
     return Structure.from_dict(value)
 
 
-def _mp_api_fetch(elements: tuple[str, ...]) -> dict:
-    """The production fetch: one summary search, one optional provenance query."""
-
+def _rester():
     from mp_api.client import MPRester
 
     key = os.environ[KEY_ENV].strip()
     try:
-        rester = MPRester(key, mute_progress_bars=True)
+        return MPRester(key, mute_progress_bars=True)
     except TypeError:
-        rester = MPRester(key)
-    with rester as mpr:
+        return MPRester(key)
+
+
+def _mp_api_fetch(elements: tuple[str, ...]) -> dict:
+    """The production fetch: one summary search, one optional provenance query."""
+
+    with _rester() as mpr:
         try:
             # mp-api 0.46 deprecates get_database_version() in favour of the
             # db_version attribute; prefer the attribute, fall back for older clients.
@@ -218,6 +222,72 @@ def structure_functional(calc_type: str | None) -> str:
     return text.split()[0]
 
 
+# How mp-api's find_structure configures pymatgen's StructureMatcher, read from its source for the
+# pinned version (mp_api/client/routes/materials/materials.py, MaterialsRester.find_structure, tag
+# v0.46.5). Recorded as such only for that version; the tolerances are read from mp-api at run time.
+FIND_STRUCTURE_MATCHER = {
+    "0.46.5": "pymatgen StructureMatcher(primitive_cell=True, scale=True, attempt_supercell=False, "
+              "comparator=ElementComparator()), run by mp-api against MP's non-deprecated structures "
+              "of the same reduced formula",
+}
+
+
+def _package_version(name: str) -> str:
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        return version(name)
+    except PackageNotFoundError:
+        return "not installed"
+
+
+def _mp_api_find_target(structure) -> dict:
+    """The production match: MP's own structure search, every match."""
+
+    from mp_api.client.core.settings import MAPI_CLIENT_SETTINGS
+
+    with _rester() as mpr:
+        found = mpr.find_structure(structure, allow_multiple_results=True)
+    mp_api_version = _package_version("mp-api")
+    return {
+        "material_ids": [str(material_id) for material_id in (found if isinstance(found, list) else [found])],
+        "method": "mp-api MPRester.find_structure(allow_multiple_results=True)",
+        "mp_api_version": mp_api_version,
+        "emmet_core_version": _package_version("emmet-core"),
+        "tolerances": {
+            "ltol": float(MAPI_CLIENT_SETTINGS.LTOL),
+            "stol": float(MAPI_CLIENT_SETTINGS.STOL),
+            "angle_tol": float(MAPI_CLIENT_SETTINGS.ANGLE_TOL),
+        },
+        "matcher": FIND_STRUCTURE_MATCHER.get(
+            mp_api_version, f"as configured by mp-api {mp_api_version}; not checked by BMD for this version"),
+    }
+
+
+def fetch_target_matches(structure, *, find: Callable | None = None, environ=None) -> dict:
+    """The MP phases MP's own structure search matches to ``structure``, with how they were found.
+
+    ``{"material_ids": [...], "method", "mp_api_version", "emmet_core_version", "tolerances",
+    "matcher", "statement"}``. Every ID is kept, in MP's order; none is "no MP entry matches".
+    Raises like :func:`fetch_experimental_phases`.
+    """
+
+    if find is None:
+        require_configured(environ)
+        find = _mp_api_find_target
+    try:
+        result = dict(find(structure))
+    except (MaterialsProjectNotConfigured, MaterialsProjectRequestFailed):
+        raise
+    except Exception as exc:  # noqa: BLE001 - classified by kind only
+        raise MaterialsProjectRequestFailed(type(exc).__name__) from None
+    ids = [str(material_id) for material_id in result.get("material_ids") or []]
+    result["material_ids"] = ids
+    result["statement"] = (f"MP's structure search matched {', '.join(ids)}" if ids
+                           else "no MP entry matches")
+    return result
+
+
 def fetch_experimental_phases(
     elements: tuple[str, ...],
     *,
@@ -254,6 +324,7 @@ __all__ = [
     "NOT_CONFIGURED_MESSAGE",
     "configuration_problem",
     "fetch_experimental_phases",
+    "fetch_target_matches",
     "require_configured",
     "structure_functional",
     "subsystems",

@@ -1,11 +1,11 @@
-"""Which Materials Project phases join a phase diagram (Lee Burton, Dec 2026).
+"""Which Materials Project phases join a phase diagram (Lee Burton, Dec 2026; selection policy 2).
 
-1. Duplicates are removed with ``StructureMatcher`` (pymatgen defaults) within
-   each composition; of a matching group, the phase with the smallest MP
-   energy above hull is kept (ties: fewer atoms, then MP ID) and the others'
-   IDs are recorded with it.
-2. An MP phase matching the BMD-relaxed compound is dropped in favour of the
-   BMD structure; other polymorphs of that composition stay.
+1. MP's material IDs are taken exactly as MP returns them: BMD merges no
+   phases (no structure matching by BMD).
+2. The MP phases that MP's own structure search (mp-api
+   ``MPRester.find_structure``) matches to the BMD-relaxed compound are
+   dropped in favour of the BMD structure; other polymorphs of that
+   composition stay.
 3. Every element of the system must have at least one experimental phase;
    otherwise the diagram stops (no substitution).
 4. The remaining candidates are ranked by MP's own ``energy_above_hull``,
@@ -26,6 +26,35 @@ from phase_diagram.mp_source import Candidate
 
 MAX_MP_PHASES = 30
 
+SELECTION_POLICY_ID = "bmd_compute.phase_diagram_mp_selection"
+# Version 2 (Lee Burton, 28 Dec 2026; bmd-policy #18, D-036 (3)(f)): BMD does no
+# structure matching of Materials Project phases. Lee: "but its using materials
+# project information and tools so why wouldnt it be the materials project
+# structure matcher doing the checking?" and "yes go ahead with the MP matching".
+# MP's material IDs are used exactly as MP returns them, and the MP phases that
+# match the BMD compound are those mp-api's find_structure returns (it runs
+# pymatgen's StructureMatcher on our side, configured by mp-api and with
+# emmet-core's tolerances, against MP's non-deprecated structures of the same
+# reduced formula).
+# History: version 1 (v1.11.0, feb3628; not recorded in group records, which are
+# read as version 1) merged MP phases of one composition with pymatgen's
+# StructureMatcher (pymatgen defaults), kept the lowest of each group with the
+# others' IDs as ``merged_ids``, and dropped MP phases BMD's own StructureMatcher
+# matched to the BMD compound.
+SELECTION_POLICY_VERSION = 2
+
+
+def selection_record() -> dict:
+    """The MP phase selection rule, as recorded in every group."""
+
+    return {
+        "policy_id": SELECTION_POLICY_ID,
+        "policy_version": SELECTION_POLICY_VERSION,
+        "deduplication": "none by BMD: MP's material IDs as MP returns them",
+        "target_match": "the MP phases mp-api's MPRester.find_structure(allow_multiple_results=True) "
+                        "returns for the BMD compound",
+    }
+
 
 class SelectionError(ValueError):
     """The phase diagram cannot be built from the Materials Project phases."""
@@ -38,7 +67,6 @@ class Selection:
     dropped_as_target: list[Candidate]
     added_by_safeguard: list[str] = field(default_factory=list)
     cutoff_ev_per_atom: float | None = None
-    candidates_after_dedup: int = 0
 
 
 def _energy(candidate: Candidate) -> float:
@@ -49,53 +77,20 @@ def rank_key(candidate: Candidate) -> tuple:
     return (_energy(candidate), candidate.nsites, candidate.material_id)
 
 
-def _matcher():
-    from pymatgen.analysis.structure_matcher import StructureMatcher
-
-    return StructureMatcher()
-
-
-def deduplicate(candidates: list[Candidate]) -> list[Candidate]:
-    matcher = _matcher()
-    by_composition: dict[str, list[Candidate]] = {}
-    for candidate in sorted(candidates, key=rank_key):
-        by_composition.setdefault(candidate.composition_key, []).append(candidate)
-    kept: list[Candidate] = []
-    for group in by_composition.values():
-        representatives: list[Candidate] = []
-        for candidate in group:  # already in rank order: the first of a match group is kept
-            match = next(
-                (rep for rep in representatives if matcher.fit(rep.structure, candidate.structure)),
-                None,
-            )
-            if match is None:
-                representatives.append(candidate)
-            else:
-                match.merged_ids.append(candidate.material_id)
-        kept.extend(representatives)
-    return sorted(kept, key=rank_key)
-
-
 def select_phases(
     elements: tuple[str, ...],
     candidates: list[Candidate],
     *,
     target_structure: Any = None,
+    target_match_ids: tuple[str, ...] | list[str] = (),
     limit: int = MAX_MP_PHASES,
 ) -> Selection:
-    unique = deduplicate(candidates)
+    """``target_match_ids``: the MP material IDs MP's own structure search matched to the BMD compound
+    (``mp_source.fetch_target_matches``); those phases are replaced by it."""
 
-    dropped: list[Candidate] = []
-    if target_structure is not None:
-        matcher = _matcher()
-        target_formula = target_structure.composition.reduced_formula
-        remaining = []
-        for candidate in unique:
-            if candidate.composition_key == target_formula and matcher.fit(target_structure, candidate.structure):
-                dropped.append(candidate)
-            else:
-                remaining.append(candidate)
-        unique = remaining
+    matched = {str(material_id) for material_id in target_match_ids}
+    dropped = [candidate for candidate in candidates if candidate.material_id in matched]
+    unique = [candidate for candidate in candidates if candidate.material_id not in matched]
 
     references = {candidate.elements[0] for candidate in unique if len(candidate.elements) == 1}
     if target_structure is not None and len(target_structure.composition.elements) == 1:
@@ -131,8 +126,8 @@ def select_phases(
         dropped_as_target=dropped,
         added_by_safeguard=added,
         cutoff_ev_per_atom=cutoff,
-        candidates_after_dedup=len(ranked),
     )
 
 
-__all__ = ["MAX_MP_PHASES", "Selection", "SelectionError", "deduplicate", "rank_key", "select_phases"]
+__all__ = ["MAX_MP_PHASES", "SELECTION_POLICY_ID", "SELECTION_POLICY_VERSION", "Selection", "SelectionError",
+           "rank_key", "select_phases", "selection_record"]

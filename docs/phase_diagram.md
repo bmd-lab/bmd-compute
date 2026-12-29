@@ -62,9 +62,28 @@ structure came from (provenance only).
    Standard Geometry Relaxation unlocked it (`phase_diagram_static/1`).
 2. **Competing phases.** Materials Project `summary.search` over every
    subsystem with `theoretical=False`; MP-relaxed structures as served, as-is.
-   - Duplicates within a composition are merged with `StructureMatcher`
-     (pymatgen defaults); an MP phase matching the BMD compound is replaced by
-     the BMD structure.
+   - MP's material IDs are used exactly as MP returns them: BMD merges no
+     phases and matches no structures (selection policy 2, Lee Burton, 28 Dec
+     2026; bmd-policy #18, D-036 (3)(f)).
+   - The MP phases that match the BMD compound are those MP's own structure
+     search returns: mp-api `MPRester.find_structure(structure,
+     allow_multiple_results=True)`. These phases are replaced by the BMD
+     structure. Every ID is recorded (`materials_project.target_match`). The
+     record also holds the mp-api and emmet-core versions and the tolerances
+     mp-api used. An empty list is recorded as "no MP entry matches".
+     - find_structure runs pymatgen's `StructureMatcher` on BMD's side,
+       configured by mp-api. In mp-api 0.46.5 that is `primitive_cell=True,
+       scale=True, attempt_supercell=False, ElementComparator`, with
+       emmet-core's tolerances (ltol 0.2, stol 0.3, angle_tol 5° in
+       emmet-core 0.87.1).
+     - It compares against MP's non-deprecated structures of the same
+       reduced formula.
+     - MP documents no tolerances on docs.materialsproject.org. They are read
+       from mp-api at run time.
+   - Up to v1.11.0 (feb3628, selection policy 1) BMD did this differently. It
+     merged the phases of one composition with pymatgen's `StructureMatcher`
+     (defaults), and replaced the MP phases its own matcher matched to the
+     BMD compound.
    - Every element must have an experimental phase, otherwise the diagram
      stops (no substitution).
    - **Limit:** up to 30 phases with the smallest MP `energy_above_hull`
@@ -107,15 +126,20 @@ structure came from (provenance only).
    disagreement (`docs/r2scan-standard-spec.md` section 9.1). Under policy 1
    the same rule covered +U.
 
-**Reuse:** a static is reused only from an earlier phase-diagram group, with
-the same recipe policy (so policy-2 statics only) and resolved settings, on a
-structure that matches under `StructureMatcher`.
+**Reuse:** an MP phase's static is reused only from an earlier phase-diagram
+group, and only for the same MP material ID with the same resolved settings
+(`settings_key`, so the same recipe policy). BMD matches no structures. The
+reuse is recorded with the ID and `settings_key` it matched on
+(`reused_from.matched_on`). The BMD compound has no MP ID and is never reused.
+Up to v1.11.0 (feb3628), a static was reused on any structure of the same
+formula that `StructureMatcher` matched, the BMD compound included.
 
 ## Provenance
 
 Each member records, and the review shows: the geometry source (`bmd_run`:
 job ID, Desired Output, whether D3 was on in the relaxation;
-`materials_project`: MP ID, merged duplicate IDs, database version), the
+`materials_project`: MP ID, database version; groups recorded under
+selection policy 1 also show their merged duplicate IDs), the
 selection basis (MP `energy_above_hull`, rank, cut-off), MP's calculation type
 of the task the structure came from when the API returns it cheaply
 ("not available" otherwise) and the functional of that structure (its

@@ -35,9 +35,14 @@ from backend.calculations.phase_diagram_recipe import (
 )
 from phase_diagram import groups as groups_module
 from phase_diagram.groups import GROUP_SCHEMA, GROUP_SCHEMA_VERSION, PRINCIPAL, GroupStore
-from phase_diagram.mp_source import fetch_experimental_phases, require_configured, structure_functional
+from phase_diagram.mp_source import (
+    fetch_experimental_phases,
+    fetch_target_matches,
+    require_configured,
+    structure_functional,
+)
 from phase_diagram.planning import plan_member
-from phase_diagram.selection import MAX_MP_PHASES, select_phases
+from phase_diagram.selection import MAX_MP_PHASES, select_phases, selection_record
 from phase_diagram.source_run import load_source_run
 
 LOGGER = logging.getLogger(__name__)
@@ -137,35 +142,34 @@ def _spacegroup(structure) -> str:
         return ""
 
 
-def _structure_from_text(text: str):
-    from pymatgen.io.vasp import Poscar
+def _find_reuse(store: GroupStore, member: dict, *, exclude_group: str) -> dict | None:
+    """An earlier phase-diagram static of the same MP material with the same settings.
 
-    return Poscar.from_str(text).structure
+    Reuse needs the same MP material ID and the same ``settings_key``; BMD matches no
+    structures (selection policy 2, Lee Burton, 28 Dec 2026). A member without an MP ID
+    (the BMD compound) is never reused. History: up to v1.11.0 (feb3628) any earlier
+    static of the same formula and settings whose structure pymatgen's StructureMatcher
+    (defaults) matched was reused, the BMD compound included.
+    """
 
-
-def _find_reuse(store: GroupStore, member: dict, structure, *, exclude_group: str) -> dict | None:
-    """An earlier phase-diagram static of the same settings on a matching structure."""
-
-    from pymatgen.analysis.structure_matcher import StructureMatcher
-
-    matcher = StructureMatcher()
-    plan = member["plan"]
+    material_id = str((member.get("source") or {}).get("material_id") or "")
+    if (member.get("source") or {}).get("kind") != "materials_project" or not material_id:
+        return None
+    settings_key = member["plan"]["settings_key"]
     for record in store.records():
         if record.get("group_id") == exclude_group:
             continue
         for other in record.get("members") or []:
-            other_plan = other.get("plan") or {}
+            other_source = other.get("source") or {}
             if (
                 other.get("attempt_id")
                 and other.get("state") in {MEMBER_SUBMITTED, MEMBER_SUCCESS}
-                and other_plan.get("settings_key") == plan["settings_key"]
-                and other.get("formula") == member["formula"]
+                and other_source.get("kind") == "materials_project"
+                and str(other_source.get("material_id") or "") == material_id
+                and (other.get("plan") or {}).get("settings_key") == settings_key
             ):
-                try:
-                    if matcher.fit(structure, _structure_from_text(other_plan["structure_text"])):
-                        return {"group_id": record["group_id"], "member_key": other["key"], "other": other}
-                except Exception:  # noqa: BLE001
-                    continue
+                return {"group_id": record["group_id"], "member_key": other["key"], "other": other,
+                        "matched_on": {"material_id": material_id, "settings_key": settings_key}}
     return None
 
 
@@ -175,6 +179,7 @@ def create_group(
     store: GroupStore | None = None,
     load_source: Callable | None = None,
     mp_fetch: Callable | None = None,
+    mp_match: Callable | None = None,
     planner: Callable | None = None,
     environ=None,
 ) -> str:
@@ -183,6 +188,9 @@ def create_group(
     Raises ``MaterialsProjectNotConfigured``/``MaterialsProjectRequestFailed``,
     ``LockedError``, ``SelectionError`` or ``PhaseDiagramError``; nothing is
     submitted here.
+
+    ``mp_match``: ``structure -> match record`` (default MP's own structure search,
+    ``mp_source.fetch_target_matches``); injectable for tests.
     """
 
     if mp_fetch is None:
@@ -190,7 +198,9 @@ def create_group(
     store = _store(store)
     source = (load_source or load_source_run)(job_id)
     mp = fetch_experimental_phases(source.elements, fetch=mp_fetch, environ=environ)
-    selection = select_phases(source.elements, mp["candidates"], target_structure=source.structure)
+    target_match = fetch_target_matches(source.structure, find=mp_match, environ=environ)
+    selection = select_phases(source.elements, mp["candidates"], target_structure=source.structure,
+                              target_match_ids=target_match["material_ids"])
 
     group_id = str(uuid.uuid4())
     members = [
@@ -219,7 +229,6 @@ def create_group(
                 {
                     "kind": "materials_project",
                     "material_id": candidate.material_id,
-                    "merged_ids": list(candidate.merged_ids),
                     "database_version": mp["database_version"],
                     "energy_above_hull_ev_per_atom": candidate.energy_above_hull,
                     "rank": rank,
@@ -244,11 +253,12 @@ def create_group(
             continue
         member["plan"] = dict(member_plan.__dict__)
         member["attempt_id"] = attempt_id_for(group_id, member_plan.structure_sha256)
-        reuse = _find_reuse(store, member, structure, exclude_group=group_id)
+        reuse = _find_reuse(store, member, exclude_group=group_id)
         if reuse is not None:
             other = reuse["other"]
             member["state"] = MEMBER_REUSE
-            member["reused_from"] = {"group_id": reuse["group_id"], "member_key": reuse["member_key"]}
+            member["reused_from"] = {"group_id": reuse["group_id"], "member_key": reuse["member_key"],
+                                     "matched_on": reuse["matched_on"]}
             member["attempt_id"] = other["attempt_id"]
             member["job_id"] = other.get("job_id")
             member["output_dir"] = other.get("output_dir")
@@ -275,7 +285,8 @@ def create_group(
             "database_version": mp["database_version"],
             "query": {"theoretical": False, "chemsys": "every subsystem of " + "-".join(source.elements)},
             "candidates_returned": len(mp["candidates"]),
-            "candidates_after_dedup": selection.candidates_after_dedup,
+            "selection_policy": selection_record(),
+            "target_match": target_match,
             "limit": MAX_MP_PHASES,
             "cutoff_ev_per_atom": selection.cutoff_ev_per_atom,
             "added_by_safeguard": list(selection.added_by_safeguard),
