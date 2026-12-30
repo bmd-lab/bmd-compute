@@ -712,6 +712,7 @@ class _RemoteStaging:
         self.uploads += sorted((dict(extra_files or {})).items())
         self.expected = {path: sha256_hex(text) for path, text in self.uploads}
         self.potcars = {
+            # bmd-criterion: none - a digest prefix used as a file identity; truncates no result
             posixpath.join(SEARCH_SUBDIR, row["staged_at_execution_as"]): row["dataset_sha256"][:16]
             for row in plan.record["potcar"]["elements"]
         }
@@ -778,6 +779,7 @@ class _RemoteStaging:
         command = f"cd {shlex.quote(self.layout['run_dir'])}\n{self._python()} - <<'PY'\n{script}PY"
         started = time.monotonic()
         try:
+            # bmd-criterion: RC-010
             output = runner.run(command, check=False, modules=False, export_env=False,
                                 timeout_s=FINALIZE_TIMEOUT_S)
         except Exception as exc:
@@ -795,7 +797,8 @@ class _RemoteStaging:
             error = _staging_failed(str(result.get("code") or "staging_failed"),
                                     str(result.get("message") or "Staging on POWER failed."))
             if result.get("problems"):
-                error.details["problems"] = [str(problem)[:500] for problem in result["problems"][:20]]
+                # Every problem, whole (supervisor's decision, 30 Dec 2026; as the R17-R25 cap removals).
+                error.details["problems"] = [str(problem) for problem in result["problems"]]
             raise error
         bindings = result.get("bindings") or {}
         if (
@@ -926,11 +929,13 @@ def _stage_remote(*, spec, plan, local_manifest, sources, manifest) -> dict[str,
             state = runner._read_submission_attempt_state(spec)
             if state:
                 runner._ensure_submission_attempt_matches(spec, state)
+                # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
                 if state.get("state") == REMOTE_STATE_STAGED:
                     with phase("reverify"):
                         result = staging.verify(runner)  # adopted only after a read-only re-verification
                     outcome = "adopted after re-verification"
                     return {**result, "remote_state": REMOTE_STATE_STAGED}
+                # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
                 if state.get("state") != REMOTE_STATE_STAGING:
                     raise _staging_failed("remote_state_invalid",
                                           f"The remote attempt is in state {state.get('state')!r}.")
@@ -1019,6 +1024,7 @@ def reverify_staged_search(*, principal: str, attempt_id: str) -> dict[str, Any]
     if record is None:
         raise ExecutionError(404, "attempt_not_found", "No structure-search attempt with this ID exists.")
     _authorize_record(record, principal)
+    # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
     if record["state"] != STATE_STAGED:
         raise ExecutionError(409, "attempt_not_staged", "This attempt has not been staged.")
     _stored(ledger, record)
@@ -1035,6 +1041,7 @@ def reverify_staged_search(*, principal: str, attempt_id: str) -> dict[str, Any]
         if not state:
             raise _staging_failed("remote_state_missing", "POWER holds no state for this attempt.")
         runner._ensure_submission_attempt_matches(spec, state)
+        # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
         if state.get("state") != REMOTE_STATE_STAGED:
             raise _staging_failed("remote_state_invalid", f"The remote attempt is in state {state.get('state')!r}.")
         result = remote.verify(runner)
@@ -1100,6 +1107,7 @@ def stage_search_attempt(*, principal: str, attempt_id: str, shape) -> dict[str,
             }
             record["updated_at"] = started
             ledger.replace(record)
+        # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
         elif record["state"] == STATE_STAGING:
             if record["staging"]["runtime_manifest_digest"] != manifest_digest:
                 raise ExecutionError(

@@ -494,6 +494,7 @@ def _git_environment() -> dict[str, str]:
 
 def _git_output(args: tuple[str, ...], repo_root: Path) -> str | None:
     try:
+        # bmd-criterion: none - time limit on a local helper command (git/ssh/srun/scontrol/bash -n); judges no result
         completed = subprocess.run(
             _git_command(args, repo_root),
             capture_output=True,

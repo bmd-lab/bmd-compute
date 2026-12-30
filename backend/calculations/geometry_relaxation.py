@@ -446,6 +446,7 @@ def freeze_potcar_records(
     changed = False
     for stage in workflow.stages:
         if (
+            # bmd-criterion: none - BMD's own record format check: refuses a malformed BMD file, judges no VASP result
             stage.stage_type not in _RECORD_STAGE_TYPES
             or _is_r2scan_standard_job(stage)
             or (only_missing and stage_potcar_record(stage) is not None)
@@ -537,6 +538,7 @@ def validate_stage_options(stage: StageSpec) -> None:
                 suggestion=_PROTOCOL_SUGGESTION,
                 code="geometry_relaxation_option_invalid",
             )
+    # bmd-criterion: none - BMD's own record format check: refuses a malformed BMD file, judges no VASP result
     if POTCAR_RECORD_OPTION_KEY in options and V111_CUTOFF_OPTION_KEY in options:
         raise _record_error("a stage carries one POTCAR record, not two")
     if POTCAR_RECORD_OPTION_KEY in options:
@@ -575,6 +577,7 @@ def _record_error(detail: str):
 def _recorded_enmax(stage: StageSpec, record: Any) -> list[float]:
     """ENMAX values of a well-formed record's POTCAR entries."""
 
+    # bmd-criterion: none - BMD's own record format check: refuses a malformed BMD file, judges no VASP result
     if stage.stage_type not in _RECORD_STAGE_TYPES:
         raise _record_error("only Geometry Optimisation, phonon force and Static Energy stages carry one")
     if not isinstance(record, Mapping):
@@ -600,6 +603,7 @@ def _recorded_enmax(stage: StageSpec, record: Any) -> list[float]:
 def _validate_potcar_record(stage: StageSpec, record: Any) -> None:
     enmax = _recorded_enmax(stage, record)
     if (
+        # bmd-criterion: none - BMD's own record format check: refuses a malformed BMD file, judges no VASP result
         record.get("schema") != POTCAR_RECORD_SCHEMA
         or record.get("schema_version") != POTCAR_RECORD_SCHEMA_VERSION
     ):
@@ -614,9 +618,11 @@ def _validate_v111_cutoff_record(stage: StageSpec, record: Any) -> None:
     """A stored v1.11.0 ``plane_wave_cutoff/1`` record, read with its results."""
 
     enmax = _recorded_enmax(stage, record)
+    # bmd-criterion: none - BMD's own record format check: refuses a malformed BMD file, judges no VASP result
     if record.get("rule") != _V111_CUTOFF_RULE:
         raise _record_error("unknown rule")
     if (
+        # bmd-criterion: none - BMD's own record format check: refuses a malformed BMD file, judges no VASP result
         record.get("safety_factor") != float(_V111_CUTOFF_SAFETY_FACTOR)
         or record.get("increment_ev") != _V111_CUTOFF_INCREMENT_EV
     ):

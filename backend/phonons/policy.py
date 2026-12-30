@@ -134,6 +134,7 @@ class PhononPolicy:
     def from_dict(cls, data: Mapping[str, Any]) -> "PhononPolicy":
         if not isinstance(data, Mapping) or set(data) != _POLICY_KEYS:
             raise PhononPolicyError(f"policy must have exactly the keys {sorted(_POLICY_KEYS)}")
+        # bmd-criterion: none - BMD's own record format check: refuses a malformed BMD file, judges no VASP result
         if data["status"] != PHONON_PLANNING_POLICY_STATUS:
             raise PhononPolicyError(f"policy status must be {PHONON_PLANNING_POLICY_STATUS!r}")
         return cls(**{key: data[key] for key in _POLICY_KEYS if key != "status"})

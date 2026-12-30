@@ -357,6 +357,7 @@ def _input_set_for_stage(
             kpoints=stage_kpoints,
             potcar_functional=potcar_functional,
         )
+    # bmd-criterion: none - input validation or input generation before any VASP run; judges no result
     elif stage.stage_type is StageType.BAND_STRUCTURE:
         generator = build_band_structure_input_set_generator(
             structure,

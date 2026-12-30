@@ -330,6 +330,7 @@ def start(formula: str, settings: Mapping[str, Any], *, expected_plan_digest: st
     attempt_id = str(uuid.uuid4())
     with store.locked():  # the count and the reservation happen together
         active = len(active_searches(store))
+        # bmd-criterion: none - a submission limit, None in production (D-034: no concurrency cap); judges no result
         if MAX_ACTIVE_SEARCHES is not None and active >= MAX_ACTIVE_SEARCHES:
             raise BrowserSearchError(
                 "too_many_active", f"{active} website structure searches are already being submitted, queued or "
@@ -467,6 +468,7 @@ def continue_submission(attempt_id: str) -> bool:
     record = store.read(attempt_id)
     if record is None:
         raise BrowserSearchError("not_found", "No such structure search.", status_code=404)
+    # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
     if record["status"] == STATUS_SUBMITTED:
         return False
     store.update(attempt_id, status=STATUS_SUBMITTING, error=None)
@@ -558,6 +560,7 @@ def fetch_results(attempt_id: str) -> dict:
     if store.read(attempt_id) is None:
         raise BrowserSearchError("not_found", "No such structure search.", status_code=404)
     stored = SearchAttemptLedger(store.root).read(attempt_id)
+    # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
     if not stored or stored.get("principal") != PRINCIPAL or stored.get("state") not in TERMINAL_STATES:
         raise BrowserSearchError("not_ended", "Results are available once the search has ended.")
     spec = stored["staging"]["spec"]

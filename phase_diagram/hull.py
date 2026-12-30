@@ -47,6 +47,7 @@ def _plot_json(phase_diagram) -> str | None:
         figure = PDPlotter(
             phase_diagram,
             backend="plotly",
+            # bmd-criterion: RC-006
             show_unstable=PLOT_UNSTABLE_CUTOFF_EV,
         ).get_plot()
         # Safe inside an inline <script> element.

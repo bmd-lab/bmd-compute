@@ -66,7 +66,9 @@
 set -u
 
 EXIT_USAGE=120
+# bmd-criterion: RC-008
 EXIT_LAUNCHER_LOST=121
+# bmd-criterion: none - carries out a stop Slurm or the user asked for (job end, cancel, SIGTERM); no BMD threshold
 EXIT_STOPPED=123
 EXIT_SIGNAL=143
 
@@ -116,6 +118,7 @@ fi
 for sub in tmp requests claimed done cancel withdrawn; do
     if [ ! -d "$spool/$sub" ]; then
         log "spool directory $spool/$sub does not exist; is the launcher running?"
+        # bmd-criterion: none - the launcher is not running (no spool); the step is never started
         exit "$EXIT_LAUNCHER_LOST"
     fi
 done
@@ -207,6 +210,7 @@ while :; do
         exit_with_done_status
     fi
     if [ -e "$spool/stopped" ]; then
+        # bmd-criterion: none - carries out a stop Slurm or the user asked for (job end, cancel, SIGTERM); no BMD threshold
         give_up "$EXIT_STOPPED" "the launcher has stopped"
     fi
     now=$(date +%s)
@@ -214,7 +218,9 @@ while :; do
     if ! is_uint "$beat" || [ "$beat" -lt "$start" ]; then
         beat=$start
     fi
+    # bmd-criterion: RC-008
     if [ $((now - beat)) -ge "$heartbeat_limit" ]; then
+        # bmd-criterion: RC-008
         give_up "$EXIT_LAUNCHER_LOST" "no launcher heartbeat for ${heartbeat_limit} s"
     fi
     sleep "$poll"

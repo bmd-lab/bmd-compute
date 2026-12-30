@@ -672,6 +672,7 @@ def incar_ladder(
                 code=BMD_STAGE_MISMATCH_CODE,
             )
         if step == NUM_STEPS:
+            # bmd-criterion: none - input validation or input generation before any VASP run; judges no result
             incar = {key: value for key, value in incar.items() if key not in OUTPUT_ONLY_STATIC_KEYS}
         rows.append(_sorted(incar))
 
@@ -700,6 +701,7 @@ def require_spec_matches_ladder(spec) -> None:
     """
 
     kresol = tuple(spec.kresol_start)
+    # bmd-criterion: none - input validation or input generation before any VASP run; judges no result
     if len(kresol) != NUM_STEPS:
         raise IncarPolicyError(
             f"The search has {len(kresol)} relaxation step(s) (KresolStart values) "

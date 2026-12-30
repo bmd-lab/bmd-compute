@@ -495,6 +495,7 @@ def store_completed_result(
         _RESULTS_CACHE.move_to_end(key)
         if job_id:
             _RESULTS_CACHE_JOB_INDEX[job_id] = key
+        # bmd-criterion: none - evicts BMD's in-memory results cache; the result is read again on demand
         while len(_RESULTS_CACHE) > RESULTS_CACHE_MAX_ENTRIES:
             removed_key, _ = _RESULTS_CACHE.popitem(last=False)
             for indexed_job_id, indexed_key in list(_RESULTS_CACHE_JOB_INDEX.items()):
@@ -763,6 +764,7 @@ def extract_remote_vasp_result(
     context: dict,
     *,
     python: str | None = None,
+    # bmd-criterion: RC-013
     silence_timeout_s: float = REMOTE_RESULT_SECTION_SILENCE_S,
 ) -> dict:
     source = remote_result_parser_source(paths, context)

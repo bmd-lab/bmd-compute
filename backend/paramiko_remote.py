@@ -212,6 +212,7 @@ def _resolve_ssh_config(host: str, paramiko_module) -> tuple[dict, dict]:
 
 def _lookup_ssh_config_with_openssh(host: str) -> tuple[dict, dict]:
     try:
+        # bmd-criterion: none - time limit on a local helper command (git/ssh/srun/scontrol/bash -n); judges no result
         result = subprocess.run(
             ["ssh", "-G", host],
             check=False,
@@ -656,6 +657,7 @@ class ParamikoRemoteRunner(RemoteRunner):
         channel = None
         try:
             self._ssh_exec_count += 1
+            # bmd-criterion: none - transport time limit on one SSH command; the operation errors and can be retried; no result is read under it
             stdin, stdout, stderr = self.client.exec_command(
                 full_command,
                 get_pty=False,
@@ -712,6 +714,7 @@ class ParamikoRemoteRunner(RemoteRunner):
             env_prefix += " "
 
         command = f"{env_prefix}{shlex.quote(python)} - <<'PY'\n{source}\nPY"
+        # bmd-criterion: none - transport time limit on one SSH command; the operation errors and can be retried; no result is read under it
         return self.run(command, check=check, timeout_s=timeout_s)
 
     def run_python_sections(
@@ -736,6 +739,7 @@ class ParamikoRemoteRunner(RemoteRunner):
         channel = None
         try:
             self._ssh_exec_count += 1
+            # bmd-criterion: none - the streaming read under RC-013's silence limit (the limit is marked at its callers)
             stdin, stdout, stderr = self.client.exec_command(
                 full_command,
                 get_pty=False,
@@ -954,6 +958,7 @@ class ParamikoRemoteRunner(RemoteRunner):
         result = self.run_python_sections(
             remote_source(root, parts, max_bytes),
             python=python or DEFAULT_REMOTE_PYTHON,
+            # bmd-criterion: RC-013
             silence_timeout_s=CONTAINED_READ_SILENCE_S,
         )
         if (result.metadata or {}).get("silence_timeout"):
@@ -1628,6 +1633,7 @@ class ParamikoRemoteRunner(RemoteRunner):
         )
 
         def action() -> None:
+            # bmd-criterion: none - transport time limit on one SSH command; the operation errors and can be retried; no result is read under it
             result = self.run(
                 command,
                 check=False,
@@ -1838,6 +1844,7 @@ class ParamikoRemoteRunner(RemoteRunner):
 
     def _run_monitor_command(self, stage: str, command: str) -> RemoteCommandResult:
         try:
+            # bmd-criterion: none - transport time limit on one SSH command; the operation errors and can be retried; no result is read under it
             result = self.run(
                 command,
                 check=False,

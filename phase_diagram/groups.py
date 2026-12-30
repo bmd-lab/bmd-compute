@@ -78,6 +78,7 @@ class GroupStore:
             return None
         except OSError:
             raise GroupStoreUnavailable("unreadable record") from None
+        # bmd-criterion: none - size limit on BMD's own record or request file; judges no VASP result
         if len(raw) > MAX_GROUP_BYTES:
             raise GroupStoreUnavailable("record too large")
         try:
@@ -85,6 +86,7 @@ class GroupStore:
         except (UnicodeDecodeError, json.JSONDecodeError):
             raise GroupStoreUnavailable("malformed record") from None
         if (
+            # bmd-criterion: none - BMD's own record format check: refuses a malformed BMD file, judges no VASP result
             not isinstance(record, dict)
             or record.get("schema") != GROUP_SCHEMA
             or record.get("schema_version") != GROUP_SCHEMA_VERSION
@@ -158,6 +160,7 @@ class GroupStore:
 
 def _encode(record: dict[str, Any]) -> bytes:
     data = json.dumps(record, sort_keys=True, indent=2, allow_nan=False).encode("utf-8")
+    # bmd-criterion: none - size limit on BMD's own record or request file; judges no VASP result
     if len(data) > MAX_GROUP_BYTES:
         raise GroupStoreUnavailable("record too large")
     return data

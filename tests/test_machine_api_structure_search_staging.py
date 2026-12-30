@@ -1115,6 +1115,29 @@ def test_the_finalize_timeout_reaches_paramiko_and_the_default_is_unchanged(clie
     assert "(timeout 300 s)" in caplog.text
 
 
+def test_a_failed_staging_returns_every_problem_whole(client, tokens, state_dir, cluster):
+    """No cut on the problem list or on a problem's text (decision of 30 Dec 2026, as R17-R25)."""
+
+    from backend.remote import RemoteCommandResult
+    from backend.structure_search.staging import RESULT_MARKER
+    from compute_api.execution import ExecutionError
+
+    attempt, digest = prepared_attempt(client, tokens)
+    cluster.fail_finalize = 1
+    stage(client, tokens["preparer"], attempt, digest)  # leaves a STAGING attempt with its spec
+    problems = [f"problem {n}" for n in range(25)] + ["x" * 1200]
+    answer = {"ok": False, "code": "staging_failed", "message": "Staging on POWER failed.", "problems": problems}
+
+    class _Runner:
+        def run(self, command, **_):
+            return RemoteCommandResult(command=command, returncode=0, stdout=RESULT_MARKER + json.dumps(answer) + "\n")
+
+    with pytest.raises(ExecutionError) as raised:
+        _remote_staging_for(state_dir, attempt).finalize(_Runner(), copy_potcars=True)
+    assert raised.value.details["problems"] == problems
+    assert len(raised.value.details["problems"]) == 26 and len(raised.value.details["problems"][-1]) == 1200
+
+
 @pytest.mark.parametrize("when", ["before", "after"])
 def test_a_finalize_timeout_is_recovered_by_retrying_the_same_attempt(client, tokens, state_dir, cluster, when):
     attempt, digest = prepared_attempt(client, tokens, "GaAs")

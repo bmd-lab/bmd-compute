@@ -399,6 +399,7 @@ def stage_execution_record(entry: dict) -> dict:
         "stage_type": entry.get("stage_type"),
     }
     directory = entry.get("directory")
+    # bmd-criterion: none - routes phonon task sets, which hold no single VASP run; judges no result
     if entry.get("stage_type") in _STAGE_TYPES_WITHOUT_SINGLE_RUN:
         record["status"] = "not_read"
         record["reason"] = "a phonon force stage holds one VASP run per displacement; they are not summarised here"
@@ -492,6 +493,7 @@ def vasprun_outcome(vasprun, *, relaxation: bool) -> dict:
     if relaxation and ionic is False:
         failed.append(NOT_CONVERGED_IONIC)
     flags = {"converged_electronic": electronic, "converged_ionic": ionic}
+    # bmd-criterion: RC-012
     if failed:
         return {"status": STAGE_NOT_CONVERGED, **flags, "statement": not_converged_statement(failed)}
     outcome = {"status": STAGE_CONVERGED, **flags, **_stage_values(vasprun)}
@@ -543,6 +545,7 @@ def _displacement_stage_outcome(directory: str) -> dict:
         for status in (STAGE_NOT_FINISHED, STAGE_NOT_CONVERGED, STAGE_NOT_ASSESSED)
     }
     summary = {"runs": runs, "run_count": len(runs)}
+    # bmd-criterion: RC-012
     if by_status[STAGE_NOT_CONVERGED]:
         return {
             "status": STAGE_NOT_CONVERGED,
@@ -1044,6 +1047,7 @@ def _render_workflow_results(
         (
             outcome
             for outcome in stage_outcomes or ()
+            # bmd-criterion: none - routes phonon task sets, which hold no single VASP run; judges no result
             if isinstance(outcome, dict) and outcome.get("stage_type") in _STAGE_TYPES_WITHOUT_SINGLE_RUN
         ),
         None,
@@ -1056,15 +1060,19 @@ def _render_workflow_results(
             visualizations.append(visualization)
 
     if "phonon_forces" in stage_types or PHONON_BAND_STRUCTURE_KEY in available_file_keys:
+        # bmd-criterion: RC-012
         if phonon_stage is not None and phonon_stage.get("status") in (STAGE_NOT_CONVERGED, STAGE_NOT_FINISHED):
             # The phonons come from the displacement forces: a displacement
             # VASP did not converge, or that did not finish, gives no phonons.
+            # bmd-criterion: RC-012
             withheld = phonon_stage.get("statement") or f"the displacement stage did not finish: {phonon_stage.get('reason')}"
             summaries["phonons"] = {
                 "available": False,
+                # bmd-criterion: RC-012
                 "withheld": {"status": phonon_stage.get("status"), "statement": withheld},
                 "band_structure": {"available": False},
                 "dos": {"available": False},
+                # bmd-criterion: RC-012
                 "problems": [withheld],
             }
         else:
@@ -1684,6 +1692,7 @@ def band_structure_with_fermi_reference(vasprun, local_paths: dict):
         non_self_consistent = int(incar.get("ICHARG") or 0) == 11
     except (TypeError, ValueError):
         non_self_consistent = False
+    # bmd-criterion: RC-007
     if run_band_structure is None or not non_self_consistent:
         return run_band_structure, None
 

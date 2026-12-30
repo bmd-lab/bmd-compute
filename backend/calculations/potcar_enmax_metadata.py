@@ -142,6 +142,7 @@ SYMBOL_SETS = {
 def selectable_symbols(symbol_set: str = DEFAULT_SYMBOL_SET) -> list[str]:
     """The symbols the metadata file of ``symbol_set`` must cover."""
 
+    # bmd-criterion: none - input validation or input generation before any VASP run; judges no result
     if symbol_set not in SYMBOL_SETS:
         raise PotcarMetadataError(f"Unknown POTCAR symbol set {symbol_set!r}.")
     return SYMBOL_SETS[symbol_set][1]()

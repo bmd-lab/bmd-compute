@@ -445,6 +445,7 @@ def validate_walltime(value) -> str:
             "Walltime must be written as hours:minutes:seconds, for example 12:00:00.",
             suggestion="Enter the walltime as H:MM:SS (hours may exceed 24), or leave it on Automatic.",
         ) from exc
+    # bmd-criterion: none - input validation or input generation before any VASP run; judges no result
     if total <= 0 or total > MAX_WALLTIME_SECONDS:
         raise CalculationValidationError(
             "Walltime must be greater than zero and at most 2400:00:00 (100 days).",
@@ -498,6 +499,7 @@ def _allowed_cpu_count(value) -> int:
 
 def _allowed_memory_gb(value) -> int:
     memory_gb = _positive_int(value, "memory")
+    # bmd-criterion: none - input validation or input generation before any VASP run; judges no result
     if memory_gb not in ALLOWED_MEMORY_GB:
         allowed = ", ".join(str(amount) for amount in ALLOWED_MEMORY_GB)
         raise CalculationValidationError(

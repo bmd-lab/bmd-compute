@@ -236,6 +236,7 @@ def select_finalists(candidates) -> dict[str, Any]:
                 "warnings": ["No candidate has an energy; nothing to select."]}
     lowest = float(scored[0]["energy_ev_per_atom"])
     margin_ev = ENERGY_MARGIN_MEV_PER_ATOM / 1000.0
+    # bmd-criterion: RC-002
     within = [row for row in scored if float(row["energy_ev_per_atom"]) - lowest <= margin_ev + _MARGIN_TOLERANCE_EV]
     finalists = [
         {

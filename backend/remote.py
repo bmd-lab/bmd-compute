@@ -336,12 +336,15 @@ class RemoteRunner(ABC):
 
         The limit is the longest wait for more output, not a limit on the whole
         run. ``metadata["silence_timeout"]`` is True when the output stopped for
-        that long; ``stdout`` then holds what arrived before. A runner that
-        cannot read output as it arrives runs ``run_python`` with the limit as
-        its time limit, and keeps nothing when it is reached.
+        that long; ``stdout`` then holds what arrived before. This base-class
+        fallback runs ``run_python`` with the limit as its time limit and keeps
+        nothing when it is reached; it is not reached in production, because
+        the only production runner, ``ParamikoRemoteRunner``, overrides this
+        method and streams. Only test runners use it.
         """
 
         try:
+            # bmd-criterion: none - not reached in production: ParamikoRemoteRunner streams (test runners only)
             return self.run_python(source, python=python, check=False, timeout_s=silence_timeout_s)
         except TimeoutError as exc:
             return RemoteCommandResult(
