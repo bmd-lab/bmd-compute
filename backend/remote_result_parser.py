@@ -331,16 +331,18 @@ def _starting_poscar(directory: str) -> dict:
     directory and the SHA-256 of its (decompressed) contents.
     """
 
-    try:
-        text, path = _read_optional_text(directory, "POSCAR")
-    except Exception as exc:
-        return {"status": "unreadable", "reason": _short_message(exc)}
-    if text is None:
-        return {"status": "unavailable", "reason": "POSCAR not found in the stage directory"}
-    opener = gzip.open if path.endswith(".gz") else open
-    with opener(path, "rb") as handle:
-        digest = hashlib.sha256(handle.read()).hexdigest()
-    return {"status": "available", "file": os.path.basename(path), "sha256": digest}
+    for candidate in (os.path.join(directory, "POSCAR"), os.path.join(directory, "POSCAR.gz")):
+        if not os.path.isfile(candidate):
+            continue
+        try:
+            opener = gzip.open if candidate.endswith(".gz") else open
+            with opener(candidate, "rb") as handle:
+                digest = hashlib.sha256(handle.read()).hexdigest()
+        except Exception as exc:
+            # A bad POSCAR is reported here only; the rest of the stage's record stands.
+            return {"status": "unreadable", "file": os.path.basename(candidate), "reason": _short_message(exc)}
+        return {"status": "available", "file": os.path.basename(candidate), "sha256": digest}
+    return {"status": "unavailable", "reason": "POSCAR not found in the stage directory"}
 
 
 def _outcar_irreducible_kpoints(directory: str) -> dict:

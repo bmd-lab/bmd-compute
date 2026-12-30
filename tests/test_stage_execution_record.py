@@ -401,3 +401,17 @@ def test_the_page_shows_the_symmetry_tags_and_still_reads_older_records():
                                                 "stages_with_corrections": [], "stages": [old]}})
     assert "14 irreducible" in html
     assert "data-stage-execution-symmetry" not in html and "data-stage-execution-start" not in html
+
+
+def test_a_corrupt_starting_poscar_is_unreadable_and_the_rest_of_the_record_stands(tmp_path):
+    stage = _stage(tmp_path, "stage_02", incar=SOC_INCAR)
+    (stage / "POSCAR.gz").write_bytes(gzip.compress(POSCAR.encode())[:20])  # truncated gzip
+    _outcar(stage)
+    record = parser.stage_execution_record({"stage": 2, "name": "stage_02", "stage_type": "static",
+                                            "directory": str(stage)})
+    start = record["incar"]["starting_structure"]
+    assert start["status"] == "unreadable" and start["file"] == "POSCAR.gz" and start["reason"]
+    assert record["incar"]["status"] == "available"
+    assert record["incar"]["values"]["KSPACING"] == 0.5
+    assert record["incar"]["symmetry_tags"]["ISYM"] == 0
+    assert record["incar"]["irreducible_kpoints"]["status"] == "available"

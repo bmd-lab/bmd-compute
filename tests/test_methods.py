@@ -734,7 +734,7 @@ def test_the_methods_package_stays_outside_the_runtime_package():
     # was main's before the switch; v1.11.0 (feb3628) reproduces 594603c9… (history in
     # test_machine_api_structure_search_monitoring.test_the_runtime_package_is_the_reviewed_one).
     assert runtime_package_manifest_digest(manifest) == (
-        "688190d99dba35091e746b34f77f3cbac544eb99cb890061af66edb5f955dee3")
+        "f18b942f6c7ccddfebe0b526f5ba5be8703022330690bfa405626b972919aed3")
     for path in (ROOT / "backend").rglob("*.py"):
         assert "publication_methods" not in path.read_text(encoding="utf-8"), path
 
