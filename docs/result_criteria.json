@@ -354,7 +354,7 @@
       }
     },
     "backend/remote.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge. Note for review: run_python_sections' fallback for a runner that cannot stream uses the silence limit as a whole-run time limit and keeps nothing when it is reached (its docstring), unlike RC-013's sections; it is not marked RC-013 until the PI decides.",
+      "reason": "not reached in production: ParamikoRemoteRunner streams. run_python_sections' base-class fallback (the silence limit as a whole-run time limit, keeping nothing when it is reached) is used only by test runners; ParamikoRemoteRunner, the only production runner, overrides it. Not marked RC-013 (supervisor's decision, 30 Dec 2026).",
       "counts": {
         "P7": 1
       }
