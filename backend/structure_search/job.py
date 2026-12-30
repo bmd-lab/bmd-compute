@@ -164,6 +164,7 @@ def verify_resource_acknowledgement(acknowledgement: Any, *, plan, attempt_id: s
     if record.get("attempt_id") != attempt_id or record.get("plan_digest") != plan.digest:
         raise JobDefinitionError("acknowledgement_mismatch",
                                  "The resource acknowledgement is for another attempt or plan.")
+    # bmd-criterion: none - input validation or input generation before any VASP run; judges no result
     if record.get("statement") != ACKNOWLEDGEMENT_STATEMENT or record.get("resources") != _resources_of(plan):
         raise JobDefinitionError("acknowledgement_mismatch",
                                  "The resource acknowledgement does not cover this plan's resource request.")
@@ -524,6 +525,7 @@ def job_main(request: Mapping[str, Any], *, loaded_modules: str = "", environ: M
 
     def stopped() -> int:
         status.finish(outcome="stopped", message="The job was stopped before USPEX started.")
+        # bmd-criterion: none - carries out a stop Slurm or the user asked for (job end, cancel, SIGTERM); no BMD threshold
         return EXIT_STOPPED
 
     # 1. The staged inputs are still exactly what the frozen plan renders.
@@ -636,6 +638,7 @@ def job_main(request: Mapping[str, Any], *, loaded_modules: str = "", environ: M
     )
     master_status = run_search(master.argv, master.env, master.cwd, launcher_settings,
                                master_log=run_dir / MASTER_LOG, stop_event=stop)
+    # bmd-criterion: none - carries out a stop Slurm or the user asked for (job end, cancel, SIGTERM); no BMD threshold
     outcome = "uspex_finished" if master_status == 0 else "stopped" if master_status == EXIT_STOPPED else "uspex_failed"
     status.record["scientific_validity"] = {
         "status": "not_assessed",

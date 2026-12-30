@@ -56,6 +56,7 @@ UNSUCCESSFUL_STAGE_POLICY_SOURCE = (
 def unsuccessful_stage_stop_children_kwargs() -> dict:
     """``stop_children_kwargs`` for every BMD-constructed atomate2 VASP maker."""
 
+    # bmd-criterion: RC-005
     return {"handle_unsuccessful": UNSUCCESSFUL_STAGE_HANDLING}
 
 
@@ -105,6 +106,7 @@ def hse_band_structure_run_vasp_kwargs() -> dict:
 def handler_exclusions_for_stage(stage_type, theory=None) -> tuple[str, ...]:
     """Whole Custodian handlers a stage does not run (beyond FrozenJobErrorHandler)."""
 
+    # bmd-criterion: none - selects which Custodian handlers run (run settings); Custodian, not BMD, judges the run
     if theory is not None and _enum_value(theory) in R2SCAN_STANDARD_THEORIES:
         return ()
     if _enum_value(stage_type) == "phonon_forces":

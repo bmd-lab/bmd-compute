@@ -469,6 +469,7 @@ def validate_random_seed(value) -> int | None:
                 "random_seed must be a whole number.", code="invalid_type", field="random_seed"
             )
         value = int(text)
+    # bmd-criterion: none - input validation or input generation before any VASP run; judges no result
     if value == RANDOM_SEED_USPEX_DEFAULT:
         raise StructureSearchSpecError(
             "random_seed 0 is USPEX's default; a requested seed must be non-zero.",
@@ -476,6 +477,7 @@ def validate_random_seed(value) -> int | None:
             field="random_seed",
             suggestion="Leave it blank to use USPEX's default, or choose a non-zero seed such as 20261126.",
         )
+    # bmd-criterion: none - input validation or input generation before any VASP run; judges no result
     if not RANDOM_SEED_MIN <= value <= RANDOM_SEED_MAX:
         raise StructureSearchSpecError(
             f"random_seed must be between {RANDOM_SEED_MIN} and {RANDOM_SEED_MAX} "

@@ -618,6 +618,7 @@ def _apply_soc(
     stage_applications: list[dict[str, Any]] = []
     omitted_stages: list[dict[str, Any]] = []
     for index, stage in enumerate(stages, start=1):
+        # bmd-criterion: none - input validation or input generation before any VASP run; judges no result
         if stage.stage_type in SOC_EXCLUDED_STAGE_TYPES:
             resolved_stages.append(stage)
             continue

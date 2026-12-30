@@ -70,6 +70,7 @@ def _read_one(output_dir):
     except Exception as exc:
         converged = None
         assessment_reason = "converged_electronic could not be read: " + type(exc).__name__
+    # bmd-criterion: RC-012
     if converged is False:
         record.pop("kpoints_text", None)
         record.pop("kpoints_file", None)

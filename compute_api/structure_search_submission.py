@@ -307,12 +307,14 @@ def _submit_remote(*, record, inputs, allow_sbatch: bool, on_job_id=None) -> dic
                 if not _identity_matches(submission, record):
                     raise _staging_failed("submission_conflict",
                                           "POWER records a submission with another job identity for this attempt.")
+                # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
                 if current == lifecycle.REMOTE_SEARCH_SUBMITTED:
                     outcome = "adopted"
                     return {"outcome": "submitted", "adopted": True, **submission}
                 with phase("reconciliation"):
                     return _reconcile(runner, spec, output, identity)
 
+            # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
             if current != lifecycle.REMOTE_SEARCH_PREPARED:
                 raise lifecycle.LifecycleError(
                     "transition_not_allowed", f"Submission starts from SEARCH_PREPARED; POWER holds {current}.")
@@ -508,6 +510,7 @@ def submit_search_attempt(*, principal: str, attempt_id: str, shape) -> dict[str
         # job ID survives anything that fails from here on (the remote write, or this process).
         with ledger.locked():
             current = ledger.read(attempt_id)
+            # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
             if current["state"] != STATE_SUBMITTING:
                 return
             _local_transition(current, STATE_SUBMITTED)
@@ -535,6 +538,7 @@ def submit_search_attempt(*, principal: str, attempt_id: str, shape) -> dict[str
         record = ledger.read(attempt_id)
         kind = result["outcome"]
         if kind == "submitted":
+            # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
             if record["state"] == STATE_SUBMITTED and record["submission"].get("job_id") not in (None,
                                                                                                result["job_id"]):
                 raise ExecutionError(409, "submission_conflict",
@@ -562,6 +566,7 @@ def submit_search_attempt(*, principal: str, attempt_id: str, shape) -> dict[str
             ledger.replace(record)
             raise ExecutionError(502, "submit_rejected",
                                  "SLURM refused the job; no job exists and the attempt remains submission-ready.",
+                                 # bmd-criterion: none - shortens Slurm's sbatch error in the API error only; the whole text is kept in the record
                                  sbatch_error=result["error"][:300])
         # uncertain, ambiguous or conflict: never submitted again automatically
         if record["state"] == STATE_SUBMITTING:
@@ -615,6 +620,7 @@ def _recover_remote(*, record, principal: str) -> dict[str, Any]:
                 raise ExecutionError(409, "submission_conflict",
                                      "POWER and the local record name different jobs for this attempt.",
                                      job_ids=sorted({job_id, str(remote_submission["job_id"])}))
+            # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
             if current == lifecycle.REMOTE_SEARCH_SUBMITTED:
                 outcome = "already_recorded"  # an earlier recovery finished on POWER
                 return {"outcome": "recorded", "already": True, "submission": remote_submission}
@@ -678,6 +684,7 @@ def recover_remote_record(*, principal: str, attempt_id: str, shape) -> dict[str
     _authorize_record(record, principal)
     if record["plan_digest"] != shape.expected_plan_digest:
         raise ExecutionError(409, "plan_digest_mismatch", "This attempt was prepared for a different plan digest.")
+    # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
     if record["state"] not in _POST_SUBMISSION:
         raise ExecutionError(409, "attempt_not_submitted",
                              "Only a SUBMITTED attempt (with a job ID from sbatch) has a remote record to complete.")
@@ -691,6 +698,7 @@ def recover_remote_record(*, principal: str, attempt_id: str, shape) -> dict[str
     result = _recover_remote(record=record, principal=principal)
     with ledger.locked():
         record = ledger.read(attempt_id)
+        # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
         if record["state"] not in _POST_SUBMISSION or record["submission"].get("job_id") != shape.job_id:
             raise ExecutionError(409, "submission_conflict", "The local record changed during recovery.")
         record["submission"] = {**record["submission"], "remote_record_pending": False,

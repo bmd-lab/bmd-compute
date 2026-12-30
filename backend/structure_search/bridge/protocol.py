@@ -58,8 +58,11 @@ DONE_SUFFIX = ".done"
 
 # Exit codes. The same numbers appear in bmd_bridge.sh.
 EXIT_USAGE = 120
+# bmd-criterion: RC-008
 EXIT_LAUNCHER_LOST = 121
+# bmd-criterion: none - BMD's own spool protocol: a malformed request file is refused before any VASP run
 EXIT_REJECTED = 122
+# bmd-criterion: none - carries out a stop Slurm or the user asked for (job end, cancel, SIGTERM); no BMD threshold
 EXIT_STOPPED = 123
 # 124 (EXIT_TIMEOUT, the bridge's own per-step time limit) was removed after v1.11.0
 # (feb3628): a step waits for as long as the job's walltime allows. Evidence of runs
@@ -72,6 +75,7 @@ EXIT_INVALID_EVIDENCE = 119  # completed, but vasprun.xml is missing, empty or u
 # INCAR policy 6: Custodian's corrections (tet, dentet, KspacingMetalHandler) could not complete the
 # step: no correction for an error, Custodian's maximum number of corrections reached, or the check
 # itself failed. The step's output files are withheld from USPEX.
+# bmd-criterion: RC-003
 EXIT_CORRECTIONS_FAILED = 125
 
 REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")

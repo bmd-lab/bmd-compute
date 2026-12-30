@@ -102,6 +102,7 @@ def check_plan(plan, previews=None) -> dict:
         raise PlanGuardError("The generated INCAR sets +U (LDAU); r2SCAN standard runs carry no +U.")
     kspacing = incar.get("KSPACING")
     if (
+        # bmd-criterion: none - input validation or input generation before any VASP run; judges no result
         final["input_set"].kpoints is not None
         or not isinstance(kspacing, (int, float))
         or abs(float(kspacing) - REQUIRED_KSPACING) > _KSPACING_TOLERANCE

@@ -258,6 +258,7 @@ def load_plan(document: Mapping[str, Any]) -> StructureSearchPlan:
 
     if not isinstance(document, Mapping):
         raise SearchPlanError("A search plan must be a JSON object.", code=INVALID_PLAN_CODE)
+    # bmd-criterion: none - BMD's own record format check: refuses a malformed BMD file, judges no VASP result
     if document.get("schema") != PLAN_SCHEMA or document.get("schema_version") != PLAN_SCHEMA_VERSION:
         raise SearchPlanError(
             f"Not a {PLAN_SCHEMA} v{PLAN_SCHEMA_VERSION} plan "
@@ -788,6 +789,7 @@ def _require_bridge_path(bridge_path: str) -> str:
     path = str(bridge_path or "")
     pure = PurePosixPath(path)
     if (
+        # bmd-criterion: none - input validation or input generation before any VASP run; judges no result
         not pure.is_absolute()
         or ".." in pure.parts
         or pure.name != BRIDGE_SCRIPT_NAME
@@ -1187,6 +1189,7 @@ def verify_prepared_directory(
         manifest = json.loads(found[PREPARED_FILE].decode("utf-8"))
     except ValueError as exc:
         raise SearchPlanError(f"{PREPARED_FILE} is not valid JSON.", code=PREPARED_MISMATCH_CODE) from exc
+    # bmd-criterion: none - BMD's own record format check: refuses a malformed BMD file, judges no VASP result
     if not isinstance(manifest, Mapping) or manifest.get("schema") != PREPARED_SCHEMA:
         raise SearchPlanError(f"{PREPARED_FILE} has the wrong schema.", code=PREPARED_MISMATCH_CODE)
     if manifest.get("plan_digest") != plan.digest:

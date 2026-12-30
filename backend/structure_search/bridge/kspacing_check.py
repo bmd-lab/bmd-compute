@@ -57,6 +57,7 @@ def next_step_kspacing(calcfold: Path, next_step: int) -> dict[str, Any]:
 
     from backend.structure_search import incar_policy
 
+    # bmd-criterion: none - input validation or input generation before any VASP run; judges no result
     if next_step not in incar_policy.KSPACING_STEPS or next_step == incar_policy.KSPACING_STEPS[0]:
         raise ValueError(f"step {next_step} does not take its KSPACING from a previous step")
     calcfold = Path(calcfold)

@@ -1,0 +1,270 @@
+{
+  "schema": "bmd_compute.result_criteria",
+  "schema_version": 1,
+  "about": "BMD Compute returns VASP's results; only VASP decides (BMD Lab policy D-035). Every rule by which BMD Compute itself refuses, fails, aborts, cancels, times out, withholds, hides, truncates, filters or labels a result or a search candidate is listed here with the decision that allows it, and the code that applies it carries '# bmd-criterion: <ID>'. A new or changed criterion needs a decision ID signed by the PI (D-035 (5)); an agent's or a reviewer's approval is not enough. Checked by tests/test_result_criteria.py (tools/result_criteria_scan.py).",
+  "policy": {
+    "repository": "bmd-lab/bmd-policy",
+    "version": "0.4.0",
+    "note": "D-035 and D-036 are merged in bmd-policy (#17, #18); the v0.4.0 release is bmd-lab/bmd-policy#19. The bmd-compute PRs that removed BMD Compute's own result criteria under D-035 are #125, #126, #127 (PR B) and #128 (MP matching); this register is filled on main ec53496, after all four.",
+    "decision_ids": [
+      "D-001",
+      "D-002",
+      "D-003",
+      "D-004",
+      "D-005",
+      "D-006",
+      "D-007",
+      "D-008",
+      "D-009",
+      "D-010",
+      "D-011",
+      "D-012",
+      "D-013",
+      "D-014",
+      "D-015",
+      "D-016",
+      "D-017",
+      "D-018",
+      "D-019",
+      "D-020",
+      "D-021",
+      "D-022",
+      "D-023",
+      "D-024",
+      "D-025",
+      "D-026",
+      "D-027",
+      "D-028",
+      "D-029",
+      "D-030",
+      "D-031",
+      "D-032",
+      "D-033",
+      "D-034",
+      "D-035",
+      "D-036"
+    ]
+  },
+  "criteria": [
+    {
+      "id": "RC-001",
+      "decision": "D-036",
+      "items": "D-036 (2)(a)",
+      "allowed_under": "D-035 (4)(f)",
+      "files": [
+        "backend/structure_search/step_validity.py",
+        "backend/structure_search/bridge/launcher.py"
+      ],
+      "effect": "withhold",
+      "applies_to": "structure-search step outputs passed to USPEX",
+      "what": "Steps 1-3 need electronic convergence (reaching NSW allowed); step 4 electronic and ionic; step 5 electronic and a valid ranking energy. A step that does not meet this is not passed to USPEX: its output files are renamed <name>.bmd_invalid.<id> in the CalcFold, kept in the archive, and the reason is recorded.",
+      "status": "in_force"
+    },
+    {
+      "id": "RC-002",
+      "decision": "D-036",
+      "items": "D-036 (2)(b), (3)(e)",
+      "allowed_under": "D-035 (4)(f)",
+      "files": [
+        "backend/structure_search/finalists.py"
+      ],
+      "effect": "filter",
+      "applies_to": "structure-search candidates (which get a final static)",
+      "what": "Every candidate USPEX returns within 5 meV/atom of the lowest search energy per atom gets its own final static; BMD Compute adds no structure grouping. Every evaluated candidate is still returned with its energy.",
+      "constants": {
+        "backend.structure_search.finalists:ENERGY_MARGIN_MEV_PER_ATOM": 5.0
+      },
+      "status": "in_force"
+    },
+    {
+      "id": "RC-003",
+      "decision": "D-036",
+      "items": "D-036 (2)(c)",
+      "allowed_under": "D-035 (4)(f)",
+      "files": [
+        "backend/structure_search/bridge/launcher.py",
+        "backend/structure_search/bridge/protocol.py"
+      ],
+      "effect": "withhold",
+      "applies_to": "structure-search step outputs passed to USPEX",
+      "what": "When Custodian's own limit is reached (its maximum number of corrections, or a handler with no action), the step ends with status 125 and its outputs are not passed to USPEX.",
+      "constants": {
+        "backend.structure_search.bridge.protocol:EXIT_CORRECTIONS_FAILED": 125
+      },
+      "status": "in_force"
+    },
+    {
+      "id": "RC-004",
+      "decision": "D-036",
+      "items": "D-036 (2)(d)",
+      "allowed_under": "D-035 (4)(f)",
+      "files": [
+        "phase_diagram/compatibility.py"
+      ],
+      "effect": "filter",
+      "applies_to": "BMD statics on the phase diagram",
+      "what": "A static that is not the r2SCAN standard's recipe (functional, DFT+U, POTCAR per element as in the MP24 table, k-point rule, spin), or that VASP did not converge, is excluded from the hull and listed with its reason.",
+      "status": "in_force"
+    },
+    {
+      "id": "RC-005",
+      "decision": "D-036",
+      "items": "D-036 (2)(e)",
+      "allowed_under": "D-035 (4)(f)",
+      "files": [
+        "backend/calculations/custodian_policy.py"
+      ],
+      "effect": "abort",
+      "applies_to": "later stages of a workflow",
+      "what": "Later stages of a workflow do not run after a stage VASP failed; the finished stages are returned.",
+      "constants": {
+        "backend.calculations.custodian_policy:UNSUCCESSFUL_STAGE_HANDLING": "error"
+      },
+      "status": "in_force"
+    },
+    {
+      "id": "RC-006",
+      "decision": "D-036",
+      "items": "D-036 (2)(e)",
+      "allowed_under": "D-035 (4)(f)",
+      "files": [
+        "phase_diagram/hull.py"
+      ],
+      "effect": "hide",
+      "applies_to": "phases in the hull plot (the table lists every phase)",
+      "what": "The hull plot omits phases more than 0.2 eV/atom above the hull, as its caption states.",
+      "constants": {
+        "phase_diagram.hull:PLOT_UNSTABLE_CUTOFF_EV": 0.2
+      },
+      "status": "in_force"
+    },
+    {
+      "id": "RC-007",
+      "decision": "D-036",
+      "items": "D-036 (3)(a)",
+      "allowed_under": "D-035 (4)(f)",
+      "files": [
+        "backend/remote_result_parser.py"
+      ],
+      "effect": "withhold",
+      "applies_to": "band gap, metal flag and direct gap of a band-structure stage",
+      "what": "No band gap, metal flag or direct gap is reported from a non-self-consistent band-structure run (ICHARG = 11); the gap is reported from the self-consistent stage.",
+      "status": "in_force"
+    },
+    {
+      "id": "RC-008",
+      "decision": "D-036",
+      "items": "D-036 (3)(b)",
+      "allowed_under": "D-035 (4)(f)",
+      "files": [
+        "backend/structure_search/bridge/bmd_bridge.sh",
+        "backend/structure_search/bridge/launcher.py",
+        "backend/structure_search/bridge/protocol.py"
+      ],
+      "effect": "fail",
+      "applies_to": "a structure-search step",
+      "what": "The search bridge answers a step with status 121 when the launcher's heartbeat is older than 300 s; a request claimed by an earlier launcher that did not finish it is answered 121 too.",
+      "constants": {
+        "backend.structure_search.bridge.master:DEFAULT_BRIDGE_HEARTBEAT_SECONDS": 300,
+        "backend.structure_search.bridge.protocol:EXIT_LAUNCHER_LOST": 121
+      },
+      "status": "in_force"
+    },
+    {
+      "id": "RC-009",
+      "decision": "D-036",
+      "items": "D-036 (3)(c)",
+      "allowed_under": "D-035 (4)(f)",
+      "files": [
+        "backend/structure_search/bridge/launcher.py"
+      ],
+      "effect": "refuse_submission",
+      "applies_to": "a structure-search step, before VASP runs",
+      "what": "A search step is refused before VASP runs (status 126) when its inputs are not the plan's: ISPIN, MAGMOM or KSPACING already set, POSCAR species or counts that differ from the plan, or unreadable inputs.",
+      "constants": {
+        "backend.structure_search.bridge.launcher:CANDIDATE_INCAR_REFUSED": 126
+      },
+      "status": "in_force"
+    },
+    {
+      "id": "RC-010",
+      "decision": "D-036",
+      "items": "D-036 (3)(d)",
+      "allowed_under": "D-035 (4)(f)",
+      "files": [
+        "compute_api/structure_search_execution.py",
+        "backend/structure_search/runtime.py"
+      ],
+      "effect": "timeout",
+      "applies_to": "a structure search before any VASP run",
+      "what": "A structure search is not submitted when staging on POWER takes more than 300 s, and fails before any VASP run when unpacking USPEX takes more than 1800 s (unpack_once's timeout_seconds default; a function default, so not compared below).",
+      "constants": {
+        "compute_api.structure_search_execution:FINALIZE_TIMEOUT_S": 300
+      },
+      "status": "in_force"
+    },
+    {
+      "id": "RC-011",
+      "decision": "D-036",
+      "items": "D-036 (3)(f)",
+      "allowed_under": "D-035 (4)(f)",
+      "files": [
+        "phase_diagram/selection.py",
+        "phase_diagram/mp_source.py",
+        "phase_diagram/service.py"
+      ],
+      "effect": "filter",
+      "applies_to": "Materials Project phases picked for a phase diagram, and the target compound",
+      "what": "Phase identity is Materials Project's own (bmd-compute #128): the Materials Project phases that match the BMD-relaxed compound are those mp-api's MPRester.find_structure(allow_multiple_results=True) returns (phase_diagram/mp_source.py fetch_target_matches), and they are replaced by the BMD compound; material IDs are kept as Materials Project returns them. BMD Compute runs no StructureMatcher of its own and groups no phases.",
+      "status": "in_force"
+    },
+    {
+      "id": "RC-012",
+      "decision": "D-035",
+      "items": "D-035 (3)",
+      "allowed_under": "D-035 (3)",
+      "files": [
+        "backend/remote_result_parser.py",
+        "phase_diagram/remote_read.py",
+        "phase_diagram/service.py"
+      ],
+      "effect": "withhold",
+      "applies_to": "a finished stage VASP did not converge, and the phonons that depend on it",
+      "what": "The single allowed form of withholding (bmd-compute #127): a finished stage whose vasprun.xml says VASP did not converge (pymatgen's converged_electronic; converged_ionic for relaxation stages only) returns no values, only 'VASP did not converge this stage (<what failed>); no result is provided'. Phonons are not given when a displacement run VASP did not converge or did not finish; a phase-diagram static VASP did not converge electronically is listed with the same statement and no values. The phase-diagram hull is built from the members VASP converged; the others are listed with their state and message.",
+      "status": "in_force"
+    },
+    {
+      "id": "RC-013",
+      "decision": "D-035",
+      "items": "D-035 (4)(e)",
+      "allowed_under": "D-035 (4)(e)",
+      "files": [
+        "backend/results.py",
+        "phase_diagram/service.py",
+        "publication_methods/context.py",
+        "backend/paramiko_remote.py"
+      ],
+      "effect": "timeout",
+      "applies_to": "reading results, phase-diagram members, Methods evidence and contained file reads on POWER",
+      "what": "Silence limits on the remote reads (bmd-compute #127, R6, R13, R21): the longest wait for more output, not a limit on the whole read. Sections received before the limit are kept; the rest are listed as not parsed and read again on retry, so nothing is discarded. Results 900 s, phase diagram 300 s, Methods evidence 300 s, contained reads 300 s.",
+      "constants": {
+        "backend.results:REMOTE_RESULT_SECTION_SILENCE_S": 900,
+        "phase_diagram.service:READ_SILENCE_S": 300,
+        "publication_methods.context:EVIDENCE_SILENCE_S": 300,
+        "backend.paramiko_remote:CONTAINED_READ_SILENCE_S": 300
+      },
+      "status": "in_force"
+    }
+  ],
+  "retired": [],
+  "scan_limits": [
+    "A helper that returns a bool hides the comparison from the caller's site.",
+    "Lowercase locals, function defaults, dataclass fields, environment variables and values loaded at run time are not seen as thresholds.",
+    "Library configuration (jobflow ensure_success, atomate2 handle_unsuccessful, Custodian handlers and max_errors, StructureMatcher tolerances, PhaseDiagram choices) is covered only when registered.",
+    "Indirect withholding: an uncaught exception, sorted()[0] or min() picking, clamping, filter(), dict overwrites, pagination that never shows page 2.",
+    "A 'bmd-criterion: none' marker on a real criterion: the gate lists every exemption but cannot judge its reason.",
+    "A marker that stays on a site whose meaning changed; constants catch changed values, not changed effects.",
+    "Code outside the scanned trees, generated code, and shell or JavaScript beyond the regular expressions."
+  ],
+  "scan_baseline": {}
+}

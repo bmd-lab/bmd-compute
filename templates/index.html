@@ -1498,6 +1498,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
 
             <div class="preview-note" data-prediction-defaults-note>Default search settings are provisional and await BMD Lab sign-off: {{ plan.defaults.provisional_fields | join(", ") }}.</div>
 
+            {# bmd-criterion: none - shows a commit-hash prefix; the full digest is shown #}
             <div class="summary-line" data-prediction-plan-digest>Search plan <code>{{ plan.plan_digest }}</code> ({{ plan.search_plan_schema }}). The digest covers the composition, search settings, screening ladder, POTCARs, k-point resolutions, validity rules, USPEX runtime and the resource estimate; the formula as you typed it and the BMD Compute commit{% if plan.generator and plan.generator.commit %} ({{ plan.generator.commit[:12] }}{% if plan.generator.dirty %}, modified{% endif %}){% endif %} are recorded beside it.</div>
 
             {% if prediction.review %}
@@ -1580,6 +1581,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
             <div class="stage-header">
                 <div>
                     <div class="stage-title"><span class="stage-number">2</span><h2>Structure Search: {{ rec.formula }}</h2></div>
+                    {# bmd-criterion: none - shows a commit-hash prefix; the full digest is shown #}
                     <div class="summary-line">Search plan <code>{{ rec.plan_digest }}</code>{% if rec.generator and rec.generator.commit %}, BMD Compute {{ rec.generator.commit[:12] }}{% endif %}. Submitted from the website ({{ rec.created_at }}).</div>
                 </div>
                 <div class="stage-status"><span class="pill {{ 'ready' if ss.state == 'SEARCH_COMPLETED' else ('failed' if rec.status == 'submit_failed' or ss.state in ('SEARCH_FAILED', 'SEARCH_TIMED_OUT') else '') }}" data-structure-search-state="{{ ss.state or rec.status }}">{{ (ss.state or rec.status) | replace("_", " ") | title }}</span></div>

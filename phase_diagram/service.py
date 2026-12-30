@@ -412,6 +412,7 @@ def submit_group(
     execute = execute or _default_execute()
     output_dir_for = output_dir_for or _default_output_dir
     record = store.read(group_id)
+    # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
     if record is None or record["status"] != STATUS_SUBMITTING:
         raise PhaseDiagramError("This phase diagram is not waiting for submission.")
     for member in record["members"]:
@@ -522,6 +523,7 @@ def read_outputs_on_power(output_dirs: list[str], *, runner_factory=None) -> dic
         result = runner.run_python_sections(
             _remote_source(output_dirs),
             python=DEFAULT_REMOTE_PYTHON,
+            # bmd-criterion: RC-013
             silence_timeout_s=READ_SILENCE_S,
         )
     try:
@@ -603,6 +605,7 @@ def refresh_group(
                 stored_member.update(update)
             finished = stored_member.get("finished")
             if (
+                # bmd-criterion: none - skips members already read or not yet ended; judges no result
                 finished not in ENDED_SUMMARIES
                 or stored_member.get("outputs") is not None
                 or stored_member["state"] in TERMINAL_MEMBER_STATES
@@ -650,6 +653,7 @@ def hull_for_group(record: dict, *, with_plot: bool = True) -> dict:
     runs = []
     labels = {}
     for member in record["members"]:
+        # bmd-criterion: RC-012
         if member["state"] != MEMBER_SUCCESS:
             continue
         run = RunRecord(
@@ -699,6 +703,7 @@ def hull_for_group(record: dict, *, with_plot: bool = True) -> dict:
             "message": member.get("message") or "",
         }
         for member in record["members"]
+        # bmd-criterion: RC-012
         if member["state"] != MEMBER_SUCCESS
     ]
     return payload

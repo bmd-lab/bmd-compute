@@ -311,6 +311,7 @@ def submit_members(attempt_id: str, *, execute: Callable | None = None) -> dict:
     store = BrowserSearchStore.from_environment()
     execute = execute or _default_execute()
     record = read(attempt_id, store=store)
+    # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
     if record is None or record["status"] != STATUS_SUBMITTING:
         raise BrowserSearchError("not_submitting", "These finalists are not waiting for submission.")
     for member in record["members"]:
@@ -453,6 +454,7 @@ def refresh(attempt_id: str, *, lookup: Callable | None = None, output_dir_for: 
     updates: dict[str, dict] = {}
     to_read: dict[str, str] = {}
     for member in record["members"]:
+        # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
         if member["state"] != MEMBER_SUBMITTED or member.get("outputs"):
             continue
         try:
@@ -499,6 +501,7 @@ def refresh(attempt_id: str, *, lookup: Callable | None = None, output_dir_for: 
             for member in finished:
                 member["outputs"]["relative_mev_per_atom"] = round(
                     (member["outputs"]["energy_ev_per_atom"] - lowest) * 1000.0, 3)
+        # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
         pending = [m for m in stored["members"] if m["state"] == MEMBER_SUBMITTED and not m.get("outputs")]
         if stored["status"] == STATUS_RUNNING and not pending:
             stored["status"] = STATUS_COMPLETE

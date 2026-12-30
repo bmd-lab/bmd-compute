@@ -623,6 +623,7 @@ def _verify_job_script(request: Mapping[str, Any], filesystem_root: str) -> dict
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     if digest != expected["sha256"]:
         raise StagingError("job_script_mismatch", "The job script on POWER is not the one this attempt froze.")
+    # bmd-criterion: none - time limit on a local helper command (git/ssh/srun/scontrol/bash -n); judges no result
     checked = subprocess.run(["bash", "-n", str(path)], capture_output=True, text=True, timeout=60, check=False)
     if checked.returncode != 0:
         raise StagingError("job_script_invalid", "bash cannot parse the job script.")

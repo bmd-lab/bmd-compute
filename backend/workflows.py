@@ -1941,6 +1941,7 @@ def build_atomate2_flow_for_workflow_spec(
                     mode="uniform",
                 )
 
+        # bmd-criterion: none - input validation or input generation before any VASP run; judges no result
         elif stage.stage_type is StageType.BAND_STRUCTURE:
             generator = build_band_structure_input_set_generator(
                 stage_structure,

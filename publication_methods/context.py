@@ -179,6 +179,7 @@ def collect_evidence(
         command = runner.run_python_sections(
             remote_evidence_source(context),
             python=location.get("remote_python") or DEFAULT_REMOTE_PYTHON,
+            # bmd-criterion: RC-013
             silence_timeout_s=EVIDENCE_SILENCE_S,
         )
     from publication_methods.evidence import methods_evidence_section_names
@@ -321,6 +322,7 @@ def search_plan_and_location(attempt_id: str) -> tuple[dict, dict, str]:
     record = ledger.read(attempt_id)
     from compute_api.structure_search_browser import TERMINAL_STATES
 
+    # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
     if not record or record.get("state") not in TERMINAL_STATES:
         raise RuntimeError("the search has not ended")
     directory = ledger.preparations_dir / record["attempt_id"] / record["preparation"]["directory"]
@@ -343,6 +345,7 @@ def collect_search_evidence(attempt_id: str, finalists: dict | None, *,
     contexts = finalist_contexts(finalists)
     with connected_remote_runner(profile=connection_profile_from_cluster(cluster),
                                  runner_factory=runner_factory or execution.RUNNER_FACTORY) as runner:
+        # bmd-criterion: RC-013
         command = runner.run_python_sections(remote_search_evidence_source(search_dir, contexts),
                                              python=DEFAULT_REMOTE_PYTHON, silence_timeout_s=EVIDENCE_SILENCE_S)
     search, finalist_evidence = search_evidence_from_stdout(command.stdout, contexts, stopped=_stopped(command))
