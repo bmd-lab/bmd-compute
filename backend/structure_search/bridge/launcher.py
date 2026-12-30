@@ -122,6 +122,7 @@ DEFAULT_MEMORY_MARGIN_FRACTION = 0.10
 # vasp_ncl steps and per-candidate DFT-D3 of INCAR policy 2-5 were removed
 # in PR D: no MP24 step carries SOC or dispersion. Searches staged earlier
 # run the launcher copy staged with them.)
+# bmd-criterion: RC-009
 CANDIDATE_INCAR_REFUSED = 126
 """Exit status reported for a step whose INCAR could not be completed for its candidate (VASP not started)."""
 
@@ -252,6 +253,7 @@ def _scontrol_show_job(job_id: str, environment: Mapping[str, str]) -> str | Non
     if scontrol is None:
         return None
     try:
+        # bmd-criterion: none - time limit on a local helper command (git/ssh/srun/scontrol/bash -n); judges no result
         completed = subprocess.run([scontrol, "-o", "show", "job", job_id], capture_output=True, text=True,
                                    timeout=60, check=False, env=dict(environment))
     except (OSError, subprocess.SubprocessError):
@@ -537,6 +539,7 @@ class LauncherSettings:
 
         step_mem = self.mem
         slot_first_cores = None
+        # bmd-criterion: none - input validation or input generation before any VASP run; judges no result
         if self.launch_mode == SRUN_STEPS:
             if "{mem}" not in self.command_template:
                 raise ValueError(
@@ -781,6 +784,7 @@ def _run_check(command: Sequence[str] | None, module: str, args: Sequence[str], 
         return None, f"{module} could not run: {type(exc).__name__}: {exc}"
     while True:
         try:
+            # bmd-criterion: none - a 1 s poll interval while waiting for a helper; nothing is stopped
             stdout, stderr = process.communicate(timeout=1.0)
             break
         except subprocess.TimeoutExpired:
@@ -1011,9 +1015,11 @@ class Launcher:
                 # bmd-criterion: RC-008
                 self._write_done(
                     request_id,
+                    # bmd-criterion: RC-008
                     protocol.EXIT_LAUNCHER_LOST,
                     reason="claimed by an earlier launcher that did not finish it",
                 )
+                # bmd-criterion: RC-008
                 self.journal("recovered", id=request_id, status=protocol.EXIT_LAUNCHER_LOST)
             path.unlink(missing_ok=True)
 
@@ -1063,6 +1069,7 @@ class Launcher:
             self.spool, self.spool / protocol.STOPPED_FILE, f"{int(time.time())}\n"
         )
         for running in list(self._running.values()):
+            # bmd-criterion: none - carries out a stop Slurm or the user asked for (job end, cancel, SIGTERM); no BMD threshold
             self._terminate(running, protocol.EXIT_STOPPED, "launcher stopped")
         # SIGKILL follows after kill_grace_seconds; a process that survives
         # even that (for example, stuck in a file-system call) is recorded as
@@ -1114,6 +1121,7 @@ class Launcher:
             # The bridge writes the status it exits with (bmd_bridge.sh give_up). A cancel
             # file without a readable one counts as a stop (v1.11.0, feb3628: 124, the
             # removed per-step timeout).
+            # bmd-criterion: none - carries out a stop Slurm or the user asked for (job end, cancel, SIGTERM); no BMD threshold
             status = protocol.EXIT_STOPPED
             try:
                 text = path.read_text(encoding="utf-8")
@@ -1135,6 +1143,7 @@ class Launcher:
         now = time.monotonic()
         for running in list(self._running.values()):
             if running.kill_at is not None and now >= running.kill_at and not running.killed:
+                # bmd-criterion: none - carries out a stop Slurm or the user asked for (job end, cancel, SIGTERM); no BMD threshold
                 _signal_group(running.process, signal.SIGKILL)
                 running.killed = True
 
@@ -1314,6 +1323,7 @@ class Launcher:
         elif returncode is not None:
             status = _exit_status(returncode)
         else:
+            # bmd-criterion: none - carries out a stop Slurm or the user asked for (job end, cancel, SIGTERM); no BMD threshold
             status = protocol.EXIT_STOPPED
         running.log.close()
         reason = running.stop_reason
@@ -1380,6 +1390,7 @@ class Launcher:
         )
 
     def _check_validity(
+        # bmd-criterion: RC-001
         self, request_id: str, running: _RunningStep, returncode: int | None, *, withhold_reason: str | None = None
     ) -> tuple[dict, str | None]:
         """Classify a finished step, withhold its output if it does not count, record it.
@@ -1404,14 +1415,18 @@ class Launcher:
                 f"the validity check could not complete: {type(exc).__name__}: {exc}",
                 where=f"request {request_id} in {running.calcfold}")
         result = {"id": request_id, "calcfold": str(running.calcfold), **result}
+        # bmd-criterion: RC-003
         if withhold_reason is not None:
+            # bmd-criterion: RC-003
             result["corrections_failed"] = withhold_reason
+        # bmd-criterion: RC-001
         if (not step_validity.counts(result["classification"]) or withhold_reason is not None) and returncode is not None:
             # A process that never exited (abandoned at shutdown) may still be
             # writing; its files are left alone.
             archive = self.settings.search_dir / step_validity.ARCHIVE_DIR / request_id
             try:
                 result["archived_to"] = str(archive)
+                # bmd-criterion: RC-001
                 result["files"] = step_validity.withhold_outputs(running.calcfold, archive, request_id)
                 step_validity.write_json_atomically(archive / "validity.json", result)
             except OSError as exc:
@@ -1591,6 +1606,7 @@ class Launcher:
         except CandidateIncarError as exc:
             self._write_done(
                 request.request_id,
+                # bmd-criterion: RC-009
                 CANDIDATE_INCAR_REFUSED,
                 request=request,
                 argv=argv,
@@ -1696,6 +1712,7 @@ class Launcher:
             running.stop_reason = reason
         if running.kill_at is None and running.returned is None:
             # A process seen to exit is not signalled: its process group may be gone and its id reused.
+            # bmd-criterion: none - carries out a stop Slurm or the user asked for (job end, cancel, SIGTERM); no BMD threshold
             _signal_group(running.process, signal.SIGTERM)
             running.kill_at = time.monotonic() + self.settings.kill_grace_seconds
 
@@ -1706,6 +1723,7 @@ class Launcher:
         except FileNotFoundError:
             return
         if request_id is not None and not self._done_path(request_id).exists():
+            # bmd-criterion: none - BMD's own spool protocol: a malformed request file is refused before any VASP run
             self._write_done(request_id, protocol.EXIT_REJECTED, reason=reason)
         self.journal("rejected", file=path.name, reason=reason)
 
@@ -1768,6 +1786,7 @@ _VALIDITY_EXIT_STATUS = {
     step_validity.INVALID_EVIDENCE: protocol.EXIT_INVALID_EVIDENCE,
     # A failed execution keeps VASP's own non-zero status; this is only used
     # if a stopped step somehow reports 0.
+    # bmd-criterion: RC-001
     step_validity.EXECUTION_FAILED: protocol.EXIT_STOPPED,
 }
 
@@ -1782,6 +1801,7 @@ def _exit_status(returncode: int) -> int:
 
 def _signal_group(process: subprocess.Popen, signum: int) -> None:
     try:
+        # bmd-criterion: none - carries out a stop Slurm or the user asked for (job end, cancel, SIGTERM); no BMD threshold
         os.killpg(process.pid, signum)
     except (ProcessLookupError, PermissionError):
         pass
@@ -1798,6 +1818,7 @@ def install_stop_signal_handlers(event: threading.Event) -> dict[int, object]:
     """
 
     previous = {}
+    # bmd-criterion: none - carries out a stop Slurm or the user asked for (job end, cancel, SIGTERM); no BMD threshold
     for signum in (signal.SIGTERM, signal.SIGINT):
         previous[signum] = signal.signal(signum, lambda *_: event.set())
     return previous
@@ -1849,14 +1870,18 @@ def run_search(
     finally:
         if master.poll() is None:
             stopped = True
+            # bmd-criterion: none - carries out a stop Slurm or the user asked for (job end, cancel, SIGTERM); no BMD threshold
             _signal_group(master, signal.SIGTERM)
             try:
+                # bmd-criterion: none - carries out a stop Slurm or the user asked for (job end, cancel, SIGTERM); no BMD threshold
                 master.wait(timeout=settings.kill_grace_seconds)
             except subprocess.TimeoutExpired:
+                # bmd-criterion: none - carries out a stop Slurm or the user asked for (job end, cancel, SIGTERM); no BMD threshold
                 _signal_group(master, signal.SIGKILL)
                 master.wait()
         launcher.journal("master_finished", returncode=master.returncode, stopped=stopped)
         launcher.shutdown()
+    # bmd-criterion: none - carries out a stop Slurm or the user asked for (job end, cancel, SIGTERM); no BMD threshold
     return protocol.EXIT_STOPPED if stopped else _exit_status(master.returncode)
 
 

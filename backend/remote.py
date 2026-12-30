@@ -344,6 +344,7 @@ class RemoteRunner(ABC):
         """
 
         try:
+            # bmd-criterion: none - not reached in production: ParamikoRemoteRunner streams (test runners only)
             return self.run_python(source, python=python, check=False, timeout_s=silence_timeout_s)
         except TimeoutError as exc:
             return RemoteCommandResult(

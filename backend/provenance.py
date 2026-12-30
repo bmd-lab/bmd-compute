@@ -283,6 +283,7 @@ def _git_stdout(repo_root: Path, *args: str) -> str | None:
     try:
         # --no-optional-locks / GIT_OPTIONAL_LOCKS=0: `git status` must not
         # refresh .git/index (or leave .git/index.lock) in the live checkout.
+        # bmd-criterion: none - time limit on a local helper command (git/ssh/srun/scontrol/bash -n); judges no result
         result = subprocess.run(
             [
                 "git",

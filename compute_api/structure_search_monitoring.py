@@ -159,7 +159,9 @@ def _sacct_command(job_id: str) -> str:
 
 def _scancel_command(job_id: str) -> str:
     if not _JOB_ID.fullmatch(job_id):
+        # bmd-criterion: none - scancel identity guard: one numeric job ID only
         raise ValueError("scancel takes one numeric job ID")
+    # bmd-criterion: none - scancel identity guard: one numeric job ID only
     return f"scancel {job_id}"  # exactly one numeric job ID: never a name, a user or any other option
 
 
@@ -402,6 +404,7 @@ def assess_job(records: list[Mapping[str, str]], *, identity: Mapping[str, str],
         state, source = queue_state, "squeue"
     else:
         state, source = "UNKNOWN", None
+    # bmd-criterion: none - reports a squeue/sacct disagreement with both values; labels no result
     if queue_state in SCHEDULER_TERMINAL and accounting_state and accounting_state != queue_state:
         problems.append(f"squeue reports {queue_state}, accounting {accounting_state}")
         status = "contradicted"
@@ -798,6 +801,7 @@ def observe_search_attempt(*, principal: str, attempt_id: str) -> dict[str, Any]
     from compute_api import execution
 
     ledger, record = _load(attempt_id, principal)
+    # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
     if record["state"] == STATE_SUBMISSION_UNCERTAIN:
         raise ExecutionError(409, "submission_uncertain",
                              "This attempt's submission is uncertain: there is no bound job to observe. Repeat the "
@@ -949,6 +953,7 @@ def cancel_search_attempt(*, principal: str, attempt_id: str, shape) -> dict[str
     if record["state"] in _terminal_states():
         raise ExecutionError(409, "attempt_terminal", f"This search has already ended ({record['state']}).",
                              state=record["state"])
+    # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
     if record["state"] == STATE_SUBMISSION_UNCERTAIN:
         raise ExecutionError(409, "submission_uncertain",
                              "This attempt's submission is uncertain: there is no verified job to cancel.")
@@ -966,6 +971,7 @@ def cancel_search_attempt(*, principal: str, attempt_id: str, shape) -> dict[str
 
     with ledger.locked():  # 1. requested (local, before POWER)
         record = ledger.read(attempt_id)
+        # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
         if record["state"] == STATE_SUBMITTED:
             _transition(record, STATE_CANCEL_REQUESTED)
             _start_request(record, requested_at=isoformat(utc_now()), requested_by=principal, job_id=shape.job_id)

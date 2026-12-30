@@ -322,6 +322,7 @@ def search_plan_and_location(attempt_id: str) -> tuple[dict, dict, str]:
     record = ledger.read(attempt_id)
     from compute_api.structure_search_browser import TERMINAL_STATES
 
+    # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
     if not record or record.get("state") not in TERMINAL_STATES:
         raise RuntimeError("the search has not ended")
     directory = ledger.preparations_dir / record["attempt_id"] / record["preparation"]["directory"]

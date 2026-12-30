@@ -77,6 +77,7 @@ def derived_task_set_materializer(stage_type: StageType | str) -> str:
     """Return the materializer of a ``DERIVED_TASK_SET`` stage type, or raise."""
 
     normalized = StageType.from_value(stage_type)
+    # bmd-criterion: none - workflow-definition rule (which stages exist and in what order); judges no result
     if stage_materialization(normalized) is not StageMaterialization.DERIVED_TASK_SET:
         raise ValueError(
             f"Stage type {normalized.value!r} is a single calculation, not a derived task set."

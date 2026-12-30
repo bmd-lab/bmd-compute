@@ -102,6 +102,7 @@ LOGGER = logging.getLogger(__name__)
 USPEX_READ_FILES = ("OUTCAR", "OSZICAR", "CONTCAR", "vasprun.xml")
 # Inputs kept with the archived evidence for the record.
 RECORDED_INPUT_FILES = ("INCAR", "KPOINTS", "POSCAR")
+# bmd-criterion: RC-001
 WITHHELD_SUFFIX = ".bmd_invalid"
 
 CALCFOLD_RECORD_FILE = "bmd_step_validity.jsonl"
@@ -279,8 +280,11 @@ def withhold_outputs(calcfold: Path, archive_dir: Path, request_id: str) -> list
         shutil.copy2(source, archive_dir / name)
         entry = {"name": name, "bytes": source.stat().st_size, "sha256": _sha256(source)}
         if name in USPEX_READ_FILES:
+            # bmd-criterion: RC-001
             withheld = calcfold / f"{name}{WITHHELD_SUFFIX}.{request_id}"
+            # bmd-criterion: RC-001
             os.replace(source, withheld)
+            # bmd-criterion: RC-001
             entry["withheld_as"] = withheld.name
         files.append(entry)
     return files

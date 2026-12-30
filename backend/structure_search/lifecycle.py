@@ -149,6 +149,7 @@ def require_remote_transition(current: str | None, target: str, *, operator_conf
     """The allowed remote transition from ``current`` to ``target``, or :class:`LifecycleError`."""
 
     for state in (current, target):
+        # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
         if state in CALCULATION_REMOTE_STATES:
             raise LifecycleError("calculation_state", f"{state} is a calculation state; searches never use it.")
     candidates = [t for t in REMOTE_TRANSITIONS if t.source == current and t.target == target]

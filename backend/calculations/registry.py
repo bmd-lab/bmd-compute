@@ -558,12 +558,14 @@ def validate_workflow_spec(workflow: WorkflowSpec) -> WorkflowSpec:
 
     for index, stage in enumerate(normalized.stages):
         stage_number = index + 1
+        # bmd-criterion: none - workflow-definition rule (which stages exist and in what order); judges no result
         if stage.stage_type in _TERMINAL_ANALYSIS_STAGES and index != len(normalized.stages) - 1:
             raise CalculationValidationError(
                 f"{stage_display_name(stage)} must be the final workflow stage.",
                 suggestion="Move this stage to the end of the workflow.",
             )
 
+        # bmd-criterion: none - workflow-definition rule (which stages exist and in what order); judges no result
         if stage.stage_type not in _TERMINAL_ANALYSIS_STAGES:
             continue
 
@@ -1016,6 +1018,7 @@ def _validate_custom_pbe_precursors(workflow: WorkflowSpec) -> None:
     for index, stage in enumerate(stages):
         if stage.theory is not Theory.PBE or stage.stage_type not in {StageType.RELAX, StageType.STATIC}:
             continue
+        # bmd-criterion: none - workflow-definition rule (which stages exist and in what order); judges no result
         if any(
             later.theory is Theory.PBE and later.stage_type in _PBE_ANALYSIS_STAGE_TYPES
             for later in stages[index + 1 :]
@@ -1216,6 +1219,7 @@ def _validate_dispersion_stage_support(stage: StageSpec) -> None:
             "van der Waals correction is currently available for PBE Geometry Optimisation and Static Energy stages only.",
             suggestion="Use PBE for this van der Waals-corrected stage, or remove van der Waals correction.",
         )
+    # bmd-criterion: none - workflow-definition rule (which stages exist and in what order); judges no result
     if stage.stage_type not in _DISPERSION_STAGE_TYPES:
         raise CalculationValidationError(
             "van der Waals correction is applied only to PBE Geometry Optimisation, Static Energy and Phonon Force Calculation stages.",
@@ -1269,8 +1273,10 @@ def _supported_modifiers_for_stage(
             supported.add(Modifier.SOC)
         if stage_type is StageType.RELAX:
             supported.add(Modifier.IONS_ONLY)
+        # bmd-criterion: none - workflow-definition rule (which stages exist and in what order); judges no result
         if stage_type in _TERMINAL_ANALYSIS_STAGES:
             supported.discard(Modifier.DISPERSION)
+        # bmd-criterion: none - workflow-definition rule (which stages exist and in what order); judges no result
         if stage_type is StageType.BAND_STRUCTURE:
             supported.discard(Modifier.GAMMA_ONLY)
         return frozenset(supported)

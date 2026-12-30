@@ -724,7 +724,7 @@ def test_the_methods_package_stays_outside_the_runtime_package():
 
     manifest = build_runtime_package_manifest()
     assert not any("methods" in path for path in manifest)
-    # The runtime package after the run_python_sections docstring note (``remote``); 10ce1842… after the D-035 result-criteria markers (comment lines only, no behaviour change); 0b9d95f1… after the contained read streamed its file under a silence limit (R21, 28 Dec 2026; ``secure_remote_read``, ``paramiko_remote``); 11c269ef… after the success-only results gate removed (R1, 28 Dec 2026; ``results``); 07b632be… after results of ended jobs were read stage by stage by VASP's own verdict, in sections (item 1, 28 Dec 2026; ``remote_result_parser``); 92ea28c9… after non-finite phonon values dropped point by point (audit item 14, 28 Dec 2026; ``remote_result_parser``); 79b8ea7f… after no caps on USPEX tables or Custodian corrections (audit items 16 and 21, 28 Dec 2026; ``structure_search.results``, ``remote_result_parser``); ae89a222… after finalist selection policy 2 (28 Dec 2026, no BMD grouping); 5b3b2c4b… after
+    # The runtime package after the review of every result-criteria scan hit (comment lines only); d22124e2… after the run_python_sections docstring note (``remote``); 10ce1842… after the D-035 result-criteria markers (comment lines only, no behaviour change); 0b9d95f1… after the contained read streamed its file under a silence limit (R21, 28 Dec 2026; ``secure_remote_read``, ``paramiko_remote``); 11c269ef… after the success-only results gate removed (R1, 28 Dec 2026; ``results``); 07b632be… after results of ended jobs were read stage by stage by VASP's own verdict, in sections (item 1, 28 Dec 2026; ``remote_result_parser``); 92ea28c9… after non-finite phonon values dropped point by point (audit item 14, 28 Dec 2026; ``remote_result_parser``); 79b8ea7f… after no caps on USPEX tables or Custodian corrections (audit items 16 and 21, 28 Dec 2026; ``structure_search.results``, ``remote_result_parser``); ae89a222… after finalist selection policy 2 (28 Dec 2026, no BMD grouping); 5b3b2c4b… after
     # "BMD returns results; only VASP decides" (28 Dec 2026); 214900dd… after
     # the geometry-convergence removal and the common VASP settings (v2.0.0);
     # e00422b4… after USPEX PR D (the MP24 search ladder) and its review; fa04caa3… before the review,
@@ -734,7 +734,7 @@ def test_the_methods_package_stays_outside_the_runtime_package():
     # was main's before the switch; v1.11.0 (feb3628) reproduces 594603c9… (history in
     # test_machine_api_structure_search_monitoring.test_the_runtime_package_is_the_reviewed_one).
     assert runtime_package_manifest_digest(manifest) == (
-        "d22124e2c897fe2851406c0769949d0604ba06862cfbd98e4fd6a965aebbbdea")
+        "9691d3b325a78b3ff92dae5da401f14fa841795c86f45d457e593b4ad1915beb")
     for path in (ROOT / "backend").rglob("*.py"):
         assert "publication_methods" not in path.read_text(encoding="utf-8"), path
 

@@ -109,6 +109,7 @@ def replace_weighted_kpoints_with_full_zone(kpoints, *, mesh: Sequence[int]):
     divisions = tuple(int(value) for value in mesh)
     mesh_size = divisions[0] * divisions[1] * divisions[2]
     weight_total = sum(float(weight) for weight in weights if float(weight) > 0)
+    # bmd-criterion: none - input validation or input generation before any VASP run; judges no result
     if abs(weight_total - mesh_size) > _COORDINATE_TOLERANCE:
         raise FullZoneKpointsError(
             "The weighted HSE06 k-points do not form a symmetry-reduced "

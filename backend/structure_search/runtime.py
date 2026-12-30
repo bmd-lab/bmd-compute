@@ -391,6 +391,7 @@ def default_slurm_version() -> str | None:
     """The output of ``srun --version`` (for example ``slurm 26.05.5``), or None."""
 
     try:
+        # bmd-criterion: none - time limit on a local helper command (git/ssh/srun/scontrol/bash -n); judges no result
         completed = subprocess.run(
             ["srun", "--version"],
             capture_output=True,
@@ -436,6 +437,7 @@ def search_runtime_check(
     start. It runs no SLURM command.
     """
 
+    # bmd-criterion: none - input validation or input generation before any VASP run; judges no result
     if scope not in RUNTIME_CHECK_SCOPES:
         raise ValueError(f"scope must be one of {RUNTIME_CHECK_SCOPES}")
     settings, problems = settings_from_record(prepared)
@@ -702,12 +704,15 @@ def _wait_for_ready(process, ready_marker: Path, timeout_seconds: float, poll_se
 
 
 def _stop_process_group(process, grace_seconds: float = 10.0) -> None:
+    # bmd-criterion: RC-010
     for sig in (signal.SIGTERM, signal.SIGKILL):
         try:
+            # bmd-criterion: RC-010
             os.killpg(process.pid, sig)
         except (ProcessLookupError, PermissionError):
             pass
         try:
+            # bmd-criterion: RC-010
             process.wait(timeout=grace_seconds)
             return
         except subprocess.TimeoutExpired:

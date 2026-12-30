@@ -180,6 +180,7 @@ class AttemptLedger:
             return None
         except OSError:
             raise LedgerUnavailable("unreadable record") from None
+        # bmd-criterion: none - size limit on BMD's own record or request file; judges no VASP result
         if len(raw) > MAX_RECORD_BYTES:
             raise LedgerUnavailable("record too large")
         try:
@@ -187,6 +188,7 @@ class AttemptLedger:
         except (UnicodeDecodeError, json.JSONDecodeError):
             raise LedgerUnavailable("malformed record") from None
         if (
+            # bmd-criterion: none - BMD's own record format check: refuses a malformed BMD file, judges no VASP result
             not isinstance(record, dict)
             or record.get("schema") != self.RECORD_SCHEMA
             or record.get("schema_version") != self.RECORD_SCHEMA_VERSION
@@ -252,6 +254,7 @@ class AttemptLedger:
     @staticmethod
     def _encode(record: dict[str, Any]) -> bytes:
         data = json.dumps(record, sort_keys=True, indent=2, allow_nan=False).encode("utf-8")
+        # bmd-criterion: none - size limit on BMD's own record or request file; judges no VASP result
         if len(data) > MAX_RECORD_BYTES:
             raise LedgerUnavailable("record too large")
         return data

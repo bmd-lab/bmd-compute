@@ -106,6 +106,7 @@ def hse_band_structure_run_vasp_kwargs() -> dict:
 def handler_exclusions_for_stage(stage_type, theory=None) -> tuple[str, ...]:
     """Whole Custodian handlers a stage does not run (beyond FrozenJobErrorHandler)."""
 
+    # bmd-criterion: none - selects which Custodian handlers run (run settings); Custodian, not BMD, judges the run
     if theory is not None and _enum_value(theory) in R2SCAN_STANDARD_THEORIES:
         return ()
     if _enum_value(stage_type) == "phonon_forces":

@@ -134,6 +134,7 @@ def _promote_remote(*, record, plan, local_manifest, sources, manifest, script: 
                 raise _staging_failed("remote_state_missing", "POWER holds no state for this attempt.")
             runner._ensure_submission_attempt_matches(spec, state)
             current = state.get("state")
+            # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
             if current == lifecycle.REMOTE_SEARCH_PREPARED:
                 existing = _remote_record(state.get("output")) or {}
                 if ((existing.get("job_script") or {}).get("sha256") != promotion["job_script"]["sha256"]
@@ -144,6 +145,7 @@ def _promote_remote(*, record, plan, local_manifest, sources, manifest, script: 
                     result = remote.verify(runner, options=options)  # adopted only after verification
                 outcome = "adopted after re-verification"
                 return {**summary(result), "remote_state": lifecycle.REMOTE_SEARCH_PREPARED}
+            # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
             if current != lifecycle.REMOTE_STAGED:  # promotion starts only from STAGED
                 raise lifecycle.LifecycleError(
                     "transition_not_allowed", f"Promotion starts from STAGED; POWER holds {current or 'no state'}.")
@@ -214,6 +216,7 @@ def promote_search_attempt(*, principal: str, attempt_id: str, shape) -> dict[st
         _authorize_record(record, principal)
         if record["state"] == STATE_PREPARED:
             return search_attempt_response(record, integrity="verified", resources=search_resources(ledger, record))
+        # bmd-criterion: none - BMD's own submission/lifecycle state machine: which step comes next; judges no result
         if record["state"] != STATE_STAGED:
             raise ExecutionError(409, "attempt_not_staged", "Only a STAGED attempt can be promoted.")
         if not record.get("promotion"):

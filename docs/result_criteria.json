@@ -52,7 +52,8 @@
       "items": "D-036 (2)(a)",
       "allowed_under": "D-035 (4)(f)",
       "files": [
-        "backend/structure_search/step_validity.py"
+        "backend/structure_search/step_validity.py",
+        "backend/structure_search/bridge/launcher.py"
       ],
       "effect": "withhold",
       "applies_to": "structure-search step outputs passed to USPEX",
@@ -81,7 +82,8 @@
       "items": "D-036 (2)(c)",
       "allowed_under": "D-035 (4)(f)",
       "files": [
-        "backend/structure_search/bridge/launcher.py"
+        "backend/structure_search/bridge/launcher.py",
+        "backend/structure_search/bridge/protocol.py"
       ],
       "effect": "withhold",
       "applies_to": "structure-search step outputs passed to USPEX",
@@ -156,7 +158,8 @@
       "allowed_under": "D-035 (4)(f)",
       "files": [
         "backend/structure_search/bridge/bmd_bridge.sh",
-        "backend/structure_search/bridge/launcher.py"
+        "backend/structure_search/bridge/launcher.py",
+        "backend/structure_search/bridge/protocol.py"
       ],
       "effect": "fail",
       "applies_to": "a structure-search step",
@@ -222,11 +225,12 @@
       "allowed_under": "D-035 (3)",
       "files": [
         "backend/remote_result_parser.py",
-        "phase_diagram/remote_read.py"
+        "phase_diagram/remote_read.py",
+        "phase_diagram/service.py"
       ],
       "effect": "withhold",
       "applies_to": "a finished stage VASP did not converge, and the phonons that depend on it",
-      "what": "The single allowed form of withholding (bmd-compute #127): a finished stage whose vasprun.xml says VASP did not converge (pymatgen's converged_electronic; converged_ionic for relaxation stages only) returns no values, only 'VASP did not converge this stage (<what failed>); no result is provided'. Phonons are not given when a displacement run VASP did not converge or did not finish; a phase-diagram static VASP did not converge electronically is listed with the same statement and no values.",
+      "what": "The single allowed form of withholding (bmd-compute #127): a finished stage whose vasprun.xml says VASP did not converge (pymatgen's converged_electronic; converged_ionic for relaxation stages only) returns no values, only 'VASP did not converge this stage (<what failed>); no result is provided'. Phonons are not given when a displacement run VASP did not converge or did not finish; a phase-diagram static VASP did not converge electronically is listed with the same statement and no values. The phase-diagram hull is built from the members VASP converged; the others are listed with their state and message.",
       "status": "in_force"
     },
     {
@@ -262,310 +266,5 @@
     "A marker that stays on a site whose meaning changed; constants catch changed values, not changed effects.",
     "Code outside the scanned trees, generated code, and shell or JavaScript beyond the regular expressions."
   ],
-  "scan_baseline": {
-    "backend/calculations/capabilities.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P7": 1
-      }
-    },
-    "backend/calculations/custodian_policy.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 1
-      }
-    },
-    "backend/calculations/default_treatments.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 1
-      }
-    },
-    "backend/calculations/dft_u_policy.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 1
-      }
-    },
-    "backend/calculations/geometry_relaxation.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 6
-      }
-    },
-    "backend/calculations/hse_band_kpoints.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 1
-      }
-    },
-    "backend/calculations/potcar_enmax_metadata.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 1
-      }
-    },
-    "backend/calculations/registry.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 6
-      }
-    },
-    "backend/calculations/resources.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 2
-      }
-    },
-    "backend/calculations/stage_materialization.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 1
-      }
-    },
-    "backend/generated_inputs.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 1
-      }
-    },
-    "backend/paramiko_remote.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P7": 6
-      }
-    },
-    "backend/phonons/policy.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 1
-      }
-    },
-    "backend/phonons/records.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 2
-      }
-    },
-    "backend/provenance.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P7": 1
-      }
-    },
-    "backend/remote.py": {
-      "reason": "not reached in production: ParamikoRemoteRunner streams. run_python_sections' base-class fallback (the silence limit as a whole-run time limit, keeping nothing when it is reached) is used only by test runners; ParamikoRemoteRunner, the only production runner, overrides it. Not marked RC-013 (supervisor's decision, 30 Dec 2026).",
-      "counts": {
-        "P7": 1
-      }
-    },
-    "backend/remote_result_parser.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P3": 3,
-        "P4": 2
-      }
-    },
-    "backend/remote_runtime.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P7": 2
-      }
-    },
-    "backend/results.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 1
-      }
-    },
-    "backend/stage_task_set.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 4
-      }
-    },
-    "backend/structure_search/bridge/bmd_bridge.sh": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P2": 5
-      }
-    },
-    "backend/structure_search/bridge/kspacing_check.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 1
-      }
-    },
-    "backend/structure_search/bridge/launcher.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P2": 10,
-        "P3": 5,
-        "P4": 1,
-        "P7": 9
-      }
-    },
-    "backend/structure_search/bridge/protocol.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P2": 4
-      }
-    },
-    "backend/structure_search/incar_policy.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 2
-      }
-    },
-    "backend/structure_search/job.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P2": 2,
-        "P4": 1
-      }
-    },
-    "backend/structure_search/lifecycle.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 1
-      }
-    },
-    "backend/structure_search/runtime.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 1,
-        "P7": 4
-      }
-    },
-    "backend/structure_search/search_plan.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 3
-      }
-    },
-    "backend/structure_search/spec.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 2
-      }
-    },
-    "backend/structure_search/staging.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P7": 1
-      }
-    },
-    "backend/structure_search/step_validity.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P3": 4,
-        "P8": 1
-      }
-    },
-    "backend/workflows.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 1
-      }
-    },
-    "compute_api/auth.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 5
-      }
-    },
-    "compute_api/ledger.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 3
-      }
-    },
-    "compute_api/router.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 2
-      }
-    },
-    "compute_api/schemas.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 1
-      }
-    },
-    "compute_api/structure_search_browser.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 3
-      }
-    },
-    "compute_api/structure_search_browser_finalists.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 3
-      }
-    },
-    "compute_api/structure_search_execution.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 5,
-        "P5": 2
-      }
-    },
-    "compute_api/structure_search_monitoring.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 4,
-        "P7": 2
-      }
-    },
-    "compute_api/structure_search_promotion.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 3
-      }
-    },
-    "compute_api/structure_search_submission.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 7,
-        "P5": 1
-      }
-    },
-    "main.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 2
-      }
-    },
-    "phase_diagram/groups.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 3
-      }
-    },
-    "phase_diagram/planning.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 1
-      }
-    },
-    "phase_diagram/service.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 4
-      }
-    },
-    "publication_methods/context.py": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P4": 1
-      }
-    },
-    "templates/index.html": {
-      "reason": "not yet reviewed on main ec53496 (after #125-#128): each hit is to be registered with its decision ID or marked 'bmd-criterion: none' with a reason before this PR is listed for merge",
-      "counts": {
-        "P5": 2
-      }
-    }
-  }
+  "scan_baseline": {}
 }

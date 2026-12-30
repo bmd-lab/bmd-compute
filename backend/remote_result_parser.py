@@ -399,6 +399,7 @@ def stage_execution_record(entry: dict) -> dict:
         "stage_type": entry.get("stage_type"),
     }
     directory = entry.get("directory")
+    # bmd-criterion: none - routes phonon task sets, which hold no single VASP run; judges no result
     if entry.get("stage_type") in _STAGE_TYPES_WITHOUT_SINGLE_RUN:
         record["status"] = "not_read"
         record["reason"] = "a phonon force stage holds one VASP run per displacement; they are not summarised here"
@@ -1046,6 +1047,7 @@ def _render_workflow_results(
         (
             outcome
             for outcome in stage_outcomes or ()
+            # bmd-criterion: none - routes phonon task sets, which hold no single VASP run; judges no result
             if isinstance(outcome, dict) and outcome.get("stage_type") in _STAGE_TYPES_WITHOUT_SINGLE_RUN
         ),
         None,
@@ -1062,12 +1064,15 @@ def _render_workflow_results(
         if phonon_stage is not None and phonon_stage.get("status") in (STAGE_NOT_CONVERGED, STAGE_NOT_FINISHED):
             # The phonons come from the displacement forces: a displacement
             # VASP did not converge, or that did not finish, gives no phonons.
+            # bmd-criterion: RC-012
             withheld = phonon_stage.get("statement") or f"the displacement stage did not finish: {phonon_stage.get('reason')}"
             summaries["phonons"] = {
                 "available": False,
+                # bmd-criterion: RC-012
                 "withheld": {"status": phonon_stage.get("status"), "statement": withheld},
                 "band_structure": {"available": False},
                 "dos": {"available": False},
+                # bmd-criterion: RC-012
                 "problems": [withheld],
             }
         else:

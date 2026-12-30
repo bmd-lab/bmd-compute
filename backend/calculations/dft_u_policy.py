@@ -156,6 +156,7 @@ def evaluate_dft_u(structure) -> dict[str, Any]:
             "d0 gate could not be evaluated; the Materials Project rule applies."
         )
         record["decision"] = DECISION_APPLY
+    # bmd-criterion: none - input validation or input generation before any VASP run; judges no result
     elif all(
         all(abs(value) <= _D0_TOLERANCE for value in counts.values())
         for counts in record["d_counts"]

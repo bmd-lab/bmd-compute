@@ -237,8 +237,10 @@ def validate_stage_task_set_record(payload: Any) -> None:
 
     record = _mapping(payload, "task set")
     _exact_keys(record, RECORD_KEYS, "task set")
+    # bmd-criterion: none - BMD's own record format check: refuses a malformed BMD file, judges no VASP result
     if record["schema"] != STAGE_TASK_SET_SCHEMA:
         raise StageTaskSetContractError(f"schema must be {STAGE_TASK_SET_SCHEMA!r}")
+    # bmd-criterion: none - BMD's own record format check: refuses a malformed BMD file, judges no VASP result
     if _int(record["schema_version"], "schema_version") != STAGE_TASK_SET_SCHEMA_VERSION:
         raise StageTaskSetContractError(
             f"schema_version must be {STAGE_TASK_SET_SCHEMA_VERSION}, got {record['schema_version']!r}"
@@ -255,6 +257,7 @@ def validate_stage_task_set_record(payload: Any) -> None:
     _sha(parent["stage_sha256"], "parent.stage_sha256")
     parent_index = _positive_int(parent["stage_index"], "parent.stage_index")
     stage_type = _stage_type(parent["stage_type"])
+    # bmd-criterion: none - workflow-definition rule (which stages exist and in what order); judges no result
     if stage_materialization(stage_type) is not StageMaterialization.DERIVED_TASK_SET:
         raise StageTaskSetContractError(
             f"parent.stage_type {stage_type.value!r} is a single calculation and has no task set"
@@ -285,6 +288,7 @@ def validate_stage_task_set_record(payload: Any) -> None:
         )
     _sha(source["sha256"], "source.sha256")
 
+    # bmd-criterion: none - BMD's own record format check: refuses a malformed BMD file, judges no VASP result
     if record["task_order"] != TASK_ORDER_SOURCE_CANONICAL:
         raise StageTaskSetContractError(f"task_order must be {TASK_ORDER_SOURCE_CANONICAL!r}")
     tasks = record["tasks"]

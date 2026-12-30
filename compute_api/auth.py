@@ -74,6 +74,7 @@ class Principal:
     scopes: frozenset[str]
 
     def require(self, scope: str) -> None:
+        # bmd-criterion: none - API authentication
         if scope not in KNOWN_SCOPES:
             raise ApiAuthError(500, "server_misconfigured", "The requested scope is not defined.")
         if scope not in self.scopes:
@@ -124,6 +125,7 @@ def _require_safe_location(path: Path) -> Path:
         info = resolved.stat()
     except OSError:
         raise _not_configured() from None
+    # bmd-criterion: none - size limit on BMD's own record or request file; judges no VASP result
     if not stat.S_ISREG(info.st_mode) or info.st_size > TOKENS_FILE_MAX_BYTES:
         raise _not_configured()
     if os.name == "posix":
@@ -140,6 +142,7 @@ def load_token_entries(path: Path) -> dict[str, _TokenEntry]:
         raw = resolved.read_bytes()
     except OSError:
         raise _not_configured() from None
+    # bmd-criterion: none - size limit on BMD's own record or request file; judges no VASP result
     if len(raw) > TOKENS_FILE_MAX_BYTES:
         raise _not_configured()
     try:
@@ -152,6 +155,7 @@ def load_token_entries(path: Path) -> dict[str, _TokenEntry]:
 def _parse_token_document(document) -> dict[str, _TokenEntry]:
     if not isinstance(document, dict) or set(document) != {"schema", "schema_version", "principals"}:
         raise _not_configured()
+    # bmd-criterion: none - BMD's own record format check: refuses a malformed BMD file, judges no VASP result
     if document["schema"] != TOKENS_FILE_SCHEMA or document["schema_version"] != TOKENS_FILE_SCHEMA_VERSION:
         raise _not_configured()
     principals = document["principals"]
@@ -176,6 +180,7 @@ def _parse_token_document(document) -> dict[str, _TokenEntry]:
         if not isinstance(enabled, bool):
             raise _not_configured()
         if (
+            # bmd-criterion: none - API authentication
             not isinstance(scopes, list)
             or not all(isinstance(scope, str) for scope in scopes)
             or len(set(scopes)) != len(scopes)

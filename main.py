@@ -181,6 +181,7 @@ NON_STRUCTURE_FRONT_PAGE_OUTPUTS = frozenset({NEW_STRUCTURE_OUTPUT, PHASE_DIAGRA
 STRUCTURE_FRONT_PAGE_OUTPUTS = frozenset(
     choice["value"]
     for choice in FRONT_PAGE_CHOICES
+    # bmd-criterion: none - front-page choice list
     if choice["value"] not in NON_STRUCTURE_FRONT_PAGE_OUTPUTS
 )
 
@@ -1132,6 +1133,7 @@ def method_considerations_context(
             consideration
         )
         if (
+            # bmd-criterion: none - which method consideration a plan shows (Decision C); judges no result
             consideration.get("id") in R2SCAN_DISPERSION_LIMITATION_CONSIDERATION_IDS
             and workflow is not None
             and Theory.PBE not in workflow_theories

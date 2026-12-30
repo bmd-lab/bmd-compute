@@ -175,6 +175,7 @@ def _parse_custom_workflow(errors: list, value: Any) -> dict | None:
     if not isinstance(stages, list) or not stages:
         _error(errors, "workflow.custom.stages", "must_be_nonempty_list")
         return None
+    # bmd-criterion: none - input validation or input generation before any VASP run; judges no result
     if len(stages) > MAX_CUSTOM_STAGES:
         _error(errors, "workflow.custom.stages", "too_many_stages")
         return None

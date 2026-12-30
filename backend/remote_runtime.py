@@ -42,6 +42,7 @@ class RemoteOperationLimiter:
 
     @contextmanager
     def slot(self, *, operation: str = "remote") -> Iterator[dict]:
+        # bmd-criterion: none - limits concurrent SSH operations; a busy request is refused and retried, no result is read
         acquired = self._semaphore.acquire(timeout=self.acquire_timeout_s)
         if not acquired:
             snapshot = self.snapshot()
@@ -57,6 +58,7 @@ class RemoteOperationLimiter:
                     "remote_timeout_s": self.acquire_timeout_s,
                 },
             )
+            # bmd-criterion: none - limits concurrent SSH operations; a busy request is refused and retried, no result is read
             raise RemoteOperationBusy(
                 limit=self.limit,
                 active=snapshot["active"],

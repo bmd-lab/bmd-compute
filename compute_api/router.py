@@ -156,6 +156,7 @@ async def _read_json_body(request: Request) -> Any:
     declared = request.headers.get("content-length")
     if declared is not None:
         try:
+            # bmd-criterion: none - size limit on BMD's own record or request file; judges no VASP result
             if int(declared) > MAX_REQUEST_BYTES:
                 raise _ApiError(413, "request_too_large", "The request body is too large.")
         except ValueError:
@@ -163,6 +164,7 @@ async def _read_json_body(request: Request) -> Any:
     body = bytearray()
     async for chunk in request.stream():
         body.extend(chunk)
+        # bmd-criterion: none - size limit on BMD's own record or request file; judges no VASP result
         if len(body) > MAX_REQUEST_BYTES:
             raise _ApiError(413, "request_too_large", "The request body is too large.")
     try:

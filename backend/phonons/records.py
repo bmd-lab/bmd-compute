@@ -202,8 +202,10 @@ def validate_displacement_plan_record(payload: Any) -> None:
 
     record = _mapping(payload, "plan")
     _exact_keys(record, PLAN_KEYS, "plan")
+    # bmd-criterion: none - BMD's own record format check: refuses a malformed BMD file, judges no VASP result
     if record["schema"] != DISPLACEMENT_PLAN_SCHEMA:
         raise PhononPlanContractError(f"schema must be {DISPLACEMENT_PLAN_SCHEMA!r}")
+    # bmd-criterion: none - BMD's own record format check: refuses a malformed BMD file, judges no VASP result
     if type(record["schema_version"]) is not int or record["schema_version"] != DISPLACEMENT_PLAN_SCHEMA_VERSION:
         raise PhononPlanContractError(
             f"schema_version must be {DISPLACEMENT_PLAN_SCHEMA_VERSION}, got {record['schema_version']!r}"
