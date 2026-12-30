@@ -492,6 +492,7 @@ def vasprun_outcome(vasprun, *, relaxation: bool) -> dict:
     if relaxation and ionic is False:
         failed.append(NOT_CONVERGED_IONIC)
     flags = {"converged_electronic": electronic, "converged_ionic": ionic}
+    # bmd-criterion: RC-012
     if failed:
         return {"status": STAGE_NOT_CONVERGED, **flags, "statement": not_converged_statement(failed)}
     outcome = {"status": STAGE_CONVERGED, **flags, **_stage_values(vasprun)}
@@ -543,6 +544,7 @@ def _displacement_stage_outcome(directory: str) -> dict:
         for status in (STAGE_NOT_FINISHED, STAGE_NOT_CONVERGED, STAGE_NOT_ASSESSED)
     }
     summary = {"runs": runs, "run_count": len(runs)}
+    # bmd-criterion: RC-012
     if by_status[STAGE_NOT_CONVERGED]:
         return {
             "status": STAGE_NOT_CONVERGED,
@@ -1056,6 +1058,7 @@ def _render_workflow_results(
             visualizations.append(visualization)
 
     if "phonon_forces" in stage_types or PHONON_BAND_STRUCTURE_KEY in available_file_keys:
+        # bmd-criterion: RC-012
         if phonon_stage is not None and phonon_stage.get("status") in (STAGE_NOT_CONVERGED, STAGE_NOT_FINISHED):
             # The phonons come from the displacement forces: a displacement
             # VASP did not converge, or that did not finish, gives no phonons.

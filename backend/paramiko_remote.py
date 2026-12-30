@@ -954,6 +954,7 @@ class ParamikoRemoteRunner(RemoteRunner):
         result = self.run_python_sections(
             remote_source(root, parts, max_bytes),
             python=python or DEFAULT_REMOTE_PYTHON,
+            # bmd-criterion: RC-013
             silence_timeout_s=CONTAINED_READ_SILENCE_S,
         )
         if (result.metadata or {}).get("silence_timeout"):

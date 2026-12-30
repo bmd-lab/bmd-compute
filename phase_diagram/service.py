@@ -522,6 +522,7 @@ def read_outputs_on_power(output_dirs: list[str], *, runner_factory=None) -> dic
         result = runner.run_python_sections(
             _remote_source(output_dirs),
             python=DEFAULT_REMOTE_PYTHON,
+            # bmd-criterion: RC-013
             silence_timeout_s=READ_SILENCE_S,
         )
     try:

@@ -763,6 +763,7 @@ def extract_remote_vasp_result(
     context: dict,
     *,
     python: str | None = None,
+    # bmd-criterion: RC-013
     silence_timeout_s: float = REMOTE_RESULT_SECTION_SILENCE_S,
 ) -> dict:
     source = remote_result_parser_source(paths, context)
