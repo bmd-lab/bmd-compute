@@ -797,8 +797,8 @@ class _RemoteStaging:
             error = _staging_failed(str(result.get("code") or "staging_failed"),
                                     str(result.get("message") or "Staging on POWER failed."))
             if result.get("problems"):
-                # bmd-criterion: none - caps BMD's own pre-run staging problems in an API error (20 x 500 chars); no VASP output (flagged for the PI)
-                error.details["problems"] = [str(problem)[:500] for problem in result["problems"][:20]]
+                # Every problem, whole (supervisor's decision, 30 Dec 2026; as the R17-R25 cap removals).
+                error.details["problems"] = [str(problem) for problem in result["problems"]]
             raise error
         bindings = result.get("bindings") or {}
         if (
