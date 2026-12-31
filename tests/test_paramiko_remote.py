@@ -66,7 +66,7 @@ identity_file = _identity_files_from_ssh_config(ssh_g_options)
 assert identity_file.replace("\\", "/").endswith("/.ssh/bmd_guest_ed25519")
 
 quoted_identity_options = _parse_openssh_config_output(
-    'identityfile "C:/Users/lalbu/.ssh/key with spaces"\n'
+    'identityfile "C:/Users/student/.ssh/key with spaces"\n'
 )
 assert _identity_files_from_ssh_config(quoted_identity_options).replace("\\", "/").endswith(
     "/.ssh/key with spaces"
@@ -94,13 +94,13 @@ connect_kwargs, connect_diagnostics = _paramiko_connect_details_from_ssh_options
         "hostname": "powerslurm-login.tau.ac.il",
         "user": "cluster-user",
         "port": "2222",
-        "identityfile": ["C:/Users/lalbu/.ssh/bmd_guest_ed25519"],
+        "identityfile": ["C:/Users/student/.ssh/bmd_guest_ed25519"],
         "proxycommand": "ssh jump-host nc powerslurm-login.tau.ac.il 2222",
     },
     {
         "source": "openssh ssh -G",
         "host_entry_found": True,
-        "loaded_config_files": ["C:/Users/lalbu/.ssh/config"],
+        "loaded_config_files": ["C:/Users/student/.ssh/config"],
         "matching_host_patterns": ["powerslurm-bmdguest"],
     },
     FakeParamikoModule,
@@ -117,7 +117,7 @@ assert connect_diagnostics["resolved_hostname"] == "powerslurm-login.tau.ac.il"
 assert connect_diagnostics["resolved_username"] == "cluster-user"
 assert connect_diagnostics["resolved_port"] == 2222
 assert connect_diagnostics["ssh_config_lookup"]["loaded_config_files"] == [
-    "C:/Users/lalbu/.ssh/config"
+    "C:/Users/student/.ssh/config"
 ]
 assert connect_diagnostics["ssh_config_lookup"]["host_entry_found"] is True
 
