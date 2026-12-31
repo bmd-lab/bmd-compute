@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import bz2
 import gzip
+import hashlib
 import lzma
 import math
 import os
@@ -51,12 +52,24 @@ STAGE_EXECUTION_SCHEMA = "bmd_compute.stage_execution"
 # Version 2 (28 Dec 2026) adds each stage's ``outcome`` (see stage_outcome).
 # Up to v1.11.0 (feb3628) records were version 1, without outcomes; the page
 # still reads them.
-STAGE_EXECUTION_SCHEMA_VERSION = 2
+# Version 3 (30 Dec 2026) adds, under ``incar``, the executed symmetry tags
+# (``symmetry_tags``) and a pointer to the stage's starting POSCAR
+# (``starting_structure``). Version 1 and 2 records lack both; readers treat
+# them as absent.
+STAGE_EXECUTION_SCHEMA_VERSION = 3
 # Context key carrying the ordered stage directories (list of
 # {"stage": 1-based index, "name": directory name, "directory": path,
 # "stage_type": value}).
 STAGE_DIRECTORIES_CONTEXT_KEY = "stage_directories"
 EXECUTED_INCAR_KEYS = ("ENCUT", "KSPACING", "ISMEAR", "SIGMA")
+# The INCAR tags by which VASP reduces an automatic k-point mesh to its
+# irreducible points (VASP wiki pages "ISYM", "SYMPREC", "KGAMMA", "MAGMOM",
+# "LSORBIT"), recorded as the executed INCAR has them. A tag the INCAR does not
+# set is recorded as null: VASP's own default then applies, and BMD does not
+# fill one in. Recorded only, next to VASP's NKPTS; nothing is decided or
+# labelled from these values (D-035, D-036). bmd-lean's bridge "Symmetry-reduced
+# k-point meshes" (KPOINT_SYMMETRY_SPEC, Q6, Lee Burton 30 Dec 2026) reads them.
+EXECUTED_SYMMETRY_KEYS = ("ISYM", "KGAMMA", "MAGMOM", "LSORBIT", "LNONCOLLINEAR", "SYMPREC")
 CUSTODIAN_LOG_FILENAME = "custodian.json"
 # The files of the reported stage whose absence is listed in the result.
 _REQUIRED_RESULT_KEYS = ("contcar", "outcar", "vasprun")
@@ -295,7 +308,9 @@ def _executed_incar(directory: str) -> dict:
     incar = Incar.from_str(text)
     values = {key: _json_scalar(incar.get(key)) for key in EXECUTED_INCAR_KEYS}
     payload = {"status": "available", "file": os.path.basename(path), "values": values}
+    payload["symmetry_tags"] = {key: _json_value(incar.get(key)) for key in EXECUTED_SYMMETRY_KEYS}
     payload["irreducible_kpoints"] = _outcar_irreducible_kpoints(directory)
+    payload["starting_structure"] = _starting_poscar(directory)
     kpoints_text, kpoints_path = _read_optional_text(directory, "KPOINTS")
     if values.get("KSPACING") is None and kpoints_text is not None:
         payload["kpoints"] = _kpoints_summary(kpoints_text)
@@ -304,6 +319,30 @@ def _executed_incar(directory: str) -> dict:
         payload["kpoints"] = _kpoints_summary(kpoints_text)
         payload["kpoints"]["note"] = "a KPOINTS file is present, so VASP used it instead of KSPACING"
     return payload
+
+
+def _starting_poscar(directory: str) -> dict:
+    """Pointer to the structure the stage's last VASP execution started from.
+
+    VASP reads POSCAR and never writes it (it writes CONTCAR). A Custodian
+    correction can replace POSCAR before a rerun, so the POSCAR left in the
+    stage directory is the input of the last execution: the one whose OUTCAR
+    gives ``irreducible_kpoints``. The pointer is the file name in the stage
+    directory and the SHA-256 of its (decompressed) contents.
+    """
+
+    for candidate in (os.path.join(directory, "POSCAR"), os.path.join(directory, "POSCAR.gz")):
+        if not os.path.isfile(candidate):
+            continue
+        try:
+            opener = gzip.open if candidate.endswith(".gz") else open
+            with opener(candidate, "rb") as handle:
+                digest = hashlib.sha256(handle.read()).hexdigest()
+        except Exception as exc:
+            # A bad POSCAR is reported here only; the rest of the stage's record stands.
+            return {"status": "unreadable", "file": os.path.basename(candidate), "reason": _short_message(exc)}
+        return {"status": "available", "file": os.path.basename(candidate), "sha256": digest}
+    return {"status": "unavailable", "reason": "POSCAR not found in the stage directory"}
 
 
 def _outcar_irreducible_kpoints(directory: str) -> dict:

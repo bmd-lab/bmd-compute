@@ -161,7 +161,7 @@ def test_a_timed_out_job_returns_its_finished_stages(tmp_path):
         "reason": "vasprun.xml did not parse completely: no element found: line 9000, column 0",
     }
     assert stages[3] == {"status": "not_finished", "reason": "stage directory not found"}
-    assert result["stage_execution"]["schema_version"] == 2
+    assert result["stage_execution"]["schema_version"] == 3
     assert "not_parsed" not in result
 
 

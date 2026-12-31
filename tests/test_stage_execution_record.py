@@ -72,7 +72,7 @@ def test_a_tetrahedron_correction_is_recorded_with_the_values_the_stage_ended_wi
     )
 
     # Version 2 adds each stage's outcome (28 Dec 2026; v1.11.0, feb3628, wrote 1).
-    assert payload["schema"] == parser.STAGE_EXECUTION_SCHEMA and payload["schema_version"] == 2
+    assert payload["schema"] == parser.STAGE_EXECUTION_SCHEMA and payload["schema_version"] == 3
     assert payload["correction_count"] == 1 and payload["stages_with_corrections"] == [3]
     stage = payload["stages"][0]
     assert stage["status"] == "available"
@@ -336,3 +336,82 @@ def test_every_correction_is_returned_and_an_old_truncated_record_still_says_so(
     assert "the first 50 of 51 corrections are shown; the rest are in custodian.json" in html
     assert "every correction Custodian recorded" not in html
     assert "the first 50 per stage" in html
+
+
+# Q6 of bmd-lean's KPOINT_SYMMETRY_SPEC (Lee Burton, 30 Dec 2026): record, per
+# stage, the executed tags by which VASP reduces the mesh, and the POSCAR the
+# last VASP run started from. Recorded only; nothing is decided from them.
+
+SOC_INCAR = ("ENCUT = 680\nKSPACING = 0.5\nISYM = 0\nLSORBIT = .TRUE.\nLNONCOLLINEAR = .TRUE.\n"
+             "MAGMOM = 0 0 1 0 0 -1\nSYMPREC = 1e-4\nKGAMMA = .FALSE.\n")
+POSCAR = "Si2\n1.0\n0 2.7 2.7\n2.7 0 2.7\n2.7 2.7 0\nSi\n2\ndirect\n0 0 0\n0.25 0.25 0.25\n"
+
+
+@pytest.mark.parametrize("gzipped", [False, True])
+def test_the_executed_symmetry_tags_and_starting_poscar_are_recorded(tmp_path, gzipped):
+    import hashlib
+
+    stage = _stage(tmp_path, "stage_02", incar=SOC_INCAR, gzipped=gzipped)
+    name = "POSCAR.gz" if gzipped else "POSCAR"
+    (stage / name).write_bytes(gzip.compress(POSCAR.encode()) if gzipped else POSCAR.encode())
+    record = parser.stage_execution_record({"stage": 2, "name": "stage_02", "stage_type": "static",
+                                            "directory": str(stage)})
+    tags = record["incar"]["symmetry_tags"]
+    assert tags["ISYM"] == 0 and tags["LSORBIT"] is True and tags["LNONCOLLINEAR"] is True
+    assert tags["KGAMMA"] is False and tags["SYMPREC"] == pytest.approx(1e-4)
+    # As pymatgen reads it: one vector per atom in a non-collinear run.
+    assert tags["MAGMOM"] == [[0, 0, 1], [0, 0, -1]]
+    assert record["incar"]["starting_structure"] == {
+        "status": "available", "file": name, "sha256": hashlib.sha256(POSCAR.encode()).hexdigest()}
+    assert record["incar"]["values"]["KSPACING"] == 0.5
+
+
+def test_tags_the_incar_does_not_set_are_null_not_defaults(tmp_path):
+    stage = _stage(tmp_path, "stage_01", incar="ENCUT = 680\nKSPACING = 0.5\n")
+    record = parser.stage_execution_record({"stage": 1, "directory": str(stage)})
+    assert record["incar"]["symmetry_tags"] == dict.fromkeys(parser.EXECUTED_SYMMETRY_KEYS)
+    assert record["incar"]["starting_structure"] == {"status": "unavailable",
+                                                     "reason": "POSCAR not found in the stage directory"}
+
+
+def test_the_record_is_schema_three():
+    payload = parser.stage_execution_summary([{"stage": 1, "status": "unavailable", "reason": "x"}])
+    assert payload["schema"] == "bmd_compute.stage_execution" and payload["schema_version"] == 3
+
+
+def test_the_page_shows_the_symmetry_tags_and_still_reads_older_records():
+    from tests.test_geometry_convergence_records import _render_results
+
+    base = {"stage": 2, "name": "stage_02", "stage_type": "static", "status": "available",
+            "custodian": {"status": "available", "runs": 1, "correction_count": 0, "corrections": []}}
+    incar = {"status": "available", "values": {"ENCUT": 680, "KSPACING": 0.5, "ISMEAR": 0, "SIGMA": 0.05},
+             "irreducible_kpoints": {"status": "available", "nkpts_irreducible": 14, "file": "OUTCAR"}}
+    new = {**base, "incar": {**incar,
+                             "symmetry_tags": {"ISYM": 0, "KGAMMA": None, "MAGMOM": [[0, 0, 1], [0, 0, -1]], "LSORBIT": True,
+                                               "LNONCOLLINEAR": True, "SYMPREC": None},
+                             "starting_structure": {"status": "available", "file": "POSCAR", "sha256": "ab" * 32}}}
+    html = _render_results({"stage_execution": {"schema_version": 3, "correction_count": 0,
+                                                "stages_with_corrections": [], "stages": [new]}})
+    assert "data-stage-execution-symmetry" in html
+    assert "ISYM 0; KGAMMA not set; MAGMOM [[0, 0, 1], [0, 0, -1]]; LSORBIT True; LNONCOLLINEAR True; SYMPREC not set" in html
+    assert f'data-stage-execution-start="{"ab" * 32}"' in html and "started from POSCAR" in html
+    # A version 2 record (before 30 Dec 2026) has neither field and renders as before.
+    old = {**base, "incar": incar}
+    html = _render_results({"stage_execution": {"schema_version": 2, "correction_count": 0,
+                                                "stages_with_corrections": [], "stages": [old]}})
+    assert "14 irreducible" in html
+    assert "data-stage-execution-symmetry" not in html and "data-stage-execution-start" not in html
+
+
+def test_a_corrupt_starting_poscar_is_unreadable_and_the_rest_of_the_record_stands(tmp_path):
+    stage = _stage(tmp_path, "stage_02", incar=SOC_INCAR)
+    (stage / "POSCAR.gz").write_bytes(gzip.compress(POSCAR.encode())[:20])  # truncated gzip
+    _outcar(stage)
+    record = parser.stage_execution_record({"stage": 2, "name": "stage_02", "stage_type": "static",
+                                            "directory": str(stage)})
+    start = record["incar"]["starting_structure"]
+    assert start["status"] == "unreadable" and start["file"] == "POSCAR.gz" and start["reason"]
+    assert record["incar"]["status"] == "available"
+    assert record["incar"]["values"]["KSPACING"] == 0.5
+    assert record["incar"]["symmetry_tags"]["ISYM"] == 0
+    assert record["incar"]["irreducible_kpoints"]["status"] == "available"
