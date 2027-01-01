@@ -294,8 +294,11 @@ def test_editing_custom_stages_and_treatment_options_hides_all_outputs(tmp_path)
     assert all_shown(states[6])
 
 
+# r2SCAN spec PR 8 adds the optional per-site starting magnetic moments,
+# carried as a hidden field with the structure (v1.11.0: no such field).
 FORM_FIELDS = sorted(
-    {"structure", "fmt", "workflow_spec_json", "workflow", "cpus", "memory_gb", "walltime", "queue", "nodes"}
+    {"structure", "fmt", "starting_magnetic_moments", "workflow_spec_json", "workflow", "cpus", "memory_gb",
+     "walltime", "queue", "nodes"}
 )
 STANDARD_OUTPUTS = [
     option["value"] for option in main.calculation_form_options()["desired_outputs"] if option["value"] != "custom"
