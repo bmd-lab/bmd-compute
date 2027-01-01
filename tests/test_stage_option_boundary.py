@@ -69,10 +69,13 @@ def test_accepted_option_keys_are_exactly_the_supported_treatments():
     # settings (28 Dec 2026) replace the cutoff record with the BMD-generated
     # POTCAR identity record (``potcar_identity``); ``plane_wave_cutoff`` and
     # ``geometry_convergence`` stay accepted only so stored v1.11.0 plans
-    # still validate when their results are read.
+    # still validate when their results are read. r2SCAN spec PR 8 adds the
+    # BMD-generated ``validation`` record of a Machine API validation plan
+    # (KSPACING scaled, "not the BMD standard"; v1.11.0: no such key); it is
+    # not a client choice either.
     assert SUPPORTED_STAGE_OPTION_KEYS == {
         "dispersion", "dft_u", "geometry_relaxation", "potcar_identity", "plane_wave_cutoff",
-        "geometry_convergence", "r2scan_standard",
+        "geometry_convergence", "r2scan_standard", "validation",
     }
     assert USER_STAGE_OPTION_KEYS == {"dispersion", "geometry_relaxation"}
 

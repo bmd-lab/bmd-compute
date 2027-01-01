@@ -81,7 +81,14 @@ from backend.calculations.registry import (
 )
 from backend.generated_inputs import generated_input_stage_previews, preview_generated_inputs
 from backend.monitoring import RESUMED_SUBMISSION_SPEC_KEY, monitor_job, monitor_submitted_job
-from backend.parser import StructureValidationError, parse_structure
+from backend.parser import (
+    STARTING_MOMENTS_KEY,
+    StructureValidationError,
+    parse_starting_moments,
+    parse_structure,
+    starting_moments_text,
+    with_starting_moments,
+)
 from backend.remote_preparation import prepare_remote_submission, remembered_successful_preparation
 from backend.remote_submission import remembered_successful_submission, submit_remote_workflow
 from backend.results import job_has_ended, load_results_for_ended_job
@@ -202,6 +209,7 @@ def page_context(
     *,
     structure_text: str = "",
     fmt: str = "poscar",
+    starting_magnetic_moments: str | None = None,
     summary=None,
     selected_spec: CalculationSpec | None = None,
     selected_workflow: WorkflowSpec | None = None,
@@ -248,6 +256,8 @@ def page_context(
     return {
         "structure_text": structure_text,
         "fmt": fmt,
+        # r2SCAN spec PR 8: the optional per-site starting moments, as the form text.
+        "starting_magnetic_moments": starting_moments_text_or_raw(starting_magnetic_moments),
         "summary": summary,
         "selected_calculation": {
             **selected_calculation_context(
@@ -392,11 +402,27 @@ def structure_error_context(exc: StructureValidationError) -> dict:
     }
 
 
+def _form_text(value) -> str | None:
+    """A text form field; None for FastAPI's Form default, which direct calls (tests, internal callers) pass."""
+
+    return value if isinstance(value, str) else None
+
+
+def starting_moments_text_or_raw(value) -> str:
+    """The moments as the form shows them: normalised when valid, else as typed (for correction)."""
+
+    try:
+        return starting_moments_text(value)
+    except StructureValidationError:
+        return str(value or "")
+
+
 def structure_error_response(
     request: Request,
     *,
     structure_text: str,
     fmt: str,
+    starting_magnetic_moments: str | None = None,
     exc: StructureValidationError,
     selected_spec: CalculationSpec | None = None,
     selected_workflow: WorkflowSpec | None = None,
@@ -412,6 +438,7 @@ def structure_error_response(
             chosen_output=chosen_output,
             structure_text=structure_text,
             fmt=fmt,
+            starting_magnetic_moments=starting_magnetic_moments,
             selected_spec=selected_spec,
             selected_workflow=selected_workflow,
             selected_resources=selected_resources,
@@ -438,6 +465,7 @@ def calculation_error_response(
     *,
     structure_text: str,
     fmt: str,
+    starting_magnetic_moments: str | None = None,
     exc: CalculationValidationError,
     selected_spec: CalculationSpec | None = None,
     selected_workflow: WorkflowSpec | None = None,
@@ -447,7 +475,7 @@ def calculation_error_response(
 ):
     summary = None
     try:
-        summary = summarize_structure(parse_structure(structure_text, fmt))
+        summary = summarize_structure(with_starting_moments(parse_structure(structure_text, fmt), starting_magnetic_moments))
     except StructureValidationError:
         pass
 
@@ -457,6 +485,7 @@ def calculation_error_response(
         context=page_context(
             structure_text=structure_text,
             fmt=fmt,
+            starting_magnetic_moments=starting_magnetic_moments,
             summary=summary,
             selected_spec=selected_spec,
             selected_workflow=selected_workflow,
@@ -1443,6 +1472,7 @@ def build_submission_state(
     *,
     structure_text: str,
     fmt: str,
+    starting_magnetic_moments=None,
     calculation_spec: CalculationSpec | None = None,
     workflow_spec: WorkflowSpec | None = None,
     execution_resources: ExecutionResources | ResourceRequest | None = None,
@@ -1457,10 +1487,12 @@ def build_submission_state(
         workflow_spec = workflow_spec_from_calculation_spec(calculation_spec)
     workflow_spec = validate_workflow_spec(workflow_spec)
     structure_obj = parse_structure(structure_text, fmt)
+    structure_obj = with_starting_moments(structure_obj, starting_magnetic_moments)
     return build_submission_state_from_structure(
         structure_obj=structure_obj,
         structure_text=structure_text,
         fmt=fmt,
+        starting_magnetic_moments=starting_magnetic_moments,
         calculation_spec=calculation_spec,
         workflow_spec=workflow_spec,
         execution_resources=execution_resources,
@@ -1474,6 +1506,7 @@ def build_submission_state_from_structure(
     structure_obj,
     structure_text: str,
     fmt: str,
+    starting_magnetic_moments=None,
     calculation_spec: CalculationSpec | None = None,
     workflow_spec: WorkflowSpec,
     execution_resources: ExecutionResources | ResourceRequest,
@@ -1557,6 +1590,11 @@ def build_submission_state_from_structure(
             "text": structure_text,
         },
     }
+    moments = parse_starting_moments(starting_magnetic_moments)
+    if moments is not None:
+        # r2SCAN spec PR 8: recorded beside the text (absent when not given, so
+        # plans without moments keep their digest); structure_from_spec applies it.
+        flow_spec["structure"][STARTING_MOMENTS_KEY] = list(moments)
     if calculation_spec is not None:
         flow_spec["calculation_spec"] = calculation_spec.to_dict()
     if default_treatment_resolution is not None:
@@ -1645,11 +1683,13 @@ def plan_calculation_request(
     *,
     structure_text: str,
     fmt: str,
+    starting_magnetic_moments=None,
     desired_output: str | None = None,
     custom_workflow: dict | None = None,
     resources: dict | None = None,
     timestamp: str | None = None,
     submission_attempt_id: str | None = None,
+    validation_kspacing_factor: float | None = None,
 ) -> CalculationPlan:
     """Resolve a calculation exactly as the Build route does, with no remote work.
 
@@ -1710,6 +1750,7 @@ def plan_calculation_request(
     )
     try:
         structure_obj = parse_structure(structure_text, fmt)
+        structure_obj = with_starting_moments(structure_obj, starting_magnetic_moments)
     except StructureValidationError:
         raise
     except Exception as exc:
@@ -1725,6 +1766,16 @@ def plan_calculation_request(
         workflow_spec,
         workflow=workflow,
     )
+    if validation_kspacing_factor is not None:
+        # r2SCAN spec PR 8: a Machine API validation plan, "not the BMD standard",
+        # marked on the resolved stages; the website never sends this.
+        from backend.calculations import validation_plans
+
+        workflow_spec = validate_workflow_spec(validation_plans.apply(workflow_spec, validation_kspacing_factor))
+        if default_treatment_resolution is not None:
+            default_treatment_resolution = dataclasses.replace(
+                default_treatment_resolution, resolved_workflow=workflow_spec
+            )
     method_considerations = method_considerations_for_workflow_state(
         structure_obj,
         workflow=workflow_spec,
@@ -1734,6 +1785,7 @@ def plan_calculation_request(
         structure_obj=structure_obj,
         structure_text=structure_text,
         fmt=fmt,
+        starting_magnetic_moments=starting_magnetic_moments,
         workflow_spec=workflow_spec,
         execution_resources=resource_request,
         timestamp=timestamp,
@@ -2135,18 +2187,22 @@ def analyze(
     request: Request,
     structure: str = Form(...),
     fmt: str = Form(...),
+    starting_magnetic_moments: str | None = Form(None),
     output: str | None = Form(None),
 ):
+    starting_magnetic_moments = _form_text(starting_magnetic_moments)
     # The front-page choice, if any, preselects its Desired Output; otherwise
     # the default (Relaxed Energy) as before.
     chosen, chosen_workflow = _front_page_workflow(output)
     try:
         structure_obj = parse_structure(structure, fmt)
+        structure_obj = with_starting_moments(structure_obj, starting_magnetic_moments)
     except StructureValidationError as exc:
         return structure_error_response(
             request,
             structure_text=structure,
             fmt=fmt,
+            starting_magnetic_moments=starting_magnetic_moments,
             exc=exc,
             selected_workflow=chosen_workflow,
             chosen_output=chosen,
@@ -2163,6 +2219,7 @@ def analyze(
         context=page_context(
             structure_text=structure,
             fmt=fmt,
+            starting_magnetic_moments=starting_magnetic_moments,
             summary=summary,
             selected_workflow=chosen_workflow or default_workflow_spec(),
             chosen_output=chosen,
@@ -2223,6 +2280,7 @@ def build_workflow(
     request: Request,
     structure: str = Form(...),
     fmt: str = Form(...),
+    starting_magnetic_moments: str | None = Form(None),
     purpose: str | None = Form(None),
     theory: str | None = Form(None),
     modifiers: list[str] | None = Form(None),
@@ -2234,6 +2292,7 @@ def build_workflow(
     workflow: str | None = Form(None),
     method: str | None = Form(None),
 ):
+    starting_magnetic_moments = _form_text(starting_magnetic_moments)
     calculation_spec = default_calculation_spec()
     workflow_spec = default_workflow_spec()
     # The authoritative Desired Output selection, once the request's workflow
@@ -2268,6 +2327,7 @@ def build_workflow(
         )
         execution_resources = SelectedResources(request=resource_request)
         structure_obj = parse_structure(structure, fmt)
+        structure_obj = with_starting_moments(structure_obj, starting_magnetic_moments)
         workflow_spec, default_treatment_resolution = resolve_workflow_for_structure(
             structure_obj,
             workflow_spec,
@@ -2286,6 +2346,7 @@ def build_workflow(
             structure_obj=structure_obj,
             structure_text=structure,
             fmt=fmt,
+            starting_magnetic_moments=starting_magnetic_moments,
             workflow_spec=workflow_spec,
             execution_resources=resource_request,
             default_treatment_resolution=default_treatment_resolution,
@@ -2299,6 +2360,7 @@ def build_workflow(
             selected_desired_output=selection,
             structure_text=structure,
             fmt=fmt,
+            starting_magnetic_moments=starting_magnetic_moments,
             selected_spec=None,
             selected_workflow=requested_workflow_spec,
             selected_resources=execution_resources,
@@ -2310,6 +2372,7 @@ def build_workflow(
             selected_desired_output=selection,
             structure_text=structure,
             fmt=fmt,
+            starting_magnetic_moments=starting_magnetic_moments,
             selected_spec=None,
             selected_workflow=requested_workflow_spec,
             selected_resources=execution_resources,
@@ -2323,6 +2386,7 @@ def build_workflow(
             selected_desired_output=selection,
             structure_text=structure,
             fmt=fmt,
+            starting_magnetic_moments=starting_magnetic_moments,
             summary=summary,
             selected_spec=calculation_spec,
             selected_workflow=workflow_spec,
@@ -2341,6 +2405,7 @@ def prepare_remote(
     request: Request,
     structure: str = Form(...),
     fmt: str = Form(...),
+    starting_magnetic_moments: str | None = Form(None),
     purpose: str | None = Form(None),
     theory: str | None = Form(None),
     modifiers: list[str] | None = Form(None),
@@ -2356,6 +2421,7 @@ def prepare_remote(
     method: str | None = Form(None),
     planned_resources: str | None = Form(None),
 ):
+    starting_magnetic_moments = _form_text(starting_magnetic_moments)
     preparation_started = time.perf_counter()
     # Accepted for legacy clients only; the signed server identity is authoritative.
     del created_at
@@ -2397,6 +2463,7 @@ def prepare_remote(
         )
         execution_resources = SelectedResources(request=resource_request)
         structure_obj = parse_structure(structure, fmt)
+        structure_obj = with_starting_moments(structure_obj, starting_magnetic_moments)
         workflow_spec, default_treatment_resolution = resolve_workflow_for_structure(
             structure_obj,
             workflow_spec,
@@ -2415,6 +2482,7 @@ def prepare_remote(
             structure_obj=structure_obj,
             structure_text=structure,
             fmt=fmt,
+            starting_magnetic_moments=starting_magnetic_moments,
             workflow_spec=workflow_spec,
             execution_resources=resource_request,
             timestamp=identity["run_timestamp"],
@@ -2431,6 +2499,7 @@ def prepare_remote(
             selected_desired_output=selection,
             structure_text=structure,
             fmt=fmt,
+            starting_magnetic_moments=starting_magnetic_moments,
             selected_spec=None,
             selected_workflow=requested_workflow_spec,
             selected_resources=execution_resources,
@@ -2442,6 +2511,7 @@ def prepare_remote(
             selected_desired_output=selection,
             structure_text=structure,
             fmt=fmt,
+            starting_magnetic_moments=starting_magnetic_moments,
             selected_spec=None,
             selected_workflow=requested_workflow_spec,
             selected_resources=execution_resources,
@@ -2461,6 +2531,7 @@ def prepare_remote(
             selected_desired_output=selection,
             structure_text=structure,
             fmt=fmt,
+            starting_magnetic_moments=starting_magnetic_moments,
             summary=summary,
             selected_spec=calculation_spec,
             selected_workflow=workflow_spec,
@@ -2480,6 +2551,7 @@ def submit_workflow(
     request: Request,
     structure: str = Form(...),
     fmt: str = Form(...),
+    starting_magnetic_moments: str | None = Form(None),
     purpose: str | None = Form(None),
     theory: str | None = Form(None),
     modifiers: list[str] | None = Form(None),
@@ -2496,6 +2568,7 @@ def submit_workflow(
     method: str | None = Form(None),
     planned_resources: str | None = Form(None),
 ):
+    starting_magnetic_moments = _form_text(starting_magnetic_moments)
     # Accepted for legacy clients only; the signed server identity is authoritative.
     del created_at
     calculation_spec = default_calculation_spec()
@@ -2536,6 +2609,7 @@ def submit_workflow(
         )
         execution_resources = SelectedResources(request=resource_request)
         structure_obj = parse_structure(structure, fmt)
+        structure_obj = with_starting_moments(structure_obj, starting_magnetic_moments)
         workflow_spec, default_treatment_resolution = resolve_workflow_for_structure(
             structure_obj,
             workflow_spec,
@@ -2554,6 +2628,7 @@ def submit_workflow(
             structure_obj=structure_obj,
             structure_text=structure,
             fmt=fmt,
+            starting_magnetic_moments=starting_magnetic_moments,
             workflow_spec=workflow_spec,
             execution_resources=resource_request,
             timestamp=identity["run_timestamp"],
@@ -2570,6 +2645,7 @@ def submit_workflow(
             selected_desired_output=selection,
             structure_text=structure,
             fmt=fmt,
+            starting_magnetic_moments=starting_magnetic_moments,
             selected_spec=None,
             selected_workflow=requested_workflow_spec,
             selected_resources=execution_resources,
@@ -2581,6 +2657,7 @@ def submit_workflow(
             selected_desired_output=selection,
             structure_text=structure,
             fmt=fmt,
+            starting_magnetic_moments=starting_magnetic_moments,
             selected_spec=None,
             selected_workflow=requested_workflow_spec,
             selected_resources=execution_resources,
@@ -2615,6 +2692,7 @@ def submit_workflow(
             selected_desired_output=selection,
             structure_text=structure,
             fmt=fmt,
+            starting_magnetic_moments=starting_magnetic_moments,
             summary=summary,
             selected_spec=calculation_spec,
             selected_workflow=workflow_spec,
@@ -2638,6 +2716,7 @@ def refresh_monitoring(
     request: Request,
     structure: str = Form(...),
     fmt: str = Form(...),
+    starting_magnetic_moments: str | None = Form(None),
     purpose: str | None = Form(None),
     theory: str | None = Form(None),
     modifiers: list[str] | None = Form(None),
@@ -2653,6 +2732,7 @@ def refresh_monitoring(
     workflow: str | None = Form(None),
     method: str | None = Form(None),
 ):
+    starting_magnetic_moments = _form_text(starting_magnetic_moments)
     # Accepted for legacy clients only; monitoring never trusts a client run timestamp.
     del created_at
     # Workflow identity, stages and treatments shown while monitoring come only
@@ -2702,6 +2782,7 @@ def refresh_monitoring(
             workflow_identity_available=False,
             structure_text=structure,
             fmt=fmt,
+            starting_magnetic_moments=starting_magnetic_moments,
             selected_resources=execution_resources,
             exc=exc,
         )
@@ -2711,6 +2792,7 @@ def refresh_monitoring(
             workflow_identity_available=False,
             structure_text=structure,
             fmt=fmt,
+            starting_magnetic_moments=starting_magnetic_moments,
             selected_resources=execution_resources,
             exc=exc,
         )
@@ -2792,6 +2874,7 @@ def refresh_monitoring(
             show_submitted_workflow=True,
             structure_text=recorded_structure_text if recorded_structure_text is not None else structure,
             fmt=fmt,
+            starting_magnetic_moments=starting_magnetic_moments,
             summary=display_summary,
             selected_workflow=recovered[0] if recovered is not None else None,
             selected_resources=execution_resources,

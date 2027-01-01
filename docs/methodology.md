@@ -616,6 +616,30 @@ lets them evolve under the self-consistent field (lab decision, December
 rule: those moments when the stage is Spin Polarised or the structure
 contains an element of the spin screen of section 2, otherwise zero.
 
+Per-site starting moments (r2SCAN spec PR 8). A user may give one starting
+moment per site (website: "Starting magnetic moments (optional)"; Machine
+API: `structure.starting_magnetic_moments`), for example an antiferromagnetic
+order such as AFM-II NiO or MnO. They are recorded with the structure in the
+plan and become the structure's `magmom` site property, which the input set
+takes as the first stage's MAGMOM in place of the defaults above; later
+stages start from the previous stage's moments as before. The settings are
+otherwise unchanged, and VASP lets the moments evolve.
+
+### Validation plans (Machine API only; not the BMD standard)
+
+For the V0 check of the k-point rule (r2SCAN spec PR 8), the Machine API
+offers the Relaxed Energy workflow with every job's KSPACING multiplied by a
+factor (policy `bmd_compute.validation_kspacing` v1; `0.9` only, so 0.198 1/A
+for a metal where the standard uses 0.22). Nothing else changes. These plans
+are not the BMD standard: they are never offered in the browser, their plan,
+results and Methods say "not the BMD standard", and a validation run cannot
+unlock a phase diagram (its k-point rule is not the standard's; register
+RC-004). No coarser factor is offered: MP24's Custodian `KspacingMetalHandler`
+stays on everywhere, validation plans included, and reruns a metal coarser
+than 0.22 1/A at 0.22, so a metal's mesh is never coarser than the
+standard's (Lee Burton, 1 Jan 2027). Insulators keep MP24's gap-dependent
+KSPACING.
+
 ## 7. Stage chaining
 
 - Each stage after the first starts from the previous stage's final

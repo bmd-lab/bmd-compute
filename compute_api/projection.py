@@ -234,6 +234,13 @@ def plan_response(plan, request) -> dict[str, Any]:
         "policies": policy_versions(),
         "capability_schema_version": CAPABILITY_SCHEMA_VERSION,
     }
+    from backend.calculations import validation_plans
+
+    validation = validation_plans.spec_record(submission_spec)
+    # bmd-criterion: none - provenance label ("not the BMD standard") of a validation plan; judges no result
+    if validation is not None:
+        # r2SCAN spec PR 8: present only for validation plans.
+        response["validation"] = json_safe(validation)
     if len(canonical_json(response)) > MAX_PLAN_RESPONSE_CHARS:
         raise PlanProjectionError("plan response exceeds the size limit")
     return response

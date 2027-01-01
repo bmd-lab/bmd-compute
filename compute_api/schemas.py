@@ -10,18 +10,23 @@ existing methodology and resource code, never here.
 Request (``schema_version`` 1)::
 
     {
-      "structure": {"format": "poscar" | "cif", "text": "<structure file text>"},
+      "structure": {"format": "poscar" | "cif", "text": "<structure file text>",
+                    "starting_magnetic_moments": [number, ...]},   # optional, one per site
       "workflow": {"desired_output": "<Desired Output id>"}
                | {"custom": {"stages": [{"stage_type": ..., "theory": ...,
                                          "modifiers": [...], "options": {...}}]}},
       "resources": {"cpus": int, "memory_gb": int, "walltime": "H:MM:SS",
-                    "queue": str}            # optional; every key optional;
+                    "queue": str},           # optional; every key optional;
                                              # an omitted key means Automatic
+      "validation": {"kspacing_factor": number}   # optional; r2SCAN spec PR 8:
+                                             # a validation-only Relaxed Energy plan,
+                                             # "not the BMD standard"
     }
 """
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -40,8 +45,10 @@ _IDENTIFIER = re.compile(r"^[a-z0-9][a-z0-9_]{0,63}$")
 _WALLTIME = re.compile(r"^[0-9]{1,4}:[0-5][0-9]:[0-5][0-9]$")
 _QUEUE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
-TOP_LEVEL_KEYS = frozenset({"structure", "workflow", "resources"})
-STRUCTURE_KEYS = frozenset({"format", "text"})
+TOP_LEVEL_KEYS = frozenset({"structure", "workflow", "resources", "validation"})
+VALIDATION_KEYS = frozenset({"kspacing_factor"})
+STRUCTURE_KEYS = frozenset({"format", "text", "starting_magnetic_moments"})
+MAX_STARTING_MOMENTS = 100_000
 WORKFLOW_KEYS = frozenset({"desired_output", "custom"})
 CUSTOM_KEYS = frozenset({"stages"})
 STAGE_KEYS = frozenset({"stage_type", "theory", "modifiers", "options"})
@@ -61,6 +68,10 @@ class PlanRequest:
     desired_output: str | None
     custom_workflow: dict[str, Any] | None
     resources: dict[str, Any]
+    # r2SCAN spec PR 8: per-site starting moments (None: BMD's defaults).
+    starting_magnetic_moments: tuple[float, ...] | None = None
+    # r2SCAN spec PR 8: a validation plan's KSPACING factor (None: the BMD standard).
+    validation_kspacing_factor: float | None = None
 
     @property
     def workflow_mode(self) -> str:
@@ -90,7 +101,7 @@ def parse_plan_request(document: Any) -> PlanRequest:
     if top is None:
         raise PlanRequestError(errors)
 
-    structure_format = structure_text = None
+    structure_format = structure_text = starting_magnetic_moments = None
     structure = _closed_object(errors, top.get("structure"), "structure", STRUCTURE_KEYS) if "structure" in top else None
     if "structure" not in top:
         _error(errors, "structure", "required")
@@ -109,6 +120,8 @@ def parse_plan_request(document: Any) -> PlanRequest:
             _error(errors, "structure.text", "invalid_characters")
         else:
             structure_text = text
+        if "starting_magnetic_moments" in structure:
+            starting_magnetic_moments = _parse_starting_moments(errors, structure["starting_magnetic_moments"])
 
     desired_output = custom_workflow = None
     if "workflow" not in top:
@@ -156,6 +169,18 @@ def parse_plan_request(document: Any) -> PlanRequest:
                 else:
                     resources["queue"] = value
 
+    validation_kspacing_factor = None
+    if "validation" in top and top["validation"] is not None:
+        validation = _closed_object(errors, top["validation"], "validation", VALIDATION_KEYS)
+        if validation is not None:
+            factor = validation.get("kspacing_factor")
+            # Shape only; which factors are offered, and for which Desired Output,
+            # is backend.calculations.validation_plans.
+            if isinstance(factor, bool) or not isinstance(factor, (int, float)) or not math.isfinite(factor):
+                _error(errors, "validation.kspacing_factor", "must_be_number")
+            else:
+                validation_kspacing_factor = float(factor)
+
     if errors:
         raise PlanRequestError(errors)
     return PlanRequest(
@@ -164,7 +189,32 @@ def parse_plan_request(document: Any) -> PlanRequest:
         desired_output=desired_output,
         custom_workflow=custom_workflow,
         resources=resources,
+        starting_magnetic_moments=starting_magnetic_moments,
+        validation_kspacing_factor=validation_kspacing_factor,
     )
+
+
+def _parse_starting_moments(errors: list, value: Any) -> tuple[float, ...] | None:
+    """Shape only: a non-empty list of finite numbers. The count is checked against
+    the structure's sites when it is read (``backend.parser.with_starting_moments``)."""
+
+    field = "structure.starting_magnetic_moments"
+    # bmd-criterion: none - request shape validation before any VASP run; judges no result
+    if (
+        not isinstance(value, list)
+        or not value
+        or any(isinstance(item, bool) or not isinstance(item, (int, float)) for item in value)
+    ):
+        _error(errors, field, "must_be_list_of_numbers")
+        return None
+    # bmd-criterion: none - request size limit before any VASP run; judges no result
+    if len(value) > MAX_STARTING_MOMENTS:
+        _error(errors, field, "too_large")
+        return None
+    if not all(math.isfinite(item) for item in value):
+        _error(errors, field, "must_be_finite")
+        return None
+    return tuple(float(item) for item in value)
 
 
 def _parse_custom_workflow(errors: list, value: Any) -> dict | None:

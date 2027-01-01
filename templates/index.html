@@ -1930,6 +1930,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                         <h2>Structure</h2>
                     </div>
                     <div class="summary-line">Input format: {{ fmt | upper }}</div>
+                    {% if starting_magnetic_moments %}<div class="summary-line" data-starting-magnetic-moments>Starting magnetic moments (per site, &mu;B): {{ starting_magnetic_moments }}</div>{% endif %}
                 </div>
                 <div class="stage-status">
                     {% if structure_error %}<span class="pill failed">Failed</span>{% elif summary %}<span class="pill ready">Analyzed</span>{% else %}<span class="pill">Pending</span>{% endif %}
@@ -1960,6 +1961,19 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                             rows="14"
                             placeholder="Paste your POSCAR or CIF here...">{{ structure_text }}</textarea>
                     </div>
+
+                    <details class="disclosure" data-starting-moments-input {% if starting_magnetic_moments %}open{% endif %}>
+                        <summary>Starting magnetic moments (optional)</summary>
+                        <div class="form-row">
+                            <label for="starting-magnetic-moments">One per site, in &mu;B, in the structure's site order</label>
+                            <input
+                                id="starting-magnetic-moments"
+                                type="text"
+                                name="starting_magnetic_moments"
+                                value="{{ starting_magnetic_moments }}"
+                                placeholder="e.g. 2 -2 0 0 (empty: BMD's default moments)">
+                        </div>
+                    </details>
 
                     <button type="submit">
                         Analyze Structure
@@ -2139,6 +2153,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
 
                 <textarea class="hidden-field" name="structure">{{ structure_text }}</textarea>
                 <input type="hidden" name="fmt" value="{{ fmt }}">
+                <input type="hidden" name="starting_magnetic_moments" value="{{ starting_magnetic_moments }}">
 
                 <div class="calculation-layout">
                     <div class="configuration-grid">
@@ -2890,6 +2905,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                 <form action="/prepare-remote" method="post">
                     <textarea class="hidden-field" name="structure">{{ structure_text }}</textarea>
                     <input type="hidden" name="fmt" value="{{ fmt }}">
+                    <input type="hidden" name="starting_magnetic_moments" value="{{ starting_magnetic_moments }}">
                     <input type="hidden" name="workflow_spec_json" value="{{ selected_workflow.json }}">
                     <input type="hidden" name="workflow" value="{{ selected_workflow.desired_output }}">
                     <input type="hidden" name="purpose" value="{{ selected_calculation.purpose }}">
@@ -2914,6 +2930,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                 <form action="/submit" method="post">
                     <textarea class="hidden-field" name="structure">{{ structure_text }}</textarea>
                     <input type="hidden" name="fmt" value="{{ fmt }}">
+                    <input type="hidden" name="starting_magnetic_moments" value="{{ starting_magnetic_moments }}">
                     <input type="hidden" name="workflow_spec_json" value="{{ selected_workflow.json }}">
                     <input type="hidden" name="workflow" value="{{ selected_workflow.desired_output }}">
                     <input type="hidden" name="purpose" value="{{ selected_calculation.purpose }}">
@@ -3146,6 +3163,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                 <textarea class="hidden-field" name="structure">{{ structure_text }}</textarea>
                 <textarea class="hidden-field" name="monitor_state_json">{{ monitor_state_json }}</textarea>
                 <input type="hidden" name="fmt" value="{{ fmt }}">
+                <input type="hidden" name="starting_magnetic_moments" value="{{ starting_magnetic_moments }}">
                 <input type="hidden" name="workflow_spec_json" value="{{ selected_workflow.json }}">
                 <input type="hidden" name="purpose" value="{{ selected_calculation.purpose }}">
                 <input type="hidden" name="theory" value="{{ selected_calculation.theory }}">
@@ -3315,6 +3333,9 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                         The job ended, but its results could not be parsed.
                         {% endif %}
                     </div>
+                    {% if results_summary.validation %}
+                    <div class="summary-line" data-validation-run>Validation run, {{ results_summary.validation.label }}: KSPACING &times; {{ results_summary.validation.kspacing_factor }} (Machine API validation plan). These results check the standard; they are not BMD results.</div>
+                    {% endif %}
                 </div>
                 <div class="stage-status">
                     {% if results_summary.status == "success" %}

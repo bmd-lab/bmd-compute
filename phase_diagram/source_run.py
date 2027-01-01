@@ -86,6 +86,17 @@ def relaxation_location(submission_spec: dict) -> tuple[str, bool, str]:
     if workflow is None or not run_dir:
         raise LockedError("This job's BMD record does not describe its workflow.", UNLOCK_SUGGESTION)
     stages = list(workflow.stages)
+    from backend.calculations import validation_plans
+
+    # A validation plan scales the k-point rule, so its static is not the r2SCAN standard's recipe and
+    # compatibility.py would keep it off the hull (RC-004); say so when the diagram is unlocked.
+    # bmd-criterion: RC-004
+    if validation_plans.workflow_record(workflow) is not None:
+        raise LockedError(
+            "This job is a validation run (KSPACING scaled), not the BMD standard, so it cannot unlock a "
+            "phase diagram.",
+            UNLOCK_SUGGESTION,
+        )
     relax_indices = [index for index, stage in enumerate(stages) if stage.stage_type is StageType.RELAX]
     # The last relaxation must be the r2SCAN standard's (MP24RelaxMaker), marked
     # or not (an unmarked Custom r2SCAN relaxation builds the same job).

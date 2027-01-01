@@ -99,11 +99,12 @@
       "items": "D-036 (2)(d)",
       "allowed_under": "D-035 (4)(f)",
       "files": [
-        "phase_diagram/compatibility.py"
+        "phase_diagram/compatibility.py",
+        "phase_diagram/source_run.py"
       ],
       "effect": "filter",
       "applies_to": "BMD statics on the phase diagram",
-      "what": "A static that is not the r2SCAN standard's recipe (functional, DFT+U, POTCAR per element as in the MP24 table, k-point rule, spin), or that VASP did not converge, is excluded from the hull and listed with its reason.",
+      "what": "A static that is not the r2SCAN standard's recipe (functional, DFT+U, POTCAR per element as in the MP24 table, k-point rule, spin), or that VASP did not converge, is excluded from the hull and listed with its reason. A Machine API validation run (KSPACING scaled, labelled 'not the BMD standard'; r2SCAN spec PR 8) does not use the standard's k-point rule, so it cannot be the source run that unlocks a phase diagram (phase_diagram/source_run.py).",
       "status": "in_force"
     },
     {
