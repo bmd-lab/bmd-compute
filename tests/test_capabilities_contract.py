@@ -252,7 +252,17 @@ def test_automatic_default_treatment_policy_survives_contract():
     for dispersion in policy["treatments"][1:3]:
         assert dispersion["method"] == "dftd3-bj"
         assert dispersion["incar_effect"] == {"IVDW": 12}
-    assert policy["treatments"][1]["application"] == policy["treatments"][2]["application"]
+        # r2SCAN spec section 4.2 (section 13.1 note): no stage of a new
+        # calculation takes D3; the PBE rows describe records (v2.0.0: the
+        # application itself).
+        assert dispersion["application"] == []
+        assert dispersion["records_only_application"] == [
+            {"stage_type": "relax", "theory": "pbe"},
+            {"stage_type": "static", "theory": "pbe"},
+            {"stage_type": "phonon_forces", "theory": "pbe"},
+        ]
+        assert dispersion["records_only_until"] == "v3.0.0"
+    assert "never applied" in policy["phonon_workflows"]["dispersion"]
     assert policy["treatments"][3]["modifier"] == "soc"
     assert policy["treatments"][3]["excluded_stage_types"] == ["relax"]
     assert policy["treatments"][3]["executable"] == "vasp_ncl"

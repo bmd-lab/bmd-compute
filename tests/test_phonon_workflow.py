@@ -25,10 +25,7 @@ from backend.calculations.admission import (
     PHONONS_UNSUPPORTED_TREATMENT_CODE,
     require_admissible_new_calculation,
 )
-from backend.calculations.default_treatments import (
-    PHONONS_EXCLUDED_TREATMENT_CODE,
-    _apply_dispersion,
-)
+from backend.calculations.default_treatments import PHONONS_EXCLUDED_TREATMENT_CODE
 from backend.calculations.dispersion import dispersion_option_payload
 from backend.calculations.models import Modifier, StageSpec, StageType, Theory, WorkflowSpec
 from backend.calculations.registry import (
@@ -348,11 +345,11 @@ def test_planned_force_incar_is_single_point_gaussian_for_the_64_atom_si_cell():
 def test_no_dispersion_reaches_pbesol_phonons():
     # r2SCAN spec section 13: no van der Waals correction on any PBEsol stage. Until
     # v3.0.0 the PBE phonon relaxation and forces took automatic D3(BJ), matched on both.
+    # Automatic D3 placement was removed with it (section 13.1 note): the
+    # 2D/0D plans are checked in
+    # test_layered_and_molecular_pbesol_phonon_plans_carry_no_d3_and_show_the_limitation.
     with pytest.raises(CalculationValidationError):
         validate_workflow_spec(WorkflowSpec([with_dispersion(stage) for stage in PHONONS.stages]))
-    stages, treatment = _apply_dispersion(PHONONS.stages)
-    assert not any(Modifier.DISPERSION in stage.modifiers for stage in stages)
-    assert treatment is None
 
 
 def test_a_pbe_d3_phonon_record_stays_readable_but_is_not_admitted():

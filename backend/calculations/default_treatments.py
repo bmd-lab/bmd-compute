@@ -3,10 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping
 
-from backend.calculations.dispersion import (
-    DEFAULT_DISPERSION_METHOD,
-    dispersion_option_payload,
-)
+from backend.calculations.dispersion import DEFAULT_DISPERSION_METHOD
 from backend.calculations.dft_u_policy import (
     CONSIDERATION_ID as DFT_U_CONSIDERATION_ID,
     DECISION_APPLY as DFT_U_DECISION_APPLY,
@@ -56,7 +53,10 @@ SPIN_PHONONS_NOT_APPLIED_REASON = (
 )
 DISPERSION_CONSIDERATION_ID = "dispersion.two_dimensional_connectivity"
 DISPERSION_ZERO_DIMENSIONAL_CONSIDERATION_ID = "dispersion.zero_dimensional_connectivity"
-# Either connectivity trigger (2D layered, 0D molecular) applies the same D3.
+# Either connectivity trigger (2D layered, 0D molecular) applied the same D3 to
+# PBE stages until v3.0.0; no stage of a new calculation takes it (r2SCAN spec
+# section 4.2, applied to PBEsol by the section 13.1 note), so both are now
+# shown as the stated limitation and recorded D3 is read from records only.
 DISPERSION_CONSIDERATION_IDS = (
     DISPERSION_CONSIDERATION_ID,
     DISPERSION_ZERO_DIMENSIONAL_CONSIDERATION_ID,
@@ -286,21 +286,9 @@ def _resolve_from_payload(
             if treatment is not None:
                 applied.append(treatment)
 
-    dispersion_consideration_id = next(
-        (
-            consideration_id
-            for consideration_id in DISPERSION_CONSIDERATION_IDS
-            if consideration_id in consideration_ids
-        ),
-        None,
-    )
-    if dispersion_consideration_id is not None:
-        stages, treatment = _apply_dispersion(
-            stages,
-            consideration_id=dispersion_consideration_id,
-        )
-        if treatment is not None:
-            applied.append(treatment)
+    # No automatic dispersion: a triggered dispersion consideration stays an
+    # advisory, which the website shows as the stated limitation (r2SCAN spec
+    # section 4.2; automatic D3(BJ) on PBE stages until v3.0.0).
 
     if SOC_CONSIDERATION_ID in consideration_ids:
         stages, treatment, omission = _apply_soc(stages)
@@ -432,34 +420,28 @@ def automatic_default_treatment_policy() -> dict[str, Any]:
                 "replaces": SPIN_COMPOSITION_SCREEN_CONSIDERATION_ID,
                 "support_guard": "backend.calculations.registry.validate_stage_spec",
             },
-            {
-                "consideration_id": DISPERSION_CONSIDERATION_ID,
-                "modifier": Modifier.DISPERSION.value,
-                "display_name": modifier_display_name(Modifier.DISPERSION),
-                "trigger_source": "backend.calculations.method_considerations",
-                "method": DEFAULT_DISPERSION_METHOD,
-                "incar_effect": {"IVDW": 12},
-                "application": [
-                    {"stage_type": StageType.RELAX.value, "theory": Theory.PBE.value},
-                    {"stage_type": StageType.STATIC.value, "theory": Theory.PBE.value},
-                    {"stage_type": StageType.PHONON_FORCES.value, "theory": Theory.PBE.value},
-                ],
-                "support_guard": "backend.calculations.registry.validate_stage_spec",
-            },
-            {
-                "consideration_id": DISPERSION_ZERO_DIMENSIONAL_CONSIDERATION_ID,
-                "modifier": Modifier.DISPERSION.value,
-                "display_name": modifier_display_name(Modifier.DISPERSION),
-                "trigger_source": "backend.calculations.method_considerations",
-                "method": DEFAULT_DISPERSION_METHOD,
-                "incar_effect": {"IVDW": 12},
-                "application": [
-                    {"stage_type": StageType.RELAX.value, "theory": Theory.PBE.value},
-                    {"stage_type": StageType.STATIC.value, "theory": Theory.PBE.value},
-                    {"stage_type": StageType.PHONON_FORCES.value, "theory": Theory.PBE.value},
-                ],
-                "support_guard": "backend.calculations.registry.validate_stage_spec",
-            },
+            *(
+                {
+                    "consideration_id": consideration_id,
+                    "modifier": Modifier.DISPERSION.value,
+                    "display_name": modifier_display_name(Modifier.DISPERSION),
+                    "trigger_source": "backend.calculations.method_considerations",
+                    "method": DEFAULT_DISPERSION_METHOD,
+                    "incar_effect": {"IVDW": 12},
+                    # r2SCAN spec section 4.2 (section 13.1 note, 1 Jan 2027): no
+                    # stage of a new calculation takes D3; the trigger is shown as
+                    # the stated limitation.
+                    "application": [],
+                    "records_only_application": [
+                        {"stage_type": StageType.RELAX.value, "theory": Theory.PBE.value},
+                        {"stage_type": StageType.STATIC.value, "theory": Theory.PBE.value},
+                        {"stage_type": StageType.PHONON_FORCES.value, "theory": Theory.PBE.value},
+                    ],
+                    "records_only_until": "v3.0.0",
+                    "support_guard": "backend.calculations.registry.validate_stage_spec",
+                }
+                for consideration_id in DISPERSION_CONSIDERATION_IDS
+            ),
             {
                 "consideration_id": SOC_CONSIDERATION_ID,
                 "modifier": Modifier.SOC.value,
@@ -529,7 +511,11 @@ def automatic_default_treatment_policy() -> dict[str, Any]:
             ],
             "action": "reject_before_preview_preparation_or_submission",
             "diagnostic_code": PHONONS_EXCLUDED_TREATMENT_CODE,
-            "dispersion": "applied to the relax and the phonon force stage alike",
+            # v2.0.0: "applied to the relax and the phonon force stage alike" (PBE).
+            "dispersion": (
+                "never applied (r2SCAN spec section 4.2 applies to PBEsol phonons); "
+                "layered and molecular solids are shown the dispersion limitation"
+            ),
             "spin": (
                 "never applied (phonons are non-magnetic, ISPIN = 1); refused only "
                 "when the structure contains an element of the spin screen"
@@ -562,41 +548,6 @@ def _apply_spin_polarisation(
         stage_indices=tuple(application["stage_index"] for application in stage_applications),
         stage_applications=tuple(stage_applications),
     )
-
-
-def _apply_dispersion(
-    stages: Iterable[StageSpec],
-    *,
-    consideration_id: str = DISPERSION_CONSIDERATION_ID,
-) -> tuple[tuple[StageSpec, ...], AppliedDefaultTreatment | None]:
-    resolved_stages: list[StageSpec] = []
-    stage_applications: list[dict[str, Any]] = []
-    for index, stage in enumerate(stages, start=1):
-        if _stage_receives_default_dispersion(stage):
-            resolved = _stage_with_default_dispersion(stage)
-            _validate_automatic_stage(
-                resolved,
-                modifier=Modifier.DISPERSION,
-                consideration_id=consideration_id,
-            )
-            stage_applications.append(_stage_application(index, resolved))
-        else:
-            resolved = stage
-        resolved_stages.append(resolved)
-
-    treatment = None
-    if stage_applications:
-        treatment = AppliedDefaultTreatment(
-            consideration_id=consideration_id,
-            modifier=Modifier.DISPERSION,
-            display_name=modifier_display_name(Modifier.DISPERSION),
-            stage_indices=tuple(
-                application["stage_index"]
-                for application in stage_applications
-            ),
-            stage_applications=tuple(stage_applications),
-        )
-    return tuple(resolved_stages), treatment
 
 
 def _apply_soc(
@@ -745,15 +696,6 @@ def _apply_dft_u(
     return tuple(resolved_stages), treatment
 
 
-def _stage_receives_default_dispersion(stage: StageSpec) -> bool:
-    # Phonon force stages receive the same correction as the relax that
-    # produced their structure.
-    return (
-        stage.theory is Theory.PBE
-        and stage.stage_type in {StageType.RELAX, StageType.STATIC, StageType.PHONON_FORCES}
-    )
-
-
 PHONONS_EXCLUDED_TREATMENT_CODE = "phonons_structure_requires_unsupported_treatment"
 
 
@@ -812,18 +754,6 @@ def _stage_with_modifier(stage: StageSpec, modifier: Modifier) -> StageSpec:
         modifiers=frozenset({*stage.modifiers, modifier}),
         label=stage.label,
         options=stage.options,
-    )
-
-
-def _stage_with_default_dispersion(stage: StageSpec) -> StageSpec:
-    options = dict(stage.options or {})
-    options.update(dispersion_option_payload(DEFAULT_DISPERSION_METHOD))
-    return StageSpec(
-        stage_type=stage.stage_type,
-        theory=stage.theory,
-        modifiers=frozenset({*stage.modifiers, Modifier.DISPERSION}),
-        label=stage.label,
-        options=options,
     )
 
 

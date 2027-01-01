@@ -290,6 +290,12 @@ Ehrlich and Goerigk, J. Comput. Chem. 32, 1456 (2011)), `IVDW = 12`, to the
 same stages. Dense metals, ionic solids and covalent frameworks are
 three-dimensional and do not receive D3, which tends to overbind them.
 
+*From v3.0.0 neither trigger applies D3 to any stage of a new calculation*
+(r2SCAN spec section 4.2, applied to PBEsol phonons by the section 13.1
+note, 1 Jan 2027): both are shown as the stated dispersion limitation, and
+the automatic placement code was removed. The rule above, and the
+limitations below, describe PBE records up to v2.0.0, which stay readable.
+
 Known limitations of the published bonding method, accepted as they are
 (BMD adds no exclusion rules of its own):
 

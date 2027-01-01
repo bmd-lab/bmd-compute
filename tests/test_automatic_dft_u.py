@@ -522,7 +522,10 @@ def test_soc_and_u_coexist_on_the_pbe_static():
     assert incar_value(preview["incar"], "LDAU") == "True"
 
 
-def test_soc_u_and_d3_coexist_on_one_pbe_static(monkeypatch):
+def test_soc_and_u_coexist_on_one_pbe_static_without_automatic_d3(monkeypatch):
+    # Automatic D3 placement was removed in v3.0.0 (r2SCAN spec section 4.2,
+    # section 13.1 note): a 2D trigger leaves the stage without D3 (v2.0.0:
+    # "test_soc_u_and_d3_coexist_on_one_pbe_static", IVDW = 12 with SOC and U).
     from backend.calculations import method_considerations
 
     monkeypatch.setattr(
@@ -532,16 +535,16 @@ def test_soc_u_and_d3_coexist_on_one_pbe_static(monkeypatch):
     )
     resolution = resolve(PBE_STATIC_ENERGY, WO2)
     assert signature(resolution.resolved_workflow) == [
-        ("static", "pbe", ("dft_u", "dispersion", "soc", "spin_polarized")),
+        ("static", "pbe", ("dft_u", "soc", "spin_polarized")),
     ]
     assert [t.consideration_id for t in resolution.applied_treatments] == [
         SPIN_CONSIDERATION_ID,
-        DISPERSION_CONSIDERATION_ID,
         SOC_CONSIDERATION_ID,
         DFT_U_CONSIDERATION_ID,
     ]
+    assert DISPERSION_CONSIDERATION_ID in resolution.advisory_consideration_ids
     preview = preview_generated_inputs(WO2, resolution.resolved_workflow)
-    assert "IVDW = 12" in preview["incar"]
+    assert "IVDW" not in preview["incar"]
     assert "LSORBIT = True" in preview["incar"]
     assert incar_value(preview["incar"], "LDAU") == "True"
 

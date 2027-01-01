@@ -1226,8 +1226,8 @@ def _method_consideration_browser_name(consideration: dict) -> str:
     if omission is not None:
         return str(omission.get("title") or "Unsupported combination")
     if consideration.get("automatic_application_state") == AUTOMATIC_APPLICATION_APPLIED:
-        if consideration.get("id") in _DISPERSION_CONSIDERATION_DETECTED_TEXT:
-            return "van der Waals correction applied"
+        # No automatic dispersion since v3.0.0 (r2SCAN spec section 4.2,
+        # section 13.1 note), so no "van der Waals correction applied" card.
         if consideration.get("id") in _SPIN_CONSIDERATION_IDS:
             return "Spin Polarisation applied"
         if consideration.get("id") == SOC_HEAVY_ELEMENTS_CONSIDERATION_ID:
@@ -1258,14 +1258,8 @@ def _method_consideration_browser_summary(consideration: dict) -> str:
     )
     if consideration_id in _DISPERSION_CONSIDERATION_DETECTED_TEXT:
         detected = _DISPERSION_CONSIDERATION_DETECTED_TEXT[consideration_id]
-        if is_applied:
-            stage_phrase, _ = _automatic_application_stage_phrase(consideration)
-            stage_text = stage_phrase or "applicable PBE stages"
-            return (
-                f"{detected} The van der Waals "
-                f"correction has been included automatically in the {stage_text}. "
-                "Choose Custom workflow to configure this manually."
-            )
+        # Never applied automatically since v3.0.0 (v2.0.0: "The van der Waals
+        # correction has been included automatically in the ... stages").
         support = _method_consideration_support_phrase(consideration)
         suffix = f" for {support}" if support else ""
         return (

@@ -27,7 +27,7 @@ from backend.calculations.method_considerations import (
     POLICY_VERSION,
     method_considerations_for_structure,
 )
-from backend.calculations.models import Modifier, StageType, Theory
+from backend.calculations.models import Modifier
 from backend.calculations.registry import desired_output_workflow_spec
 from backend.generated_inputs import preview_generated_inputs
 from backend.structure_dimensionality import observe_structure_dimensionality
@@ -318,12 +318,12 @@ def test_two_dimensional_consideration_is_unchanged_apart_from_the_policy_versio
     assert len(consideration.limitations) == 1
 
 
-# --- automatic D3 in BMD-managed Desired Outputs ----------------------------
+# --- no automatic D3 in BMD-managed Desired Outputs -------------------------
 
-# BMD standard 3: D3 is applied only to PBE relax/static stages, so the
-# r2SCAN Relaxed Energy never takes it; the default is Phonons, whose two PBE
-# relaxations still do (the electronic DOS until r2SCAN spec PR 7 put it on
-# the r2SCAN geometry; v1.11.0: relaxed_energy).
+# r2SCAN spec section 4.2, applied to PBEsol phonons by the section 13.1 note
+# (1 Jan 2027): no stage of a new calculation takes D3. Until v3.0.0 Phonons'
+# PBE relaxations and forces took DFT-D3(BJ) (the electronic DOS until r2SCAN
+# spec PR 7; v1.11.0: relaxed_structure, relaxed_energy).
 def _resolve(structure, desired_output="phonons"):
     return resolve_default_treatments(
         structure,
@@ -332,41 +332,22 @@ def _resolve(structure, desired_output="phonons"):
     )
 
 
-def _pbe_d3_stages(workflow):
-    return [
-        stage
-        for stage in workflow.stages
-        if stage.theory is Theory.PBE
-        and stage.stage_type in {StageType.RELAX, StageType.STATIC, StageType.PHONON_FORCES}
-    ]
-
-
-# BMD standard 3: the PBE relaxations of Phonons (the DOS and band structure
-# outputs until r2SCAN spec PR 7, now without D3: test_hse06_outputs_take_no_d3;
-# v1.11.0: relaxed_structure, relaxed_energy).
-@pytest.mark.parametrize("desired_output", ["phonons"])
+@pytest.mark.parametrize("desired_output", ["phonons", "relaxed_energy"])
 @pytest.mark.parametrize(
     ("factory", "consideration_id"),
     [(alpha_n2, DISPERSION_ZERO_DIMENSIONAL_CONSIDERATION_ID),
      (solid_cl2, DISPERSION_ZERO_DIMENSIONAL_CONSIDERATION_ID),
      (graphite, DISPERSION_CONSIDERATION_ID)],
-    # MoS2 left in spec PR 7: Phonons refuse it (SOC), so no Desired Output
-    # gives it D3; its 2D detection is still tested through LAYERED.
     ids=["alpha_n2", "solid_cl2", "graphite"],
 )
-def test_d3_is_applied_to_zero_and_two_dimensional_structures(factory, consideration_id, desired_output):
+def test_zero_and_two_dimensional_structures_get_no_d3_and_keep_the_trigger(factory, consideration_id, desired_output):
     result = _resolve(factory(), desired_output)
 
-    dispersion = [
-        treatment for treatment in result.applied_treatments
-        if treatment.modifier is Modifier.DISPERSION
-    ]
-    assert [treatment.consideration_id for treatment in dispersion] == [consideration_id]
-    stages = _pbe_d3_stages(result.resolved_workflow)
-    assert stages
-    for stage in stages:
-        assert Modifier.DISPERSION in stage.modifiers
-        assert stage.options["dispersion"] == {"method": "dftd3-bj"}
+    assert all(treatment.modifier is not Modifier.DISPERSION for treatment in result.applied_treatments)
+    assert all(Modifier.DISPERSION not in stage.modifiers for stage in result.resolved_workflow.stages)
+    assert all("dispersion" not in dict(stage.options or {}) for stage in result.resolved_workflow.stages)
+    # The trigger stays an advisory, shown as the stated limitation.
+    assert consideration_id in result.advisory_consideration_ids
 
 
 @pytest.mark.parametrize("desired_output", ["electronic_dos", "electronic_band_structure"])
@@ -395,27 +376,18 @@ def test_d3_is_not_applied_to_three_or_one_dimensional_structures(factory):
     )
 
 
-def test_zero_dimensional_d3_reaches_the_generated_incar():
+def test_no_d3_reaches_the_generated_phonon_incar():
+    # v2.0.0: "IVDW = 12" on the PBE relaxations of alpha-N2 phonons.
     structure = alpha_n2()
-    # BMD standard 3: D3 reaches the PBE relaxations of Phonons (the electronic
-    # DOS's until r2SCAN spec PR 7; v1.11.0: the energy_only PBE static).
     result = _resolve(structure, "phonons")
 
     preview = preview_generated_inputs(
         structure, planned(structure, result.resolved_workflow), resources={"ntasks": 24}
     )
-    assert "IVDW = 12" in preview["incar"]
-
-    silicon_structure = silicon()
-    silicon_preview = preview_generated_inputs(
-        silicon_structure,
-        planned(silicon_structure, _resolve(silicon_structure, "phonons").resolved_workflow),
-        resources={"ntasks": 24},
-    )
-    assert "IVDW" not in silicon_preview["incar"]
+    assert "IVDW" not in preview["incar"]
 
 
-def test_zero_and_two_dimensional_d3_resolve_to_identical_stages():
+def test_zero_and_two_dimensional_structures_resolve_to_identical_stages():
     molecular = _resolve(alpha_n2()).resolved_workflow
     layered = _resolve(graphite()).resolved_workflow
 
@@ -439,12 +411,16 @@ def test_panel_wording_names_molecular_solids_and_keeps_the_layered_text():
     molecular = _applied(DISPERSION_ZERO_DIMENSIONAL_CONNECTIVITY_CONSIDERATION_ID)
     layered = _applied(DISPERSION_TWO_DIMENSIONAL_CONNECTIVITY_CONSIDERATION_ID)
 
-    assert main._method_consideration_browser_name(molecular) == "van der Waals correction applied"
+    # D3 is never applied automatically since v3.0.0, so there is no "applied"
+    # card (v2.0.0: "van der Waals correction applied" and "The van der Waals
+    # correction has been included automatically in the ..."); the detected
+    # text names molecular solids and layers as before.
+    assert main._method_consideration_browser_name(molecular) == "van der Waals Correction"
     assert main._method_consideration_browser_summary(molecular).startswith(
         "Likely molecular solid detected (discrete molecules with no bonds between them). "
-        "The van der Waals correction has been included automatically in the "
     )
     assert main._method_consideration_browser_summary(layered).startswith(
-        "Likely 2-dimensional structure detected. The van der Waals correction has been "
-        "included automatically in the "
+        "Likely 2-dimensional structure detected. "
     )
+    for consideration in (molecular, layered):
+        assert "included automatically" not in main._method_consideration_browser_summary(consideration)

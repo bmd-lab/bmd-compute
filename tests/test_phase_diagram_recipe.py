@@ -105,10 +105,17 @@ def _stage_incar(plan, index):
         return dict(plan_stage_previews(plan)[index]["input_set"].incar)
 
 
-# BMD standard 3: the ordinary plan that still takes D3 is Phonons, whose two
-# PBE relaxations get it (the electronic DOS until r2SCAN spec PR 7 put it on
-# the r2SCAN geometry; v1.11.0: relaxed_energy, PBE throughout).
-ORDINARY_D3 = "phonons"
+# From v3.0.0 no ordinary plan takes D3 (r2SCAN spec section 4.2, applied to
+# PBEsol phonons by the section 13.1 note): the trigger still fires and is
+# recorded here. v2.0.0 compared with Phonons, whose PBE relaxations took D3
+# (the electronic DOS until r2SCAN spec PR 7; v1.11.0: relaxed_energy).
+ORDINARY = "phonons"
+
+
+def _no_ordinary_plan_takes_d3(structure):
+    ordinary = _plan(structure, ORDINARY)
+    assert not any(Modifier.DISPERSION in stage.modifiers for stage in ordinary.workflow_spec.stages)
+    return ordinary
 
 
 def _assert_no_dispersion(plan):
@@ -245,10 +252,9 @@ def test_low_dimensional_phases_get_no_dispersion(name, build, dimension):
 
 
 def test_the_2d_trigger_is_removed_and_recorded():
-    ordinary = _plan(_graphite(), ORDINARY_D3)
-    assert any(Modifier.DISPERSION in stage.modifiers for stage in ordinary.workflow_spec.stages)
-    # The first PBE relaxation (v1.11.0: the final stage of relaxed_energy).
-    assert int(_stage_incar(ordinary, 0)["IVDW"]) == 12
+    ordinary = _no_ordinary_plan_takes_d3(_graphite())
+    # v2.0.0: IVDW = 12 on the first PBE relaxation of Phonons.
+    assert "IVDW" not in _stage_incar(ordinary, 0)
     policy = _assert_no_dispersion(_plan(_graphite()))
     assert policy["dispersion"]["removed_triggers"] == [TWO_D]
     # Policy 2: nothing is stripped and the field is no longer written
@@ -280,10 +286,9 @@ def forced_triggers(monkeypatch):
     [("0D molecular O2", _molecular_o2), ("1D chain", _chain), ("2D graphite", _graphite), ("3D Cu", lambda: _fcc("Cu", 3.61))],
 )
 def test_no_dispersion_even_when_every_trigger_fires(forced_triggers, name, build):
-    ordinary = _plan(build(), ORDINARY_D3)
-    # The forced triggers really do add D3 to ordinary workflows...
-    assert any(Modifier.DISPERSION in stage.modifiers for stage in ordinary.workflow_spec.stages)
-    # ...and the phase-diagram static removes it, recording both triggers.
+    # The forced triggers add D3 to no ordinary workflow (v2.0.0: they did, to
+    # Phonons), and the phase-diagram static records both triggers.
+    _no_ordinary_plan_takes_d3(build())
     policy = _assert_no_dispersion(_plan(build()))
     assert set(policy["dispersion"]["removed_triggers"]) == {TWO_D, ZERO_D}
 
@@ -291,24 +296,29 @@ def test_no_dispersion_even_when_every_trigger_fires(forced_triggers, name, buil
 def test_the_zero_dimensional_trigger_is_removed_and_recorded():
     """#101 (now on main) adds D3 for 0D structures under its own consideration ID."""
 
-    ordinary = _plan(_molecular_o2(), ORDINARY_D3)
-    applied = ordinary.submission_spec["flow_spec"]["automatic_treatments"]["applied_treatments"]
-    assert ZERO_D in [t["consideration_id"] for t in applied]
-    assert any(Modifier.DISPERSION in stage.modifiers for stage in ordinary.workflow_spec.stages)
+    ordinary = _no_ordinary_plan_takes_d3(_molecular_o2())
+    # v2.0.0: Phonons applied ZERO_D's D3; now it is an advisory (the limitation).
+    record = ordinary.submission_spec["flow_spec"]["automatic_treatments"]
+    assert ZERO_D not in [t["consideration_id"] for t in record["applied_treatments"]]
+    assert ZERO_D in record["advisory_consideration_ids"]
     policy = _assert_no_dispersion(_plan(_molecular_o2()))
     assert policy["dispersion"]["removed_triggers"] == [ZERO_D]
     # Policy 2: nothing to strip, the field is not written (policy 1: [1]).
     assert "removed_from_stages" not in policy["dispersion"]
 
 
-def test_a_dispersion_setting_that_survives_is_refused(monkeypatch):
-    # Policy 2: BMD's rule never gives an r2SCAN stage D3, so the fault is
-    # forced: the rule adds D3 to every stage (policy 1 forced a failed strip).
-    monkeypatch.setattr(default_treatments, "_stage_receives_default_dispersion", lambda stage: True)
-    monkeypatch.setattr(default_treatments, "_validate_automatic_stage", lambda *args, **kwargs: None)
+def test_a_dispersion_setting_that_survives_is_refused():
+    # Policy 2: no BMD rule gives a stage D3 (from v3.0.0 none at all), so the
+    # guard is checked on a stage that carries it (v2.0.0 forced the automatic
+    # D3 rule onto every stage; policy 1 forced a failed strip).
+    from backend.calculations.dispersion import dispersion_option_payload
+    from backend.calculations.models import StageSpec, StageType, Theory
+
+    stage = StageSpec(StageType.STATIC, Theory.R2SCAN, {Modifier.DISPERSION}, options=dispersion_option_payload("dftd3-bj"))
     with pytest.raises(CalculationValidationError) as info:
-        _plan(_graphite())
+        phase_diagram_recipe.require_no_dispersion([stage])
     assert info.value.diagnostic["code"] == phase_diagram_recipe.DISPERSION_REFUSED_CODE
+    assert info.value.diagnostic["stage_indices"] == [1]
 
 
 R2SCAN_STANDARD_OUTPUTS = ("energy_only", "relaxed_structure", "relaxed_energy", RECIPE)
