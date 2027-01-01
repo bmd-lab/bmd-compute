@@ -386,8 +386,12 @@ assert fake_structure_spec["potcar"]["status"] == "unavailable"
 assert fake_structure_spec["potcar"]["species"] == []
 assert fake_structure_spec["potcar"]["symbols"] == []
 
-# Rutile TiO2: pymatgen's MPRelaxSet would say Ti_pv; the atomate2 stage
-# generator that executes the run uses Ti_sv, and that is what is recorded.
+# Rutile TiO2: the record is what the executing stage generator uses. A
+# calculation that is not a Custom PBE DOS or band structure uses the MP24
+# POTCAR table (r2SCAN spec section 2.6, PR 7), so Ti is Ti_pv. History: up to
+# v1.11.0 (feb3628) every PBE stage used atomate2's table and this record was
+# Ti_sv; atomate2's table is now kept only for the Custom PBE DOS and band
+# structure (test_potcar_record_integrity).
 structure_spec = create_submission_spec(
     flow_spec,
     structure=_rutile_tio2(),
@@ -397,12 +401,12 @@ structure_spec = create_submission_spec(
 assert structure_spec["potcar"]["status"] == "resolved"
 assert structure_spec["potcar"]["symbol_source"] == "bmd_compute.executable_stage_generators"
 assert structure_spec["potcar"]["species"] == [
-    {"species": "Ti", "potcar_symbol": "Ti_sv"},
+    {"species": "Ti", "potcar_symbol": "Ti_pv"},
     {"species": "O", "potcar_symbol": "O"},
 ]
-assert structure_spec["potcar"]["symbols"] == ["Ti_sv", "O"]
+assert structure_spec["potcar"]["symbols"] == ["Ti_pv", "O"]
 assert structure_spec["potcar"]["consistent_across_stages"] is True
-assert [stage["symbols"] for stage in structure_spec["potcar"]["stages"]] == [["Ti_sv", "O"]]
+assert [stage["symbols"] for stage in structure_spec["potcar"]["stages"]] == [["Ti_pv", "O"]]
 
 run_job_script = build_run_job_script(spec)
 assert "__SPEC_JSON__" not in run_job_script
