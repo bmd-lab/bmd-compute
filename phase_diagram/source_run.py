@@ -116,6 +116,7 @@ def unlocks_phase_diagram(submission_spec) -> bool:
 def load_source_run(
     job_id: str,
     *,
+    max_elements: int | None = MAX_ELEMENTS,
     monitor: Callable[[str], dict] | None = None,
     read_text: Callable[[str], str] | None = None,
     read_outcome: Callable[[str], dict] | None = None,
@@ -171,9 +172,9 @@ def load_source_run(
         job_state=str(result.get("slurm_state") or ""),
         relaxation_outcome={"status": status},
     )
-    if len(source.elements) > MAX_ELEMENTS:
+    if max_elements is not None and len(source.elements) > max_elements:
         raise LockedError(
-            f"Phase diagrams are limited to {MAX_ELEMENTS} elements; {source.formula} has {len(source.elements)}."
+            f"Phase diagrams are limited to {max_elements} elements; {source.formula} has {len(source.elements)}."
         )
     return source
 

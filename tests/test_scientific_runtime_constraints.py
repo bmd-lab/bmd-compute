@@ -121,7 +121,7 @@ def test_web_service_packages_are_pinned_and_never_repin_the_scientific_stack():
     pins = _web_service_pins()
     scientific = {name.lower() for tier in _tiers().values() for name in tier}
 
-    assert pins == {"mp-api": "0.46.5"}
+    assert pins == {"mp-api": "0.46.5", "ase": "3.30.0", "icet": "4.0"}
     assert not scientific.intersection(pins)
 
 

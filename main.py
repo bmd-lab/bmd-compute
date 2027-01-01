@@ -9,6 +9,8 @@ from fastapi import FastAPI, Form, Request
 from fastapi.templating import Jinja2Templates
 from fastapi.responses import RedirectResponse
 
+from sqs import jobs as sqs_jobs
+from sqs.routes import routes as sqs_routes
 from backend.config import bmd_debug_enabled
 from backend.calculations.builder import build_calculation_flow
 from backend.calculations.models import (
@@ -179,9 +181,16 @@ FRONT_PAGE_CHOICES = (
         "needs": "A finished BMD relaxation of the compound (job ID)",
         "href": "/phase-diagram",
     },
+    {
+        "value": "sqs",
+        "label": "Generate SQS",
+        "description": "Generate a special quasirandom structure for a bulk material or slab using ICET.",
+        "needs": "Parent structure and target composition",
+        "href": "/sqs",
+    },
 )
 # Choices with their own page rather than a structure-based Desired Output.
-NON_STRUCTURE_FRONT_PAGE_OUTPUTS = frozenset({NEW_STRUCTURE_OUTPUT, PHASE_DIAGRAM_OUTPUT})
+NON_STRUCTURE_FRONT_PAGE_OUTPUTS = frozenset({NEW_STRUCTURE_OUTPUT, PHASE_DIAGRAM_OUTPUT, "sqs"})
 STRUCTURE_FRONT_PAGE_OUTPUTS = frozenset(
     choice["value"]
     for choice in FRONT_PAGE_CHOICES
@@ -1582,6 +1591,12 @@ def build_submission_state_from_structure(
         account=execution_resources.account,
         submission_attempt_id=submission_attempt_id,
     )
+    try:
+        source = sqs_jobs.provenance(structure_text)
+    except ValueError as exc:
+        raise CalculationValidationError(str(exc)) from exc
+    if source:
+        submission_spec["sqs_source"] = source
     slurm_example = build_standalone_slurm_example(submission_spec)
     generated_inputs["submission_summary"] = build_submission_summary(submission_spec)
     generated_inputs["slurm_script"] = slurm_example["text"]
@@ -1753,6 +1768,9 @@ def plan_calculation_request(
         generated_inputs=generated_inputs,
         submission_spec=submission_spec,
     )
+
+
+app.include_router(sqs_routes(templates, page_context))
 
 
 @app.get("/")
@@ -2141,6 +2159,10 @@ def analyze(
     # the default (Relaxed Energy) as before.
     chosen, chosen_workflow = _front_page_workflow(output)
     try:
+        try:
+            sqs_jobs.provenance(structure)
+        except ValueError as exc:
+            raise StructureValidationError(str(exc)) from exc
         structure_obj = parse_structure(structure, fmt)
     except StructureValidationError as exc:
         return structure_error_response(
@@ -2176,6 +2198,8 @@ def resume_existing_calculation(
     job_id: str = Form(...),
     load_results: str = Form("false"),
 ):
+    if sqs_jobs.resume(job_id.strip()):
+        return RedirectResponse(f"/sqs?job={job_id.strip()}", status_code=303)
     monitoring_result = monitor_job(job_id)
     # The submitted workflow comes only from the job record monitoring read;
     # without one, the workflow is not shown (never the browser default).

@@ -1339,6 +1339,8 @@ button.hardware-custom-toggle[aria-expanded="true"] {
 
         </section>
 
+        {% elif page_mode == "sqs" %}
+        {% include "sqs.html" %}
         {% elif page_mode == "prediction" %}
         <section class="stage" data-prediction-input>
 
