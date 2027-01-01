@@ -18,7 +18,6 @@ import main
 import test_automatic_soc as soc_cases
 from backend.calculations.models import Modifier, StageSpec, StageType, Theory, WorkflowSpec
 from backend.calculations.registry import CalculationValidationError, desired_output_workflow_spec
-from backend.structure_dimensionality import ANALYSIS_FAILED, StructureDimensionalityObservation
 
 
 BI2SE3 = soc_cases.BI2SE3_POSCAR
@@ -150,18 +149,19 @@ def test_failed_custom_build_redisplays_the_request_not_a_resolved_calculation()
     assert selected_workflow_json(response)["stages"][0]["modifiers"] == ["soc"]
 
 
+def fail_in_resolution(*args, **kwargs):
+    raise CalculationValidationError("Injected failure during automatic treatment resolution.")
+
+
 def test_failed_desired_output_build_shows_the_unresolved_selection(monkeypatch):
-    monkeypatch.setattr(
-        "backend.calculations.method_considerations.observe_structure_dimensionality",
-        lambda structure: StructureDimensionalityObservation(
-            status=ANALYSIS_FAILED, dimensionality=None, reason="test failure"
-        ),
-    )
+    # Injected directly: until 1 Jan 2027 a failed dimensionality analysis
+    # caused this refusal (removed, r2SCAN spec section 13).
+    monkeypatch.setattr(main, "resolve_default_treatments", fail_in_resolution)
     response = build(workflow="electronic_dos")
     page = markup(response)
 
     assert response.status_code == 400
-    assert "dimensionality analysis failed" in response.context["calculation_error"]["message"]
+    assert "Injected failure" in response.context["calculation_error"]["message"]
     assert_not_resolved(page)
     assert response.context["selected_workflow"]["desired_output"] == "electronic_dos"
     assert all(stage["modifiers"] == [] for stage in response.context["selected_workflow"]["stages"])

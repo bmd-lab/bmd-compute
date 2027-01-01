@@ -13,7 +13,11 @@ from pymatgen.core import Structure
 
 
 OBSERVED = "observed"
-ANALYSIS_FAILED = "analysis_failed"
+# A failed CrystalNN/Larsen analysis: dimensionality not determined, the error
+# kept as the observation's reason. Stored before v3.0.0 as "analysis_failed"
+# (same meaning; only phase-diagram plans could carry it, since every other
+# managed Desired Output was refused until r2SCAN spec section 13, 1 Jan 2027).
+NOT_DETERMINED = "not_determined"
 METHOD_ID = "pymatgen.crystalnn_larsen_dimensionality"
 
 _LIMITATIONS = (
@@ -154,7 +158,7 @@ def observe_structure_dimensionality(structure: Structure) -> StructureDimension
         )
     except Exception as exc:
         return StructureDimensionalityObservation(
-            status=ANALYSIS_FAILED,
+            status=NOT_DETERMINED,
             dimensionality=None,
             method=method,
             reason=f"{type(exc).__name__}: {exc}",
@@ -188,8 +192,8 @@ def _pymatgen_version() -> str | None:
 
 
 __all__ = [
-    "ANALYSIS_FAILED",
     "METHOD_ID",
+    "NOT_DETERMINED",
     "OBSERVED",
     "StructureDimensionalityComponent",
     "StructureDimensionalityMethod",

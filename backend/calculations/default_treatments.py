@@ -75,10 +75,9 @@ SOC_NOT_APPLICABLE_REASON = (
     "Output contains no stage that receives SOC."
 )
 IMPLEMENTATION_SOURCE = "backend.calculations.default_treatments"
-DIMENSIONALITY_ANALYSIS_FAILED = "analysis_failed"
-DIMENSIONALITY_FAILURE_DIAGNOSTIC_CODE = (
-    "automatic_dispersion_dimensionality_analysis_failed"
-)
+# backend.structure_dimensionality.NOT_DETERMINED, not imported: capability
+# generation must not import pymatgen (test_capabilities_contract).
+DIMENSIONALITY_NOT_DETERMINED = "not_determined"
 DFT_U_NO_STAGE_REASON = (
     "Automatic DFT+U applies to no stage of a new calculation (the r2SCAN "
     "standard and its PBEsol exceptions run without U), so it has nowhere to apply."
@@ -135,6 +134,9 @@ class ResolvedDefaultWorkflow:
     # Set only for a recipe with its own policy (the phase-diagram static);
     # ``to_dict`` omits the key otherwise, so ordinary plans are unchanged.
     recipe_policy: Mapping[str, Any] | None = None
+    # Set only when the dimensionality analysis failed: the observation with its
+    # error, kept in the plan record (``to_dict`` omits the key otherwise).
+    dimensionality_not_determined: Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "base_workflow", validate_workflow_spec(self.base_workflow))
@@ -163,6 +165,12 @@ class ResolvedDefaultWorkflow:
         )
         if self.recipe_policy is not None:
             object.__setattr__(self, "recipe_policy", _json_safe_mapping(self.recipe_policy))
+        if self.dimensionality_not_determined is not None:
+            object.__setattr__(
+                self,
+                "dimensionality_not_determined",
+                _json_safe_mapping(self.dimensionality_not_determined),
+            )
 
     def to_dict(self) -> dict[str, Any]:
         payload = {
@@ -188,6 +196,8 @@ class ResolvedDefaultWorkflow:
         }
         if self.recipe_policy is not None:
             payload["recipe_policy"] = dict(self.recipe_policy)
+        if self.dimensionality_not_determined is not None:
+            payload["dimensionality_not_determined"] = dict(self.dimensionality_not_determined)
         return payload
 
 
@@ -224,28 +234,16 @@ def _resolve_from_payload(
     phonon_dft_u_evaluation: Mapping[str, Any] | None = None,
 ) -> ResolvedDefaultWorkflow:
     phase_diagram = phase_diagram_recipe.is_phase_diagram_recipe(normalized_base.recipe)
+    # A failed dimensionality analysis is recorded as "not determined" (with its
+    # error) in the plan record and decides nothing: it only
+    # decided automatic D3(BJ), removed in r2SCAN spec section 13 (1 Jan 2027).
+    # Until then a managed Desired Output failed closed here.
     dimensionality = dict(
         ((payload.get("structure_observations") or {}).get("dimensionality") or {})
     )
-    # Dimensionality only decides automatic dispersion, which the phase-diagram
-    # static never uses, so a failed analysis does not block that recipe.
-    if dimensionality.get("status") == DIMENSIONALITY_ANALYSIS_FAILED and not phase_diagram:
-        raise CalculationValidationError(
-            (
-                "BMD Compute could not determine whether automatic van der Waals "
-                "correction is required because structure dimensionality analysis failed."
-            ),
-            suggestion=(
-                "Review the structure and try again, or use Custom workflow to choose "
-                "van der Waals correction explicitly."
-            ),
-            diagnostic={
-                "code": DIMENSIONALITY_FAILURE_DIAGNOSTIC_CODE,
-                "policy": "fail_closed",
-                "desired_output": desired_output,
-                "observation": _json_safe_mapping(dimensionality),
-            },
-        )
+    dimensionality_not_determined = (
+        dimensionality if dimensionality.get("status") == DIMENSIONALITY_NOT_DETERMINED else None
+    )
     consideration_ids = tuple(
         str(consideration.get("id"))
         for consideration in payload.get("considerations", ())
@@ -373,6 +371,7 @@ def _resolve_from_payload(
         dft_u=dft_u_evaluation,
         omitted_treatments=tuple(omitted),
         recipe_policy=recipe_policy,
+        dimensionality_not_determined=dimensionality_not_determined,
     )
 
 
@@ -389,9 +388,10 @@ def automatic_default_treatment_policy() -> dict[str, Any]:
         },
         "failure_policy": {
             "dimensionality_analysis": {
-                "status": DIMENSIONALITY_ANALYSIS_FAILED,
-                "action": "reject_before_preview_preparation_or_submission",
-                "diagnostic_code": DIMENSIONALITY_FAILURE_DIAGNOSTIC_CODE,
+                "status": DIMENSIONALITY_NOT_DETERMINED,
+                "action": "admit_without_a_dimensionality_consideration",
+                "record": "the observation and its error, as dimensionality_not_determined",
+                "until_v3_0_0": "reject_before_preview_preparation_or_submission",
             }
         },
         "treatments": [
@@ -776,7 +776,6 @@ __all__ = [
     "AppliedDefaultTreatment",
     "DFT_U_CONSIDERATION_ID",
     "DFT_U_NO_STAGE_REASON",
-    "DIMENSIONALITY_FAILURE_DIAGNOSTIC_CODE",
     "DISPERSION_CONSIDERATION_ID",
     "DISPERSION_CONSIDERATION_IDS",
     "DISPERSION_ZERO_DIMENSIONAL_CONSIDERATION_ID",

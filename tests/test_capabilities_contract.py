@@ -226,10 +226,13 @@ def test_automatic_default_treatment_policy_survives_contract():
         "workflow_mode": "bmd_managed_desired_output",
         "custom_workflow": "preserved_without_automatic_changes",
     }
+    # r2SCAN spec section 13 (1 Jan 2027): a failed analysis is recorded and
+    # admitted (until then: "analysis_failed", rejected before preview).
     assert policy["failure_policy"]["dimensionality_analysis"] == {
-        "status": "analysis_failed",
-        "action": "reject_before_preview_preparation_or_submission",
-        "diagnostic_code": "automatic_dispersion_dimensionality_analysis_failed",
+        "status": "not_determined",
+        "action": "admit_without_a_dimensionality_consideration",
+        "record": "the observation and its error, as dimensionality_not_determined",
+        "until_v3_0_0": "reject_before_preview_preparation_or_submission",
     }
     assert [
         treatment["consideration_id"]

@@ -9,7 +9,7 @@ import main
 from backend.calculations.input_reference import build_input_reference_payload
 from backend.calculations.models import Modifier, StageSpec, StageType, Theory, WorkflowSpec
 from backend.calculations.registry import validate_workflow_spec
-from backend.structure_dimensionality import ANALYSIS_FAILED, StructureDimensionalityObservation
+from backend.structure_dimensionality import NOT_DETERMINED, StructureDimensionalityObservation
 
 
 BI2SE3_POSCAR = """Bi2Se3
@@ -380,7 +380,7 @@ def test_dimensionality_failure_does_not_block_analyze_or_render_dispersion(monk
     monkeypatch.setattr(
         "backend.calculations.method_considerations.observe_structure_dimensionality",
         lambda structure: StructureDimensionalityObservation(
-            status=ANALYSIS_FAILED,
+            status=NOT_DETERMINED,
             dimensionality=None,
             reason="test failure",
         ),

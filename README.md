@@ -49,7 +49,7 @@ Students choose a Desired Output, or build a Custom workflow:
 
 The legacy `energy_only` Desired Output (an r2SCAN static of the BMD standard; a PBE Static Energy until v1.11.0) remains valid for the machine API, bmd-run and historical records but is no longer offered in the browser menu.
 
-Desired Outputs add spin polarisation and SOC automatically when their rules trigger; since v3.0.0 no stage of a new calculation receives DFT-D3(BJ) or DFT+U (before it they reached PBE stages only). If structure dimensionality analysis fails, a Desired Output fails closed before preview or remote work because BMD cannot safely decide whether DFT-D3(BJ) is required. Custom workflows use Spin Polarised and SOC only when selected (van der Waals correction and DFT+U in records before v3.0.0).
+Desired Outputs add spin polarisation and SOC automatically when their rules trigger; since v3.0.0 no stage of a new calculation receives DFT-D3(BJ) or DFT+U (before it they reached PBE stages only). If structure dimensionality analysis fails, the plan is admitted and records the dimensionality as not determined, with the error (removed 1 Jan 2027, r2SCAN spec section 13: until then a Desired Output failed closed here, because the analysis decided automatic DFT-D3(BJ), which was removed). Custom workflows use Spin Polarised and SOC only when selected (van der Waals correction and DFT+U in records before v3.0.0).
 
 The authoritative declaration of bmd-compute's v1 executable methodology (workflows, automatic treatments, stage settings, k-points, POTCARs, starting moments, stage chaining and the execution model) is [`docs/methodology.md`](docs/methodology.md).
 

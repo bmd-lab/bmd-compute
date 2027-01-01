@@ -12,7 +12,7 @@ from backend.calculations.models import StageSpec, StageType, Theory, WorkflowSp
 from backend.generated_inputs import preview_generated_inputs
 from backend.parser import parse_structure
 from backend.structure_dimensionality import (
-    ANALYSIS_FAILED,
+    NOT_DETERMINED,
     METHOD_ID,
     OBSERVED,
     StructureDimensionalityObservation,
@@ -193,7 +193,7 @@ def test_analysis_failure_is_explicit_and_never_guessed(monkeypatch):
     observation = observe_structure_dimensionality(si_structure())
 
     assert isinstance(observation, StructureDimensionalityObservation)
-    assert observation.status == ANALYSIS_FAILED
+    assert observation.status == NOT_DETERMINED
     assert observation.dimensionality is None
     assert observation.components == ()
     assert observation.reason == "RuntimeError: crystal graph failed"

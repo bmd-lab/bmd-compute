@@ -36,7 +36,7 @@ from backend.calculations.method_considerations import (
 from backend.calculations.models import Modifier, StageSpec, StageType, Theory, WorkflowSpec
 from backend.generated_inputs import preview_generated_inputs
 from backend.parser import parse_structure
-from backend.structure_dimensionality import ANALYSIS_FAILED, StructureDimensionalityObservation
+from backend.structure_dimensionality import NOT_DETERMINED, StructureDimensionalityObservation
 
 
 BI2SE3_POSCAR = """Bi2Se3
@@ -600,7 +600,7 @@ def test_failed_dimensionality_analysis_does_not_emit_dispersion_consideration(m
     monkeypatch.setattr(
         "backend.calculations.method_considerations.observe_structure_dimensionality",
         lambda structure: StructureDimensionalityObservation(
-            status=ANALYSIS_FAILED,
+            status=NOT_DETERMINED,
             dimensionality=None,
             reason="test failure",
         ),
@@ -608,7 +608,7 @@ def test_failed_dimensionality_analysis_does_not_emit_dispersion_consideration(m
 
     payload = method_consideration_payload(sns2_structure())
 
-    assert payload["structure_observations"]["dimensionality"]["status"] == ANALYSIS_FAILED
+    assert payload["structure_observations"]["dimensionality"]["status"] == NOT_DETERMINED
     assert [item["id"] for item in payload["considerations"]] == [
         SPIN_ALWAYS_ON_CONSIDERATION_ID
     ]

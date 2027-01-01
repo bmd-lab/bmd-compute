@@ -314,13 +314,17 @@ Known limitations of the published bonding method, accepted as they are
 - a molecular crystal under compression can read as two-dimensional (a model of
   solid I2 does at 5 % isotropic compression); it still receives D3.
 
-If the dimensionality observation returns `analysis_failed`, a managed Desired
-Output fails closed before generated-input preview, preparation or submission.
-bmd-compute cannot safely decide whether automatic DFT-D3(BJ) is required in
-that state. The structured calculation error retains the failed observation and
-reason. Structure analysis remains observational and non-blocking, and Custom
-workflows remain user-managed and are not rejected by this automatic-treatment
-policy.
+If the dimensionality analysis fails, the observation is recorded as
+`not_determined` with the error as its reason, the managed plan records it as
+`dimensionality_not_determined`, and the plan is admitted; no
+dimensionality-specific card is shown, and the general dispersion limitation
+stays in the standard statement on every plan. bmd-compute does not refuse a
+calculation on its own analysis (only VASP decides).
+
+History: until 1 Jan 2027 a failed analysis (then recorded as
+`analysis_failed`) made a managed Desired Output fail closed before preview,
+preparation or submission, because it decided automatic DFT-D3(BJ). The
+refusal was removed with D3 placement (r2SCAN spec section 13, 1 Jan 2027).
 
 SOC stages run `vasp_ncl` with `LSORBIT = True`, `LNONCOLLINEAR = True`,
 `ISYM = 0`, `SAXIS = 0 0 1`, `GGA_COMPAT = False` and no `ISPIN`; Custodian's
