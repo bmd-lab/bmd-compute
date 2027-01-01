@@ -104,6 +104,16 @@ def custom(*stage_specs):
     return WorkflowSpec(list(stage_specs), recipe="custom")
 
 
+def pbe_dos_chain():
+    """The Custom PBE DOS chain (decision D1): from r2SCAN spec PR 7 the one plan,
+    besides Phonons, with the two-pass PBE relaxation, on atomate2's POTCARs."""
+
+    from backend.calculations.geometry_relaxation import protocol_relaxation_stages
+
+    return custom(*protocol_relaxation_stages(Theory.PBE), StageSpec(StageType.STATIC, Theory.PBE),
+                  StageSpec(StageType.DOS, Theory.PBE))
+
+
 # --- 1. Desired Outputs ------------------------------------------------------------------
 
 
@@ -114,10 +124,11 @@ def custom(*stage_specs):
         ("energy_only", [("static", "r2scan")]),
         ("relaxed_structure", [("relax", "pbesol"), ("relax", "r2scan")]),
         ("relaxed_energy", [("relax", "pbesol"), ("relax", "r2scan"), ("static", "r2scan")]),
-        ("electronic_dos", [("relax", "pbe"), ("relax", "pbe"), ("static", "hse06"), ("dos", "hse06")]),
+        # r2SCAN spec PR 7: HSE06 on the r2SCAN standard's geometry (v1.11.0: PBE, PBE).
+        ("electronic_dos", [("relax", "pbesol"), ("relax", "r2scan"), ("static", "hse06"), ("dos", "hse06")]),
         (
             "electronic_band_structure",
-            [("relax", "pbe"), ("relax", "pbe"), ("static", "hse06"), ("band_structure", "hse06")],
+            [("relax", "pbesol"), ("relax", "r2scan"), ("static", "hse06"), ("band_structure", "hse06")],
         ),
         ("phonons", [("relax", "pbe"), ("relax", "pbe"), ("phonon_forces", "pbe")]),
     ],
@@ -136,14 +147,17 @@ def test_automatic_treatment_screens_and_placement():
     assert SOC_EXCLUDED_STAGE_TYPES == {StageType.RELAX}
     assert DFT_U_STAGE_TYPES == {StageType.RELAX, StageType.STATIC}
 
+    # r2SCAN spec PR 7: the electronic DOS has no PBE stage, so no +U (until
+    # then its two PBE relaxations took it); the rule still places +U on the two
+    # PBE relaxations.
     resolved = resolve_default_treatments(
         NIO, desired_output_workflow_spec("electronic_dos"), desired_output="electronic_dos"
     ).resolved_workflow
-    assert [sorted(m.value for m in stage.modifiers) for stage in resolved.stages] == [
+    assert [sorted(m.value for m in stage.modifiers) for stage in resolved.stages] == [["spin_polarized"]] * 4
+    pbe_shape = resolve_default_treatments(NIO, WorkflowSpec(list(pbe_dos_chain().stages[:2]))).resolved_workflow
+    assert [sorted(m.value for m in stage.modifiers) for stage in pbe_shape.stages] == [
         ["dft_u", "spin_polarized"],
         ["dft_u", "spin_polarized"],
-        ["spin_polarized"],
-        ["spin_polarized"],
     ]
 
 
@@ -162,11 +176,13 @@ def test_two_dimensional_structure_gets_automatic_d3_bj_on_pbe_relax_and_static_
     (static,) = _resolved_previews(structure, "energy_only")
     assert "IVDW" not in static["input_set"].incar
 
-    first_pass, relax, hse_static, dos = _resolved_previews(structure, "electronic_dos")
+    # From r2SCAN spec PR 7 the HSE06 DOS relaxes with the r2SCAN standard, so
+    # no stage takes D3; the PBE relaxations of Phonons do (until PR 7, the DOS's).
+    for preview in _resolved_previews(structure, "electronic_dos"):
+        assert "IVDW" not in preview["input_set"].incar
+    first_pass, relax, *_ = _resolved_previews(structure, "phonons")
     assert first_pass["input_set"].incar["IVDW"] == 12
     assert relax["input_set"].incar["IVDW"] == 12
-    assert "IVDW" not in hse_static["input_set"].incar
-    assert "IVDW" not in dos["input_set"].incar
 
 
 def test_heavy_element_gets_automatic_soc_on_pbe_non_relaxation_stages_only():
@@ -203,10 +219,11 @@ def test_d3_bj_is_ivdw_12_and_d3_zero_damping_is_ivdw_11():
 
 def test_pbe_relaxation_and_static():
     # From BMD standard 3 the PBE relaxation is the declared PBE exceptions'
-    # (here the HSE06 DOS's) and the PBE static a Custom PBE Static Energy;
-    # v1.11.0 checked them on Relaxed structure and Energy only, PR 4 the
-    # static on the then-PBE phase-diagram static (r2SCAN from spec PR 5).
-    first_pass, final_pass, _, _ = stages(SI, desired_output_workflow_spec("electronic_dos"))
+    # (here the Custom PBE DOS chain's; the HSE06 DOS's until spec PR 7) and the
+    # PBE static a Custom PBE Static Energy; v1.11.0 checked them on Relaxed
+    # structure and Energy only, PR 4 the static on the then-PBE phase-diagram
+    # static (r2SCAN from spec PR 5).
+    first_pass, final_pass, _, _ = stages(SI, pbe_dos_chain())
     assert_incar(first_pass["input_set"].incar, {**RELAX_COMMON, **PBE_RELAX, **RELAX_PASS_1, "ISPIN": 1})
     assert_incar(final_pass["input_set"].incar, {**RELAX_COMMON, **PBE_RELAX, **RELAX_PASS_2, "ISPIN": 1})
     (static,) = stages(SI, custom(StageSpec(StageType.STATIC, Theory.PBE)))
@@ -267,8 +284,12 @@ def _gamma_mesh(structure, density):
 
 @pytest.mark.parametrize("structure", [SI, NIO], ids=["Si", "NiO"])
 def test_uniform_kpoint_densities(structure):
-    first_pass, relax, static, dos = stages(structure, desired_output_workflow_spec("electronic_dos"))
-    for preview in (first_pass, relax, static):
+    # From r2SCAN spec PR 7 the DOS's relaxations are the r2SCAN standard's
+    # (KSPACING, no KPOINTS file); the PBE relaxations keep the 64 mesh.
+    pre_relax, relax, static, dos = stages(structure, desired_output_workflow_spec("electronic_dos"))
+    assert pre_relax["input_set"].kpoints is None and relax["input_set"].kpoints is None
+    first_pass, final_pass, _, _ = stages(structure, pbe_dos_chain())
+    for preview in (first_pass, final_pass, static):
         kpoints = preview["input_set"].kpoints
         assert kpoints.style == Kpoints.supported_modes.Gamma
         assert kpoints.kpts == _gamma_mesh(structure, 64).kpts
@@ -301,16 +322,17 @@ def test_band_structure_paths():
 def test_potcars_follow_the_pinned_atomate2_mapping_with_pbe_64():
     from atomate2.vasp.sets.base import _BASE_VASP_SET
 
-    # The PBE stages of the declared exceptions (here the HSE06 DOS's first PBE
-    # relaxation; v1.11.0 checked Energy only, PR 4 the then-PBE phase-diagram
-    # static, which is MP24's r2SCAN static from spec PR 5) keep atomate2's mapping.
+    # A Custom PBE DOS or band structure chain keeps atomate2's mapping (r2SCAN
+    # spec PR 7: one table per calculation; until then the HSE06 DOS's first PBE
+    # relaxation, now MP24's; v1.11.0 checked Energy only, PR 4 the then-PBE
+    # phase-diagram static, which is MP24's r2SCAN static from spec PR 5).
     for structure, expected in ((NIO, {"Ni": "Ni", "O": "O"}), (TIO2, {"Ti": "Ti_sv", "O": "O"})):
-        preview = stages(structure, desired_output_workflow_spec("electronic_dos"))[0]
+        preview = stages(structure, pbe_dos_chain())[0]
         input_set = preview["input_set"]
         mapping = dict(zip(input_set.poscar.site_symbols, str(input_set.potcar).split()))
         assert mapping == expected
         assert mapping == {element: _BASE_VASP_SET["POTCAR"][element] for element in mapping}
-    potcar = build_route(NIO, workflow="electronic_dos").context["submission_spec"]["potcar"]
+    potcar = build_route(NIO, workflow="custom", workflow_spec=pbe_dos_chain()).context["submission_spec"]["potcar"]
     assert potcar["functional"] == "PBE_64"
     assert potcar["symbols"] == ["Ni", "O"]
 

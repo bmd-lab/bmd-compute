@@ -186,9 +186,12 @@ def test_a_verified_entry_cannot_change_without_the_lock():
 PENDING_REFERENCES = {  # docs/methods-gaps-spec.md section 8: candidates not yet verified, cited by no rule
     "jain2013_mp", "ong2015_mpapi", "ong2010_olivine", "wang2006_ggau", "jain2011_ggau",
     # docs/r2scan-standard-spec.md section 6: waited for by the r2SCAN rules (pending_cite) or the limitations text
-    "kingsbury2022_r2scan_workflow", "kingsbury2022_mixing", "ehlert2021_r2scan_d4", "fu2018_scan_magnetism",
+    # (ehlert2021_r2scan_d4 was removed with d3_bj_r2scan in r2SCAN spec PR 7: no dispersion, section 4.2)
+    "kingsbury2022_r2scan_workflow", "kingsbury2022_mixing", "fu2018_scan_magnetism",
     "mejiarodriguez2020_metagga_solids", "swathilakshmi2023_r2scan_tmo", "saigautam2018_scan_tmo",
     "kothakonda2023_r2scan_stability",
+    # the PBEsol pre-relaxation of the r2SCAN standard (r2SCAN spec PR 7)
+    "perdew2008_pbesol",
 }
 
 
@@ -724,7 +727,7 @@ def test_the_methods_package_stays_outside_the_runtime_package():
 
     manifest = build_runtime_package_manifest()
     assert not any("methods" in path for path in manifest)
-    # The runtime package after the stage record gained its symmetry tags and starting POSCAR (stage-execution schema 3, bmd-lean KPOINT_SYMMETRY_SPEC Q6, 30 Dec 2026; ``remote_result_parser``); 9691d3b3… after the review of every result-criteria scan hit (comment lines only); d22124e2… after the run_python_sections docstring note (``remote``); 10ce1842… after the D-035 result-criteria markers (comment lines only, no behaviour change); 0b9d95f1… after the contained read streamed its file under a silence limit (R21, 28 Dec 2026; ``secure_remote_read``, ``paramiko_remote``); 11c269ef… after the success-only results gate removed (R1, 28 Dec 2026; ``results``); 07b632be… after results of ended jobs were read stage by stage by VASP's own verdict, in sections (item 1, 28 Dec 2026; ``remote_result_parser``); 92ea28c9… after non-finite phonon values dropped point by point (audit item 14, 28 Dec 2026; ``remote_result_parser``); 79b8ea7f… after no caps on USPEX tables or Custodian corrections (audit items 16 and 21, 28 Dec 2026; ``structure_search.results``, ``remote_result_parser``); ae89a222… after finalist selection policy 2 (28 Dec 2026, no BMD grouping); 5b3b2c4b… after
+    # The runtime package after r2SCAN spec PR 7 (HSE06 and phonons on the MP24 POTCARs, the ``_h`` lanthanide phonon refusal; adds ``calculations/potcar_symbol_set.py``, 86 files); a8b93534… after the stage record gained its symmetry tags and starting POSCAR (stage-execution schema 3, bmd-lean KPOINT_SYMMETRY_SPEC Q6, 30 Dec 2026; ``remote_result_parser``); 9691d3b3… after the review of every result-criteria scan hit (comment lines only); d22124e2… after the run_python_sections docstring note (``remote``); 10ce1842… after the D-035 result-criteria markers (comment lines only, no behaviour change); 0b9d95f1… after the contained read streamed its file under a silence limit (R21, 28 Dec 2026; ``secure_remote_read``, ``paramiko_remote``); 11c269ef… after the success-only results gate removed (R1, 28 Dec 2026; ``results``); 07b632be… after results of ended jobs were read stage by stage by VASP's own verdict, in sections (item 1, 28 Dec 2026; ``remote_result_parser``); 92ea28c9… after non-finite phonon values dropped point by point (audit item 14, 28 Dec 2026; ``remote_result_parser``); 79b8ea7f… after no caps on USPEX tables or Custodian corrections (audit items 16 and 21, 28 Dec 2026; ``structure_search.results``, ``remote_result_parser``); ae89a222… after finalist selection policy 2 (28 Dec 2026, no BMD grouping); 5b3b2c4b… after
     # "BMD returns results; only VASP decides" (28 Dec 2026); 214900dd… after
     # the geometry-convergence removal and the common VASP settings (v2.0.0);
     # e00422b4… after USPEX PR D (the MP24 search ladder) and its review; fa04caa3… before the review,
@@ -734,7 +737,7 @@ def test_the_methods_package_stays_outside_the_runtime_package():
     # was main's before the switch; v1.11.0 (feb3628) reproduces 594603c9… (history in
     # test_machine_api_structure_search_monitoring.test_the_runtime_package_is_the_reviewed_one).
     assert runtime_package_manifest_digest(manifest) == (
-        "a8b9353497cd91ae28af2d01e8b928f056fbf7efae36a72f4619c3ebfcd6f323")
+        "eaa998520bddac92ebe633a5ad4525c5a6f0590cad711e2053ba07194d5f150f")
     for path in (ROOT / "backend").rglob("*.py"):
         assert "publication_methods" not in path.read_text(encoding="utf-8"), path
 
@@ -838,9 +841,6 @@ def test_mp_u_values_with_mp_datasets_claim_no_difference(tmp_path):
 
 # --- r2SCAN-only rules (docs/r2scan-standard-spec.md sections 4.2 and 6) ------------------------------------
 
-R2SCAN_D3_BJ = {"VDW_S8": 0.78981345, "VDW_A1": 0.49484001, "VDW_A2": 5.73083694}
-
-
 def _r2scan_static_methods(tmp_path, extra, submission_spec=None):
     static = {"ENCUT": 680.0, "EDIFF": 1e-06, "ISMEAR": -5, "SIGMA": 0.05, "NSW": 0, "ISPIN": 2,
               "METAGGA": "R2scan", **extra}
@@ -851,47 +851,85 @@ def _r2scan_static_methods(tmp_path, extra, submission_spec=None):
     return build_methods(evidence, result={"status": "success"}, submission_spec=submission_spec)
 
 
-def test_r2scan_d3_bj_with_the_registered_parameters_names_the_r2scan_rule(tmp_path):
-    methods = _r2scan_static_methods(tmp_path, {"IVDW": 12, **R2SCAN_D3_BJ})
-    general = methods["paragraphs"][0]
-    assert "r²SCAN meta-generalised-gradient approximation" in general
-    assert "Becke–Johnson damping and the r²SCAN damping parameters [" in general
-    keys = {r["key"] for r in methods["references"]}
-    assert {"grimme2010_d3", "grimme2011_d3bj"} <= keys and "ehlert2021_r2scan_d4" not in keys
-    # Ehlert et al. stays pending until its D3(BJ) values are checked in the paper: named in a note, never cited.
-    assert any("r²SCAN D3(BJ) damping parameters (Ehlert" in n and "pending verification" in n
-               for n in methods["notes"])
+def test_the_r2scan_d3_rule_and_its_reference_are_gone():
+    # r2SCAN spec section 4.2 (amended 27 Dec 2026), PR 7: one flat method with no
+    # dispersion, so d3_bj_r2scan is retired and ehlert2021_r2scan_d4 removed (PR 2,
+    # #116, added both; v1.11.0 has neither).
+    registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    assert "d3_bj_r2scan" not in registry["methods"]
+    assert "ehlert2021_r2scan_d4" not in registry["references"]
 
 
-def test_r2scan_d3_without_the_registered_parameters_cites_no_r2scan_values(tmp_path):
-    methods = _r2scan_static_methods(tmp_path, {"IVDW": 12})
-    general = methods["paragraphs"][0]
-    assert "DFT-D3 dispersion correction with Becke–Johnson damping [" in general
-    assert "r²SCAN damping parameters" not in general
-    assert "ehlert2021_r2scan_d4" not in {r["key"] for r in methods["references"]}
-    assert any("were not recorded" in n and "r²SCAN" in n for n in methods["notes"])
-
-
-def test_r2scan_d3_with_other_parameters_shows_them(tmp_path):
-    methods = _r2scan_static_methods(tmp_path, {"IVDW": 12, **R2SCAN_D3_BJ, "VDW_A2": 4.8})
-    assert "VDW_A2 = 4.8)" in methods["paragraphs"][0]
-    assert any("are not the registered r²SCAN values" in n for n in methods["notes"])
-
-
-def test_the_registered_r2scan_d3_values_match_the_spec():
-    rule = method_references("d3_bj_r2scan")
-    assert rule["parameters"] == R2SCAN_D3_BJ
-    assert rule["cite"] == ["grimme2010_d3", "grimme2011_d3bj"] and rule["pending_cite"] == ["ehlert2021_r2scan_d4"]
+STANDARD_3 = {"bmd_standard": {"id": "bmd_compute.bmd_standard", "version": 3},
+              "runtime_parity": {"packages": {"atomate2": "0.1.5", "pymatgen-core": "2026.7.16"}}}
 
 
 @pytest.mark.parametrize("version, expected", [(3, True), (2, False), (None, False)])
 def test_the_mp_r2scan_input_set_is_named_only_under_standard_3(tmp_path, version, expected):
     spec = {"bmd_standard": {"id": "bmd_compute.bmd_standard", "version": version}} if version else None
     methods = _r2scan_static_methods(tmp_path, {}, submission_spec=spec)
-    named = "followed the Materials Project r²SCAN input set, applied consistently" in methods["paragraphs"][0]
+    # r2SCAN spec section 2.5 (a), amended 27 Dec 2026 (PR 7; PRs 4-6 rendered the
+    # first wording, "... applied consistently, with BMD's stricter convergence settings").
+    named = ("with the Materials Project r²SCAN workflow (atomate2" in methods["paragraphs"][0]
+             and "MP24DoubleRelaxStaticMaker" in methods["paragraphs"][0]
+             and "unmodified, applied consistently to every calculation." in methods["paragraphs"][0])
     assert named is expected
+    assert "stricter" not in " ".join(methods["paragraphs"])
     assert "kingsbury2022_r2scan_workflow" not in {r["key"] for r in methods["references"]}
     assert any("(Kingsbury, Gupta" in n and "pending" in n for n in methods["notes"]) is expected
+    # The two limitations of section 4.4, stated under standard 3 only, their references pending.
+    limitations = [p for p in methods["paragraphs"] if p.startswith("Two limitations of r²SCAN")]
+    assert bool(limitations) is expected
+    if expected:
+        assert "self-interaction error" in limitations[0] and "underbound" in limitations[0]
+        keys = {r["key"] for r in methods["references"]}
+        assert not keys & {"saigautam2018_scan_tmo", "swathilakshmi2023_r2scan_tmo", "kothakonda2023_r2scan_stability"}
+        assert sum("is pending verification" in n and "localised d and f" in n for n in methods["notes"]) == 3
+
+
+def test_the_r2scan_workflow_sentence_names_the_recorded_versions(tmp_path):
+    methods = _r2scan_static_methods(tmp_path, {}, submission_spec=STANDARD_3)
+    general = methods["paragraphs"][0]
+    assert ("The calculations used r²SCAN with the Materials Project r²SCAN workflow (atomate2 0.1.5 "
+            "MP24DoubleRelaxStaticMaker, pymatgen-core 2026.7.16 MP24RelaxSet/MP24StaticSet), unmodified, "
+            "applied consistently to every calculation.") in general
+
+
+def test_hse06_on_the_r2scan_geometry_names_the_standard_and_the_shared_paw_datasets(tmp_path):
+    relax = {"ENCUT": 680.0, "EDIFF": 1e-05, "EDIFFG": -0.02, "ISMEAR": 0, "SIGMA": 0.05, "NSW": 99,
+             "IBRION": 2, "ISIF": 3, "ISPIN": 2, "METAGGA": "R2scan"}
+    hse = {"ENCUT": 680.0, "EDIFF": 1e-06, "ISMEAR": 0, "SIGMA": 0.05, "NSW": 0, "ISPIN": 2,
+           "LHFCALC": True, "HFSCREEN": 0.2, "AEXX": 0.25}
+    stages = []
+    for index, (stage_type, theory, incar) in enumerate(
+            [("relax", "r2scan", relax), ("static", "hse06", hse)], start=1):
+        (tmp_path / f"s{index}").mkdir()
+        (tmp_path / f"s{index}" / "vasprun.xml").write_text(vasprun_header_xml(incar), encoding="utf-8")
+        stages.append({"index": index, "stage_type": stage_type, "theory": theory, "modifiers": [],
+                       "dir": str(tmp_path / f"s{index}")})
+    evidence = ev.collect_methods_evidence({"run_dir": str(tmp_path), "stages": stages})
+    methods = build_methods(evidence, result={"status": "success"}, submission_spec=STANDARD_3)
+    general = methods["paragraphs"][0]
+    # PR 7: HSE06 on the r2SCAN standard's geometry, one POTCAR per element across
+    # the calculation (v1.11.0: HSE06 on a PBE geometry, atomate2's POTCARs).
+    assert "The geometry was optimised with the Materials Project r²SCAN workflow (atomate2 0.1.5" in general
+    assert "the HSE06 static calculations were performed on that geometry with the same PAW datasets" in general
+    assert "applied consistently to every calculation." not in general
+
+
+def test_the_pbesol_pre_relaxation_is_named_with_its_reference_pending(tmp_path):
+    incar = {"ENCUT": 680.0, "EDIFF": 1e-05, "EDIFFG": -0.02, "ISMEAR": 0, "SIGMA": 0.05, "NSW": 99,
+             "IBRION": 2, "ISIF": 3, "ISPIN": 2, "GGA": "Ps"}
+    (tmp_path / "s1").mkdir()
+    (tmp_path / "s1" / "vasprun.xml").write_text(vasprun_header_xml(incar), encoding="utf-8")
+    evidence = ev.collect_methods_evidence({"run_dir": str(tmp_path), "stages": [
+        {"index": 1, "stage_type": "relax", "theory": "pbesol", "modifiers": [], "dir": str(tmp_path / "s1")}]})
+    methods = build_methods(evidence, result={"status": "success"}, submission_spec=STANDARD_3)
+    # PRs 4-6 could not identify GGA = PS and said so in a note.
+    assert "the PBEsol generalised-gradient approximation." in methods["paragraphs"][0]
+    assert not any("could not be identified" in n for n in methods["notes"])
+    assert any("PBEsol (Perdew, Ruzsinszky" in n and "pending" in n for n in methods["notes"])
+    assert "perdew2008_pbesol" not in {r["key"] for r in methods["references"]}
 
 
 def test_a_pbe_run_under_standard_3_does_not_claim_the_r2scan_input_set(tmp_path):

@@ -295,14 +295,11 @@ def test_custom_identity_survives_update_prepare_and_submit(intercepted, name, r
 def test_managed_desired_outputs_keep_identity_and_treatments_through_submit(intercepted, desired_output):
     built = _build(BI2SE3_POSCAR, workflow=desired_output)
     assert built.context["selected_workflow"]["desired_output"] == desired_output
-    if desired_output in {"electronic_dos", "electronic_band_structure"}:
-        # Their PBE relaxations (a declared PBE exception until spec PR 7) keep D3.
-        assert any("dispersion" in modifiers for modifiers in _modifiers(built))
-    else:
-        # The r2SCAN standard takes no dispersion correction (method
-        # considerations policy 9, decision C); spin is still automatic.
-        assert not any("dispersion" in modifiers for modifiers in _modifiers(built))
-        assert all("spin_polarized" in modifiers for modifiers in _modifiers(built) if "spin_orbit_coupling" not in modifiers)
+    # The r2SCAN standard takes no dispersion correction (method considerations
+    # policy 9, decision C); spin is still automatic. From spec PR 7 this holds
+    # for the HSE06 outputs too (until then their PBE relaxations took D3).
+    assert not any("dispersion" in modifiers for modifiers in _modifiers(built))
+    assert all("spin_polarized" in modifiers for modifiers in _modifiers(built) if "spin_orbit_coupling" not in modifiers)
     assert built.context["default_treatment_resolution"] is not None
 
     prepared = _post(main.prepare_remote, _form_fields(_render(built), "/prepare-remote"))

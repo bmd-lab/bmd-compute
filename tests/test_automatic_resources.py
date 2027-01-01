@@ -302,9 +302,11 @@ def test_magnetic_dft_u_plan_is_sized_as_spin_polarised(plans):
 
 def test_hybrid_stages_use_identified_fallbacks_not_the_pbe_model(plans):
     stages = _estimate(plans["si2_hse_dos"])["stages"]
+    # r2SCAN spec PR 7: the relaxations are the r2SCAN standard's, which are
+    # extrapolated, not calibrated (until then two calibrated PBE relaxations).
     assert [stage["class"] for stage in stages] == [
-        auto.STAGE_CALIBRATED,
-        auto.STAGE_CALIBRATED,
+        auto.STAGE_EXTRAPOLATED,
+        auto.STAGE_EXTRAPOLATED,
         auto.STAGE_HYBRID_FALLBACK,
         auto.STAGE_HYBRID_FALLBACK,
     ]
@@ -448,13 +450,14 @@ def test_browser_rendering_shows_automatic_choices_and_submitted_resources():
     # estimator basis stays in the plan record, not on the page.
     assert re.search(r'data-hardware-value="cpus">24<', html)
     assert re.search(r'data-hardware-value="memory_gb">128 GB<', html)
-    # Two relaxation passes (BMD Standard Geometry Relaxation) add one hour
-    # (v1.11.0: the worst-case adaptive geometry convergence one more, 77:00:00).
-    assert re.search(r'data-hardware-value="walltime" title="76:00:00">3 days 4 hours<', html)
+    # r2SCAN spec PR 7: the r2SCAN standard's two relaxations, extrapolated at
+    # about 6 h each, 86:00:00 (until then two calibrated PBE passes, 76:00:00;
+    # v1.11.0: the worst-case adaptive geometry convergence one more, 77:00:00).
+    assert re.search(r'data-hardware-value="walltime" title="86:00:00">3 days 14 hours<', html)
     assert response.context["submission_spec"]["flow_spec"]["resource_selection"]["walltime_estimate"]["basis"] == "conservative_fallback"
     assert response.context["submission_spec"]["cluster"]["qos"] == "owner100d"
     # Prepare and Submit carry the requested (Automatic) values and the planned resources.
-    assert html.count('name="planned_resources" value="cpus=24:automatic;memory_gb=128:automatic;walltime=76:00:00:automatic;') == 2
+    assert html.count('name="planned_resources" value="cpus=24:automatic;memory_gb=128:automatic;walltime=86:00:00:automatic;') == 2
 
 
 # ------------------------------------------------------------ consistency
@@ -606,7 +609,8 @@ def _digest(plan):
         (SI64_POSCAR, "relaxed_energy", None, 128, 1, "fallback", "pbesol is not PBE: no memory model, 128 GB fallback"),
         (SI216_POSCAR, PBE_STATIC, None, 224, 1, "extrapolated", "more atoms than measured"),
         (SI_POSCAR, None, [_stage("static", "hse06")], 128, 1, "fallback", "hybrid functional: no memory model, 128 GB fallback"),
-        (SI_POSCAR, "electronic_dos", None, 128, 3, "fallback", "hybrid functional: no memory model, 128 GB fallback"),
+        # r2SCAN spec PR 7: the PBEsol pre-relaxation's fallback comes first (until then stage 3, the HSE06 static).
+        (SI_POSCAR, "electronic_dos", None, 128, 1, "fallback", "pbesol is not PBE: no memory model, 128 GB fallback"),
     ],
     ids=[
         "si-static", "si-relaxed-energy", "nio-relaxed-energy", "bi2se3-relaxed-structure",

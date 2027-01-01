@@ -7,8 +7,8 @@ target's geometry is that r2SCAN-relaxed structure, the CONTCAR of the run's
 last r2SCAN relaxation, used as-is (r2SCAN spec section 5). Nothing is written
 on POWER.
 
-A run whose last relaxation is PBE (BMD's two-pass PBE relaxation: the HSE06
-DOS and band structure until spec PR 7, phonons, and every run before v2.0.0)
+A run whose last relaxation is PBE (BMD's two-pass PBE relaxation: phonons,
+Custom PBE chains, and every run before v2.0.0)
 does not unlock a phase diagram: an r2SCAN single point on a PBE geometry would
 mix two standards (v1.11.0 unlocked on the two-pass PBE relaxation, for the
 PBE recipe policy 1).

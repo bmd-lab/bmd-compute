@@ -291,9 +291,9 @@ def test_replaced_settings_are_the_ones_relaxation_incar_settings_sets():
     section = PAYLOAD["protocols"]["stage_definition_defaults"]
     replaced = section["settings_replaced_for_new_calculations"]
     # BMD standard 3: relaxed_structure is the r2SCAN standard with no cutoff
-    # record; electronic_dos keeps the PBE two-pass protocol (v1.11.0:
-    # relaxed_structure).
-    plan = _plan(desired_output="electronic_dos")
+    # record; Phonons keep the PBE two-pass protocol (electronic_dos until
+    # r2SCAN spec PR 7; v1.11.0: relaxed_structure).
+    plan = _plan(desired_output="phonons")
     settings = gr.relaxation_incar_settings(plan.workflow_spec, 0)
     assert settings
     assert replaced == sorted(settings)

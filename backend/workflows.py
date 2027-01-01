@@ -36,6 +36,11 @@ from backend.calculations.resources import (
     stage_allows_automatic_ncore,
 )
 from backend.calculations import r2scan_standard
+from backend.calculations.potcar_symbol_set import (
+    ATOMATE2_SYMBOL_SET,
+    generator_potcar_kwargs,
+    workflow_potcar_symbol_set,
+)
 from backend.calculations.dispersion import dispersion_method_from_options
 from backend.calculations.structure_constraints import reject_unsupported_structure_constraints
 from backend.calculations.custodian_policy import (
@@ -777,6 +782,7 @@ def build_relax_input_set_generator(
     incar=None,
     kpoints=None,
     potcar_functional="PBE_64",
+    potcar_symbol_set=ATOMATE2_SYMBOL_SET,
     dispersion_method=None,
     frozen_dft_u=None,
 ):
@@ -828,6 +834,7 @@ def build_relax_input_set_generator(
     return _generator_class_for_frozen_dft_u(RelaxSetGenerator, frozen_dft_u)(
         vdw=vdw,
         user_potcar_functional=potcar_functional,
+        **generator_potcar_kwargs(potcar_symbol_set),
         user_kpoints_settings=ksettings_for_modifiers(
             structure,
             kpoints,
@@ -1232,6 +1239,7 @@ def build_static_input_set_generator(
     incar=None,
     kpoints=None,
     potcar_functional="PBE_64",
+    potcar_symbol_set=ATOMATE2_SYMBOL_SET,
     magmom_structure=None,
     dispersion_method=None,
     frozen_dft_u=None,
@@ -1275,6 +1283,7 @@ def build_static_input_set_generator(
     )(
         vdw=vdw,
         user_potcar_functional=potcar_functional,
+        **generator_potcar_kwargs(potcar_symbol_set),
         user_kpoints_settings=ksettings_for_modifiers(
             structure,
             kpoints,
@@ -1346,6 +1355,7 @@ def build_dos_input_set_generator(
     incar=None,
     kpoints=None,
     potcar_functional="PBE_64",
+    potcar_symbol_set=ATOMATE2_SYMBOL_SET,
     magmom_structure=None,
 ):
     calculation_modifiers = calculation_modifiers_from_options(
@@ -1367,6 +1377,7 @@ def build_dos_input_set_generator(
             mode="uniform",
             reciprocal_density=HSE_DOS_RECIPROCAL_DENSITY_DEFAULT,
             user_potcar_functional=potcar_functional,
+            **generator_potcar_kwargs(potcar_symbol_set),
             user_kpoints_settings=ksettings_for_modifiers(
                 structure,
                 kpoints,
@@ -1394,6 +1405,7 @@ def build_dos_input_set_generator(
     return bmd_dos_generator_class(NonSCFSetGenerator)(
         mode="uniform",
         user_potcar_functional=potcar_functional,
+        **generator_potcar_kwargs(potcar_symbol_set),
         user_kpoints_settings=ksettings_for_modifiers(
             structure,
             kpoints,
@@ -1502,6 +1514,7 @@ def build_band_structure_input_set_generator(
     incar=None,
     kpoints=None,
     potcar_functional="PBE_64",
+    potcar_symbol_set=ATOMATE2_SYMBOL_SET,
     magmom_structure=None,
     evidence_stage_index=None,
 ):
@@ -1553,6 +1566,7 @@ def build_band_structure_input_set_generator(
             line_density=line_mode_density(kpoints),
             reciprocal_density=HSE_BAND_STRUCTURE_RECIPROCAL_DENSITY_DEFAULT,
             user_potcar_functional=potcar_functional,
+            **generator_potcar_kwargs(potcar_symbol_set),
             user_incar_settings=band_incar,
             bmd_sigma_evidence_stage_index=evidence_stage_index,
         )
@@ -1576,6 +1590,7 @@ def build_band_structure_input_set_generator(
     return NonSCFSetGenerator(
         mode="line",
         user_potcar_functional=potcar_functional,
+        **generator_potcar_kwargs(potcar_symbol_set),
         user_kpoints_settings=line_mode_ksettings(kpoints),
         user_incar_settings=band_incar,
     )
@@ -1795,6 +1810,8 @@ def build_atomate2_flow_for_workflow_spec(
     from backend.calculations.geometry_relaxation import require_potcar_record_functional
 
     require_potcar_record_functional(workflow, potcar_functional)
+    # One POTCAR table for the whole calculation (potcar_symbol_set).
+    symbol_set = workflow_potcar_symbol_set(workflow)
     stage_directories = workflow_stage_directories(workflow)
     stage_artifacts = workflow_stage_artifact_policies(workflow)
     jobs = []
@@ -1860,6 +1877,7 @@ def build_atomate2_flow_for_workflow_spec(
                 incar=user_incar,
                 kpoints=stage_kpoints,
                 potcar_functional=potcar_functional,
+                potcar_symbol_set=symbol_set,
                 dispersion_method=stage_dispersion_method,
                 frozen_dft_u=frozen_dft_u,
             )
@@ -1884,6 +1902,7 @@ def build_atomate2_flow_for_workflow_spec(
                 incar=user_incar,
                 kpoints=stage_kpoints,
                 potcar_functional=potcar_functional,
+                potcar_symbol_set=symbol_set,
                 magmom_structure=structure,
                 dispersion_method=stage_dispersion_method,
                 frozen_dft_u=frozen_dft_u,
@@ -1912,6 +1931,7 @@ def build_atomate2_flow_for_workflow_spec(
                 incar=user_incar,
                 kpoints=stage_kpoints,
                 potcar_functional=potcar_functional,
+                potcar_symbol_set=symbol_set,
                 magmom_structure=structure,
             )
             if theory_uses_hybrid_functional(stage.theory):
@@ -1952,6 +1972,7 @@ def build_atomate2_flow_for_workflow_spec(
                 incar=user_incar,
                 kpoints=stage_kpoints,
                 potcar_functional=potcar_functional,
+                potcar_symbol_set=symbol_set,
                 magmom_structure=structure,
                 # Validation places the Static Energy stage immediately before.
                 evidence_stage_index=index,
@@ -1995,6 +2016,7 @@ def build_atomate2_flow_for_workflow_spec(
                 stage=stage,
                 name=stage_name,
                 potcar_functional=potcar_functional,
+                potcar_symbol_set=symbol_set,
                 run_vasp_kwargs=run_vasp_kwargs,
             )
 
@@ -2020,6 +2042,7 @@ def build_phonon_force_input_set_generator_for_stage(
     stage: StageSpec,
     *,
     potcar_functional="PBE_64",
+    potcar_symbol_set=ATOMATE2_SYMBOL_SET,
 ):
     """atomate2's phonon-grade force-calculation generator for ``stage``."""
 
@@ -2029,6 +2052,7 @@ def build_phonon_force_input_set_generator_for_stage(
     # the relaxation that produced the structure.
     return build_phonon_force_input_set_generator(
         potcar_functional=potcar_functional,
+        potcar_symbol_set=potcar_symbol_set,
         dispersion_vdw=_dispersion_vdw_for_modifiers(
             stage.modifiers,
             dispersion_method_for_stage(stage),
@@ -2042,6 +2066,7 @@ def build_phonon_forces_flow(
     stage: StageSpec,
     name: str,
     potcar_functional="PBE_64",
+    potcar_symbol_set=ATOMATE2_SYMBOL_SET,
     run_vasp_kwargs=None,
 ):
     from backend.calculations.custodian_policy import phonon_force_run_vasp_kwargs
@@ -2051,6 +2076,7 @@ def build_phonon_forces_flow(
         force_input_set_generator=build_phonon_force_input_set_generator_for_stage(
             stage,
             potcar_functional=potcar_functional,
+            potcar_symbol_set=potcar_symbol_set,
         ),
         name=name,
         # One SIGMA across every displacement: no LargeSigmaHandler.

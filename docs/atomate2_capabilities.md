@@ -138,12 +138,13 @@ Status: implemented and reviewed through the stage-first path.
 Supported sequence:
 
 ```text
-Geometry Optimisation - PBE
+Pre-relaxation        - PBEsol   (MP24 r2SCAN standard)
+Geometry Optimisation - r2SCAN
 Static Energy         - HSE06
 Band Structure        - HSE06
 ```
 
-The PBE relax supplies geometry. bmd-compute requires HSE06 Static Energy before HSE06 Band Structure. The band stage takes its structure, `NBANDS` and starting moments from that stage and recomputes the HSE06 ground state self-consistently. Atomate2 0.1.5 may physically copy `CHGCAR` from the previous directory, but the generated INCAR requests neither a fixed-charge-density nor a WAVECAR restart (`ICHARG` and `ISTART` are absent).
+The r2SCAN standard's relaxation supplies geometry, and the HSE06 stages use the same MP24 POTCARs (spec PR 7; until v1.11.0 a PBE relaxation supplied it, on atomate2's POTCARs). A Custom chain may still start from a PBE relaxation. bmd-compute requires HSE06 Static Energy before HSE06 Band Structure. The band stage takes its structure, `NBANDS` and starting moments from that stage and recomputes the HSE06 ground state self-consistently. Atomate2 0.1.5 may physically copy `CHGCAR` from the previous directory, but the generated INCAR requests neither a fixed-charge-density nor a WAVECAR restart (`ICHARG` and `ISTART` are absent).
 
 Primary primitives:
 
@@ -159,12 +160,13 @@ Status: implemented.
 Supported sequences:
 
 ```text
-Geometry Optimisation - PBE
+Pre-relaxation        - PBEsol   (MP24 r2SCAN standard)
+Geometry Optimisation - r2SCAN
 Static Energy         - HSE06
 Density of States     - HSE06
 ```
 
-This is the Electronic density of states Desired Output. HSE06 DOS may also follow a PBE Static Energy stage, a supported Custom option:
+This is the Electronic density of states Desired Output (spec PR 7; until v1.11.0 its geometry came from a PBE relaxation). HSE06 DOS may also follow a PBE Static Energy stage, a supported Custom option:
 
 ```text
 Static Energy         - PBE

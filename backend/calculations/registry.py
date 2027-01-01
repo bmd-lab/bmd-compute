@@ -401,7 +401,10 @@ def _desired_output_workflows() -> tuple[tuple[str, str, str, WorkflowSpec | Non
             "Use BMD Compute's default staged workflow for an HSE06 density of states.",
             WorkflowSpec(
                 [
-                    *protocol_relaxation_stages(Theory.PBE),
+                    # The r2SCAN standard's geometry (r2SCAN spec section 3,
+                    # "HSE06 unchanged, on the r2SCAN geometry"); v1.11.0 used
+                    # the PBE BMD Standard Geometry Relaxation.
+                    *r2scan_standard.relaxation_stages(),
                     StageSpec(StageType.STATIC, Theory.HSE06),
                     StageSpec(StageType.DOS, Theory.HSE06),
                 ],
@@ -414,7 +417,7 @@ def _desired_output_workflows() -> tuple[tuple[str, str, str, WorkflowSpec | Non
             "Use BMD Compute's default staged workflow for an HSE06 band structure.",
             WorkflowSpec(
                 [
-                    *protocol_relaxation_stages(Theory.PBE),
+                    *r2scan_standard.relaxation_stages(),
                     StageSpec(StageType.STATIC, Theory.HSE06),
                     StageSpec(StageType.BAND_STRUCTURE, Theory.HSE06),
                 ],

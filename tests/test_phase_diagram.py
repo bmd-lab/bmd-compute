@@ -522,6 +522,30 @@ def test_a_finished_r2scan_relaxation_unlocks_with_its_relaxed_structure(desired
     assert source_run.unlocks_phase_diagram(spec) is True
 
 
+@pytest.mark.parametrize("desired_output", ["electronic_dos", "electronic_band_structure"])
+def test_an_hse06_run_unlocks_through_its_r2scan_relaxation(desired_output):
+    # Spec PR 7: the HSE06 DOS and band structure relax with the r2SCAN standard.
+    spec = _relaxed_energy_spec(_cuau_l10(), desired_output)
+    assert source_run.unlocks_phase_diagram(spec) is True
+    directory, d3, recipe = source_run.relaxation_location(spec)
+    assert d3 is False and recipe == desired_output
+
+
+def test_a_pbe_relaxation_does_not_unlock():
+    # A PBE relaxation (phonons, Custom PBE chains, every run before v2.0.0)
+    # does not unlock the r2SCAN phase-diagram static (v1.11.0: it did, for
+    # the PBE recipe policy 1).
+    from backend.calculations.models import StageSpec, StageType, Theory, WorkflowSpec
+
+    spec = _relaxed_energy_spec(_cuau_l10())
+    workflow = WorkflowSpec([StageSpec(StageType.RELAX, Theory.PBE), StageSpec(StageType.RELAX, Theory.PBE)])
+    spec["flow_spec"]["workflow_spec"] = workflow.to_dict()
+    spec["flow_spec"].pop("calculation_spec", None)
+    assert source_run.unlocks_phase_diagram(spec) is False
+    with pytest.raises(source_run.LockedError, match="is not the BMD standard r2SCAN relaxation"):
+        source_run.relaxation_location(spec)
+
+
 def test_a_custom_r2scan_relaxation_unlocks_too():
     # An unmarked Custom r2SCAN relaxation builds the same MP24RelaxMaker job.
     from backend.calculations.models import StageSpec, StageType, Theory, WorkflowSpec
@@ -541,10 +565,8 @@ def test_a_custom_r2scan_relaxation_unlocks_too():
         # Up to v1.11.0 (feb3628): "has not completed successfully" for any state but COMPLETED 0:0.
         ("4242", ("relaxed_energy", "RUNNING"), "has not ended"),
         ("4242", ("energy_only", "SUCCESS"), "is not the BMD standard r2SCAN relaxation"),
-        # A PBE relaxation (the HSE06 DOS's until spec PR 7, phonons, every run
-        # before v2.0.0) does not unlock the r2SCAN phase-diagram static
-        # (v1.11.0: it did, for the PBE recipe policy 1).
-        ("4242", ("electronic_dos", "SUCCESS"), "is not the BMD standard r2SCAN relaxation"),
+        # A PBE relaxation: test_a_pbe_relaxation_does_not_unlock (this case was
+        # ``electronic_dos`` until spec PR 7 moved its relaxation to r2SCAN).
     ],
 )
 def test_phase_diagram_is_locked_otherwise(job, monitor_args, message):

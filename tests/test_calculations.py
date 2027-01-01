@@ -170,12 +170,13 @@ assert [
     stage["theory"]
     for stage in desired_outputs["relaxed_structure"]["workflow_spec"]["stages"]
 ] == ["pbesol", "r2scan"]
+# r2SCAN spec PR 7: HSE06 on the r2SCAN standard's geometry (v1.11.0: PBE, PBE).
 assert [
     (stage["stage_type"], stage["theory"])
     for stage in desired_outputs["electronic_dos"]["workflow_spec"]["stages"]
 ] == [
-    ("relax", "pbe"),
-    ("relax", "pbe"),
+    ("relax", "pbesol"),
+    ("relax", "r2scan"),
     ("static", "hse06"),
     ("dos", "hse06"),
 ]
@@ -183,8 +184,8 @@ assert [
     (stage["stage_type"], stage["theory"])
     for stage in desired_outputs["electronic_band_structure"]["workflow_spec"]["stages"]
 ] == [
-    ("relax", "pbe"),
-    ("relax", "pbe"),
+    ("relax", "pbesol"),
+    ("relax", "r2scan"),
     ("static", "hse06"),
     ("band_structure", "hse06"),
 ]

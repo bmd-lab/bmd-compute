@@ -122,7 +122,6 @@ This is acceptable for the current lab on-ramp deployment. It is not a public In
 These are possible future directions, not commitments; none is part of bmd-compute v1.
 
 - [ ] continuing a workflow across SLURM allocations or reusing completed stages
-- [ ] r2SCAN policy selection and validation
 - [ ] Dielectric/optics
 - [ ] broader SOC workflows, only after separate review
 - [ ] GW

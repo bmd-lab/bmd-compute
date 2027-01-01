@@ -134,14 +134,14 @@ def test_desired_output_options_are_backend_owned_and_beginner_facing():
         ("relax", "r2scan"),
     ]
     assert _stage_pairs(workflows["electronic_dos"]) == [
-        ("relax", "pbe"),
-        ("relax", "pbe"),
+        ("relax", "pbesol"),
+        ("relax", "r2scan"),
         ("static", "hse06"),
         ("dos", "hse06"),
     ]
     assert _stage_pairs(workflows["electronic_band_structure"]) == [
-        ("relax", "pbe"),
-        ("relax", "pbe"),
+        ("relax", "pbesol"),
+        ("relax", "r2scan"),
         ("static", "hse06"),
         ("band_structure", "hse06"),
     ]
@@ -282,14 +282,15 @@ def test_default_desired_output_cards_keep_bmd_stage_theories_visible():
         (stage["stage_type"], stage["theory"])
         for stage in dos_context["selected_workflow"]["stages"]
     ] == [
-        ("relax", "pbe"),
-        ("relax", "pbe"),
+        ("relax", "pbesol"),
+        ("relax", "r2scan"),
         ("static", "hse06"),
         ("dos", "hse06"),
     ]
+    # r2SCAN spec PR 7: the r2SCAN standard's relaxations (until then PBE, PBE).
     assert calculation_plan_from_workflow_spec(dos_workflow) == [
-        "Geometry Optimisation (PBE)",
-        "Geometry Optimisation (PBE)",
+        "Geometry Optimisation (PBEsol)",
+        "Geometry Optimisation (r2SCAN)",
         "Static Energy (HSE06)",
         "Density of States (HSE06)",
     ]
@@ -300,14 +301,14 @@ def test_default_desired_output_cards_keep_bmd_stage_theories_visible():
         (stage["stage_type"], stage["theory"])
         for stage in band_context["selected_workflow"]["stages"]
     ] == [
-        ("relax", "pbe"),
-        ("relax", "pbe"),
+        ("relax", "pbesol"),
+        ("relax", "r2scan"),
         ("static", "hse06"),
         ("band_structure", "hse06"),
     ]
     assert calculation_plan_from_workflow_spec(band_workflow) == [
-        "Geometry Optimisation (PBE)",
-        "Geometry Optimisation (PBE)",
+        "Geometry Optimisation (PBEsol)",
+        "Geometry Optimisation (r2SCAN)",
         "Static Energy (HSE06)",
         "Band Structure (HSE06)",
     ]
@@ -334,14 +335,14 @@ def test_desired_output_previews_use_current_authoritative_workflows():
             "ISIF = 3",
         ],
         "electronic_dos": [
-            "# Stage 1 - Geometry Optimisation (PBE)",
-            "# Stage 2 - Geometry Optimisation (PBE)",
+            "# Stage 1 - Geometry Optimisation (PBEsol)",
+            "# Stage 2 - Geometry Optimisation (r2SCAN)",
             "# Stage 3 - Static Energy (HSE06)",
             "# Stage 4 - Density of States (HSE06)",
         ],
         "electronic_band_structure": [
-            "# Stage 1 - Geometry Optimisation (PBE)",
-            "# Stage 2 - Geometry Optimisation (PBE)",
+            "# Stage 1 - Geometry Optimisation (PBEsol)",
+            "# Stage 2 - Geometry Optimisation (r2SCAN)",
             "# Stage 3 - Static Energy (HSE06)",
             "# Stage 4 - Band Structure (HSE06)",
         ],
@@ -435,17 +436,19 @@ def test_build_route_can_reconstruct_desired_output_without_recipe_fallback():
         (stage["stage_type"], stage["theory"])
         for stage in response.context["selected_workflow"]["stages"]
     ] == [
-        ("relax", "pbe"),
-        ("relax", "pbe"),
+        ("relax", "pbesol"),
+        ("relax", "r2scan"),
         ("static", "hse06"),
         ("dos", "hse06"),
     ]
+    # r2SCAN spec PR 7: two distinct relaxations, not the PBE two-pass protocol
+    # (until then "Geometry Optimisation (two passes) + ...").
     assert response.context["calculation"]["calculation_type"] == (
-        "Geometry Optimisation (two passes) + Static Energy + Density of States"
+        "Geometry Optimisation + Geometry Optimisation + Static Energy + Density of States"
     )
     assert response.context["calculation"]["calculation_plan"] == [
-        "Geometry Optimisation (PBE)",
-        "Geometry Optimisation (PBE)",
+        "Geometry Optimisation (PBEsol)",
+        "Geometry Optimisation (r2SCAN)",
         "Static Energy (HSE06)",
         "Density of States (HSE06)",
     ]

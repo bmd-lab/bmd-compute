@@ -225,11 +225,13 @@ def test_si_desired_output_static_has_only_always_on_spin_and_is_deterministic()
                 ("relax", "r2scan", ("spin_polarized",)),
             ],
         ),
+        # r2SCAN spec PR 7: HSE06 on the r2SCAN standard's geometry (v1.11.0:
+        # the PBE two-pass relaxation).
         (
             "electronic_dos",
             [
-                ("relax", "pbe", ("spin_polarized",)),
-                ("relax", "pbe", ("spin_polarized",)),
+                ("relax", "pbesol", ("spin_polarized",)),
+                ("relax", "r2scan", ("spin_polarized",)),
                 ("static", "hse06", ("spin_polarized",)),
                 ("dos", "hse06", ("spin_polarized",)),
             ],
@@ -237,8 +239,8 @@ def test_si_desired_output_static_has_only_always_on_spin_and_is_deterministic()
         (
             "electronic_band_structure",
             [
-                ("relax", "pbe", ("spin_polarized",)),
-                ("relax", "pbe", ("spin_polarized",)),
+                ("relax", "pbesol", ("spin_polarized",)),
+                ("relax", "r2scan", ("spin_polarized",)),
                 ("static", "hse06", ("spin_polarized",)),
                 ("band_structure", "hse06", ("spin_polarized",)),
             ],
@@ -269,11 +271,13 @@ def test_spin_consideration_applies_to_current_desired_outputs(desired_output, e
                 ("relax", "r2scan", ("spin_polarized",)),
             ],
         ),
+        # r2SCAN spec PR 7: no PBE stage, so no D3 (v1.11.0 and PRs 4-6:
+        # dispersion on both PBE passes).
         (
             "electronic_dos",
             [
-                ("relax", "pbe", ("dispersion", "spin_polarized")),
-                ("relax", "pbe", ("dispersion", "spin_polarized")),
+                ("relax", "pbesol", ("spin_polarized",)),
+                ("relax", "r2scan", ("spin_polarized",)),
                 ("static", "hse06", ("spin_polarized",)),
                 ("dos", "hse06", ("spin_polarized",)),
             ],
@@ -281,10 +285,19 @@ def test_spin_consideration_applies_to_current_desired_outputs(desired_output, e
         (
             "electronic_band_structure",
             [
-                ("relax", "pbe", ("dispersion", "spin_polarized")),
-                ("relax", "pbe", ("dispersion", "spin_polarized")),
+                ("relax", "pbesol", ("spin_polarized",)),
+                ("relax", "r2scan", ("spin_polarized",)),
                 ("static", "hse06", ("spin_polarized",)),
                 ("band_structure", "hse06", ("spin_polarized",)),
+            ],
+        ),
+        # The PBE phonon exception keeps D3 on the relaxation and the forces.
+        (
+            "phonons",
+            [
+                ("relax", "pbe", ("dispersion",)),
+                ("relax", "pbe", ("dispersion",)),
+                ("phonon_forces", "pbe", ("dispersion",)),
             ],
         ),
     ],
@@ -307,12 +320,17 @@ def test_dispersion_consideration_applies_only_to_bmd_pbe_stages(desired_output,
             assert options == {}
 
 
-def test_spin_and_dispersion_compose_without_overwriting_stage_modifiers():
+def test_a_layered_magnetic_structure_gets_spin_and_no_dispersion_on_hse06():
+    # r2SCAN spec PR 7: Electronic DOS has no PBE stage, so a layered FeS2
+    # gets always-on spin and no D3 anywhere. v1.11.0 and PRs 4-6 composed
+    # spin with D3 on its two PBE passes (test_spin_and_dispersion_compose_
+    # without_overwriting_stage_modifiers); since the phonon workflow is
+    # non-magnetic, no Desired Output composes the two any more.
     workflow = resolved_workflow("electronic_dos", FES2_LAYERED_POSCAR)
 
     assert signature(workflow) == [
-        ("relax", "pbe", ("dispersion", "spin_polarized")),
-        ("relax", "pbe", ("dispersion", "spin_polarized")),
+        ("relax", "pbesol", ("spin_polarized",)),
+        ("relax", "r2scan", ("spin_polarized",)),
         ("static", "hse06", ("spin_polarized",)),
         ("dos", "hse06", ("spin_polarized",)),
     ]
@@ -328,10 +346,7 @@ def test_spin_and_dispersion_compose_without_overwriting_stage_modifiers():
     sections = stage_sections(preview["incar"])
     assert len(sections) == 4
     assert all("ISPIN = 2" in section for section in sections)
-    assert "IVDW = 12" in sections[0]
-    assert "IVDW = 12" in sections[1]
-    assert "IVDW" not in sections[2]
-    assert "IVDW" not in sections[3]
+    assert all("IVDW" not in section for section in sections)
 
 
 def test_automatic_resolution_changes_the_actual_generated_vasp_inputs():
@@ -344,21 +359,27 @@ def test_automatic_resolution_changes_the_actual_generated_vasp_inputs():
     assert "ISPIN = 2" in fe_preview["incar"]
     assert "MAGMOM = 1*5.0" in fe_preview["incar"]
 
-    # BMD standard 3: D3 reaches the PBE relaxations of the electronic DOS;
-    # the r2SCAN energy_only static never takes it (v1.11.0: energy_only, PBE
-    # static with IVDW = 12).
+    # D3 reaches the PBE relaxation of the phonon exception; the r2SCAN
+    # standard never takes it (v1.11.0: energy_only, PBE static with
+    # IVDW = 12; PRs 4-6: the PBE relaxations of the electronic DOS).
     from backend.calculations.geometry_relaxation import freeze_potcar_records
 
     sns2 = parse_structure(SNS2_POSCAR)
-    sns2_workflow = resolved_workflow("electronic_dos", SNS2_POSCAR)
+    sns2_workflow = resolved_workflow("phonons", SNS2_POSCAR)
     sns2_preview = preview_generated_inputs(
         sns2,
         freeze_potcar_records(sns2, sns2_workflow, potcar_functional="PBE_64"),
         resources={"ntasks": 24},
     )
     assert "IVDW = 12" in stage_sections(sns2_preview["incar"])[0]
-    assert "ISPIN = 2" in sns2_preview["incar"]
-    assert "MAGMOM = 3*0.6" in sns2_preview["incar"]
+    hse_preview = preview_generated_inputs(
+        sns2,
+        resolved_workflow("electronic_dos", SNS2_POSCAR),
+        resources={"ntasks": 24},
+    )
+    assert "ISPIN = 2" in hse_preview["incar"]
+    assert "MAGMOM = 3*0.6" in hse_preview["incar"]
+    assert "IVDW" not in hse_preview["incar"]
     r2scan_preview = preview_generated_inputs(
         sns2,
         resolved_workflow("energy_only", SNS2_POSCAR),
@@ -451,27 +472,23 @@ def test_desired_output_ignores_stale_manual_modifier_json_for_current_structure
 
 
 def test_changing_structure_recomputes_from_base_recipe_without_stale_modifiers():
-    # BMD standard 3: the electronic DOS, whose PBE relaxations still take
-    # structure-dependent D3 (v1.11.0: energy_only, now r2SCAN without D3).
-    base = desired_output_workflow_spec("electronic_dos")
+    # The phonon exception, whose PBE stages take structure-dependent D3
+    # (v1.11.0: energy_only, now r2SCAN without D3; PRs 4-6: the electronic
+    # DOS, now on the r2SCAN standard's geometry).
+    base = desired_output_workflow_spec("phonons")
 
-    fe = resolve_default_treatments(parse_structure(FE_POSCAR), base)
     si = resolve_default_treatments(parse_structure(SI_POSCAR), base)
     sns2 = resolve_default_treatments(parse_structure(SNS2_POSCAR), base)
+    si_again = resolve_default_treatments(parse_structure(SI_POSCAR), base)
 
-    hse06 = [("static", "hse06", ("spin_polarized",)), ("dos", "hse06", ("spin_polarized",))]
-    assert signature(fe.resolved_workflow) == [
-        ("relax", "pbe", ("spin_polarized",)),
-        ("relax", "pbe", ("spin_polarized",)),
-    ] + hse06
     assert signature(sns2.resolved_workflow) == [
-        ("relax", "pbe", ("dispersion", "spin_polarized")),
-        ("relax", "pbe", ("dispersion", "spin_polarized")),
-    ] + hse06
-    assert signature(si.resolved_workflow) == [
-        ("relax", "pbe", ("spin_polarized",)),
-        ("relax", "pbe", ("spin_polarized",)),
-    ] + hse06
+        ("relax", "pbe", ("dispersion",)),
+        ("relax", "pbe", ("dispersion",)),
+        ("phonon_forces", "pbe", ("dispersion",)),
+    ]
+    plain = [("relax", "pbe", ()), ("relax", "pbe", ()), ("phonon_forces", "pbe", ())]
+    assert signature(si.resolved_workflow) == plain
+    assert signature(si_again.resolved_workflow) == plain
 
 
 def test_changing_desired_output_recomputes_stage_applicability_from_base_recipe():
@@ -482,47 +499,19 @@ def test_changing_desired_output_recomputes_stage_applicability_from_base_recipe
         desired_output_workflow_spec("electronic_dos"),
         desired_output="electronic_dos",
     )
-    band = resolve_default_treatments(
+    phonons = resolve_default_treatments(
         structure,
-        desired_output_workflow_spec("electronic_band_structure"),
-        desired_output="electronic_band_structure",
+        desired_output_workflow_spec("phonons"),
+        desired_output="phonons",
     )
 
-    assert [treatment.consideration_id for treatment in dos.applied_treatments] == [
-        SPIN_CONSIDERATION_ID,
-        DISPERSION_CONSIDERATION_ID,
-    ]
+    # r2SCAN spec PR 7: the electronic DOS has no PBE stage, so only spin is
+    # applied (v1.11.0 and PRs 4-6: also D3 on stages 1 and 2).
+    assert [treatment.consideration_id for treatment in dos.applied_treatments] == [SPIN_CONSIDERATION_ID]
     assert dos.applied_treatments[0].stage_indices == (1, 2, 3, 4)
-    assert [treatment.to_dict() for treatment in dos.applied_treatments[1:]] == [
-        {
-            "consideration_id": DISPERSION_CONSIDERATION_ID,
-            "modifier": "dispersion",
-            "display_name": "van der Waals correction",
-            "application_state": "applied",
-            "stage_indices": [1, 2],
-            "stage_applications": [
-                {
-                    "stage_index": 1,
-                    "stage_type": "relax",
-                    "stage_type_label": "Geometry Optimisation",
-                    "theory": "pbe",
-                    "theory_label": "PBE",
-                },
-                {
-                    "stage_index": 2,
-                    "stage_type": "relax",
-                    "stage_type_label": "Geometry Optimisation",
-                    "theory": "pbe",
-                    "theory_label": "PBE",
-                },
-            ],
-            "source": "backend.calculations.default_treatments",
-        }
-    ]
-    assert [treatment.stage_indices for treatment in band.applied_treatments] == [
-        (1, 2, 3, 4),
-        (1, 2),
-    ]
+    # The non-magnetic PBE phonon workflow: D3 on every stage, no spin.
+    assert [treatment.consideration_id for treatment in phonons.applied_treatments] == [DISPERSION_CONSIDERATION_ID]
+    assert phonons.applied_treatments[0].stage_indices == (1, 2, 3)
 
 
 def dimensionality_failure(_structure):

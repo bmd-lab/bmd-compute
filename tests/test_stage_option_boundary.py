@@ -26,7 +26,7 @@ from backend.calculations.registry import (
 )
 from backend.generated_inputs import generated_input_stage_previews, preview_generated_inputs
 from backend.workflows import build_atomate2_flow_for_workflow_spec, build_atomate2_flow_from_spec
-from test_automatic_dft_u import FE2O3, NIO, build_route, evaluate_dft_u, poscar_text, request
+from test_automatic_dft_u import FE2O3, NIO, build_route, evaluate_dft_u, pbe_hse06_outputs, poscar_text, request  # noqa: F401
 
 
 INCAR_INJECTION = {"incar": {"EDIFF": 0.01}}
@@ -260,8 +260,9 @@ def test_prepare_route_rejects_client_supplied_frozen_dft_u(monkeypatch):
         ("energy_only", False),
         ("relaxed_structure", False),
         ("relaxed_energy", False),
-        ("electronic_dos", True),
-        ("electronic_band_structure", True),
+        # r2SCAN spec PR 7: on the r2SCAN geometry, no +U (until then True).
+        ("electronic_dos", False),
+        ("electronic_band_structure", False),
         # r2SCAN spec PR 5: the phase-diagram static is MP24's r2SCAN static,
         # with no +U (policy 9, PR 4: the PBE static of the exception kept +U).
         ("phase_diagram_static", False),
@@ -273,15 +274,21 @@ def test_all_desired_outputs_still_build_with_automatic_treatments(desired_outpu
     stages = response.context["submission_spec"]["flow_spec"]["workflow_spec"]["stages"]
     assert any("dft_u" in (stage.get("options") or {}) for stage in stages) is carries_dft_u
     if not carries_dft_u:
-        assert all("r2scan_standard" in (stage.get("options") or {}) for stage in stages)
+        assert all(
+            "r2scan_standard" in (stage.get("options") or {})
+            for stage in stages
+            if stage["theory"] in ("pbesol", "r2scan")
+        )
     assert response.context["generated_inputs"]["incar"]
 
 
+@pytest.mark.usefixtures("pbe_hse06_outputs")
 def test_desired_output_prepare_still_accepts_its_resolved_workflow(monkeypatch):
     # Policy 9: energy_only (r2SCAN) carries no +U, nor from r2SCAN spec PR 5 the
-    # phase-diagram static, so the resolved workflow with an automatic dft_u option
-    # is the electronic DOS, whose first PBE relaxation takes it (v1.11.0:
-    # energy_only; PR 4: phase_diagram_static).
+    # phase-diagram static, nor from spec PR 7 the electronic DOS, so the
+    # resolved workflow with an automatic dft_u option is the electronic DOS's
+    # last PBE shape (``pbe_hse06_outputs``), whose first PBE relaxation takes
+    # it (v1.11.0: energy_only; PR 4: phase_diagram_static).
     built = build_route(NIO, workflow="electronic_dos").context
     reached = {}
 

@@ -304,16 +304,12 @@ def test_d3_on_every_stage_and_soc_only_on_the_final_static():
     executables = [item["executable"] for item in plan.generated_inputs["vasp_executables"]]
     assert executables == ["vasp_std", "vasp_std", "vasp_ncl"]
 
-    # D3 on every PBE relaxation: re-pointed to Electronic DOS's two-pass PBE
-    # relaxation (v1.11.0: Relaxed Energy's). The HSE06 stages never had D3
-    # and never take SOC here.
+    # From r2SCAN spec PR 7 the Electronic DOS relaxes with the r2SCAN standard,
+    # so no stage takes D3 (until then both PBE relaxations did; v1.11.0:
+    # Relaxed Energy's). The HSE06 stages never take SOC here. D3 on the PBE
+    # relaxations is test_dispersion_molecular_solids (Phonons).
     dos_plan = _plan(BI2SE3_POSCAR, "electronic_dos")
-    assert _resolved_modifiers(dos_plan) == [
-        ["dispersion", "spin_polarized"],
-        ["dispersion", "spin_polarized"],
-        ["spin_polarized"],
-        ["spin_polarized"],
-    ]
+    assert _resolved_modifiers(dos_plan) == [["spin_polarized"]] * 4
 
 
 @pytest.mark.parametrize("structure", [SI_POSCAR, NIO_POSCAR, BI2SE3_POSCAR, FE_POSCAR])
@@ -610,17 +606,18 @@ def test_relaxed_energy_is_the_only_new_identifier():
 def test_existing_desired_outputs_keep_their_stages():
     # Relaxed Structure is the r2SCAN standard's two relaxations (BMD
     # standard 3; v1.11.0: the PBE two-pass relaxation); the PBE analyses
-    # keep the two-pass BMD Standard Geometry Relaxation.
+    # keep the two-pass BMD Standard Geometry Relaxation. From r2SCAN spec PR 7
+    # the HSE06 analyses relax with the r2SCAN standard (until then PBE, PBE).
     assert _pairs(desired_output_workflow_spec("relaxed_structure")) == [("relax", "pbesol"), ("relax", "r2scan")]
     assert _pairs(desired_output_workflow_spec("electronic_dos")) == [
-        ("relax", "pbe"),
-        ("relax", "pbe"),
+        ("relax", "pbesol"),
+        ("relax", "r2scan"),
         ("static", "hse06"),
         ("dos", "hse06"),
     ]
     assert _pairs(desired_output_workflow_spec("electronic_band_structure")) == [
-        ("relax", "pbe"),
-        ("relax", "pbe"),
+        ("relax", "pbesol"),
+        ("relax", "r2scan"),
         ("static", "hse06"),
         ("band_structure", "hse06"),
     ]

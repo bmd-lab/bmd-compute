@@ -198,10 +198,12 @@ def test_red_and_yellow_presentation_and_text_are_unchanged():
         "For materials containing heavy elements, this may significantly affect the predicted "
         "electronic structure, including band ordering and band gaps."
     ) in panel
-    # Yellow advisory card (van der Waals correction applied for layered Bi2Se3).
-    assert 'data-method-consideration-presentation="advisory"' in panel
-    assert '<span class="step-mark advisory" aria-label="Advisory">!</span>' in panel
-    assert "The van der Waals correction has been included automatically" in panel
+    # r2SCAN spec PR 7: layered Bi2Se3's dispersion card is the r2SCAN standard's
+    # stated limitation (until then the yellow "van der Waals correction
+    # applied" card for D3 on the PBE relaxations).
+    assert 'data-method-consideration-presentation="limitation"' in panel
+    assert "Limitation: no dispersion correction" in panel
+    assert "The van der Waals correction has been included automatically" not in panel
     for rule in (".method-consideration-card.unsupported {", ".step-mark.unsupported {", ".step-mark.advisory {"):
         assert rule in TEMPLATE_SOURCE
 

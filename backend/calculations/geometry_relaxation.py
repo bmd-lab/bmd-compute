@@ -7,8 +7,8 @@ version 1 still validate when their results are read
 (``STORED_PROTOCOL_VERSIONS``); new plans and clients use version 2.
 
 The protocol is used by the BMD functions that keep a PBE relaxation as a
-signed exception to the r2SCAN standard (phonons; the HSE06 DOS and band
-structure until r2SCAN spec PR 7; Custom PBE chains). It is two Geometry
+signed exception to the r2SCAN standard (phonons; Custom PBE chains; the
+HSE06 DOS and band structure used it until r2SCAN spec PR 7). It is two Geometry
 Optimisation stages with the same Hamiltonian and POTCARs; the second starts
 from the first's structure and magnetic moments with a newly constructed
 plane-wave basis (no WAVECAR or CHGCAR is carried over):
@@ -371,7 +371,9 @@ def resolve_potcar_record(
     }
 
 
-def _stage_potcar_symbols(structure, stage: StageSpec, *, potcar_functional: str) -> list[str]:
+def _stage_potcar_symbols(
+    structure, stage: StageSpec, *, potcar_functional: str, symbol_set: str = DEFAULT_SYMBOL_SET
+) -> list[str]:
     """POTCAR symbols the stage's executable generator selects (POTCAR.spec).
 
     Only the symbols are read here; the input-set warnings pymatgen emits are
@@ -382,17 +384,23 @@ def _stage_potcar_symbols(structure, stage: StageSpec, *, potcar_functional: str
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return _generated_potcar_symbols(structure, stage, potcar_functional=potcar_functional)
+        return _generated_potcar_symbols(
+            structure, stage, potcar_functional=potcar_functional, symbol_set=symbol_set
+        )
 
 
-def _generated_potcar_symbols(structure, stage: StageSpec, *, potcar_functional: str) -> list[str]:
+def _generated_potcar_symbols(
+    structure, stage: StageSpec, *, potcar_functional: str, symbol_set: str = DEFAULT_SYMBOL_SET
+) -> list[str]:
 
     from backend.calculations.potcar_record import input_set_potcar_symbols
 
     if stage.stage_type is StageType.PHONON_FORCES:
         from backend.workflows import build_phonon_force_input_set_generator_for_stage
 
-        generator = build_phonon_force_input_set_generator_for_stage(stage, potcar_functional=potcar_functional)
+        generator = build_phonon_force_input_set_generator_for_stage(
+            stage, potcar_functional=potcar_functional, potcar_symbol_set=symbol_set
+        )
     elif stage.stage_type is StageType.STATIC:
         from backend.workflows import (
             build_static_input_set_generator,
@@ -405,6 +413,7 @@ def _generated_potcar_symbols(structure, stage: StageSpec, *, potcar_functional:
             theory=stage.theory,
             modifiers=stage.modifiers,
             potcar_functional=potcar_functional,
+            potcar_symbol_set=symbol_set,
             dispersion_method=dispersion_method_for_stage(stage),
             frozen_dft_u=frozen_dft_u_for_stage(stage),
         )
@@ -421,6 +430,7 @@ def _generated_potcar_symbols(structure, stage: StageSpec, *, potcar_functional:
             theory=stage.theory,
             modifiers=stage.modifiers,
             potcar_functional=potcar_functional,
+            potcar_symbol_set=symbol_set,
             dispersion_method=dispersion_method_for_stage(stage),
             frozen_dft_u=frozen_dft_u_for_stage(stage),
         )
@@ -442,6 +452,15 @@ def freeze_potcar_records(
     always resolves them afresh.
     """
 
+    from backend.calculations.potcar_symbol_set import (
+        reject_phonons_with_h_lanthanides,
+        workflow_potcar_symbol_set,
+    )
+
+    if not only_missing:
+        reject_phonons_with_h_lanthanides(structure, workflow)
+    # One POTCAR table for the whole calculation (potcar_symbol_set).
+    symbol_set = workflow_potcar_symbol_set(workflow)
     stages = []
     changed = False
     for stage in workflow.stages:
@@ -453,9 +472,13 @@ def freeze_potcar_records(
         ):
             stages.append(stage)
             continue
-        symbols = _stage_potcar_symbols(structure, stage, potcar_functional=potcar_functional)
+        symbols = _stage_potcar_symbols(
+            structure, stage, potcar_functional=potcar_functional, symbol_set=symbol_set
+        )
         options = dict(stage.options or {})
-        options[POTCAR_RECORD_OPTION_KEY] = resolve_potcar_record(symbols, functional=potcar_functional)
+        options[POTCAR_RECORD_OPTION_KEY] = resolve_potcar_record(
+            symbols, functional=potcar_functional, symbol_set=symbol_set
+        )
         stages.append(
             StageSpec(stage.stage_type, stage.theory, stage.modifiers, label=stage.label, options=options)
         )

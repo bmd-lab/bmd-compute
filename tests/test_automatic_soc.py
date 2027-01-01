@@ -436,9 +436,11 @@ def test_bi2se3_dos_and_band_keep_hse06_and_omit_soc_with_red_warning(desired_ou
     # its HSE06 stages, records the omission and shows a red warning.
     resolution = resolve(desired_output, BI2SE3_POSCAR)
 
+    # r2SCAN spec PR 7: the relaxations are the r2SCAN standard's, with no D3
+    # (until then two PBE relaxations with the automatic D3; Bi2Se3 is layered).
     assert signature(resolution.resolved_workflow) == [
-        ("relax", "pbe", ("dispersion", "spin_polarized")),
-        ("relax", "pbe", ("dispersion", "spin_polarized")),
+        ("relax", "pbesol", ("spin_polarized",)),
+        ("relax", "r2scan", ("spin_polarized",)),
         ("static", "hse06", ("spin_polarized",)),
         (terminal, "hse06", ("spin_polarized",)),
     ]
@@ -448,7 +450,9 @@ def test_bi2se3_dos_and_band_keep_hse06_and_omit_soc_with_red_warning(desired_ou
     assert SOC_CONSIDERATION_ID not in {
         item["consideration_id"] for item in resolution.not_applicable_considerations
     }
-    assert resolution.advisory_consideration_ids == ()
+    # r2SCAN spec PR 7: the layered structure's dispersion consideration is the
+    # r2SCAN standard's stated limitation (until then D3 on the PBE relaxations).
+    assert resolution.advisory_consideration_ids == ("dispersion.two_dimensional_connectivity",)
     (omission,) = resolution.omitted_treatments
     assert omission["consideration_id"] == SOC_CONSIDERATION_ID
     assert omission["application_state"] == AUTOMATIC_APPLICATION_OMITTED_UNSUPPORTED
@@ -462,8 +466,8 @@ def test_bi2se3_dos_and_band_keep_hse06_and_omit_soc_with_red_warning(desired_ou
     context = response.context
     assert response.status_code == 200
     assert [stage["modifiers"] for stage in context["selected_workflow"]["stages"]] == [
-        ["dispersion", "spin_polarized"],
-        ["dispersion", "spin_polarized"],
+        ["spin_polarized"],
+        ["spin_polarized"],
         ["spin_polarized"],
         ["spin_polarized"],
     ]
@@ -476,14 +480,12 @@ def test_bi2se3_dos_and_band_keep_hse06_and_omit_soc_with_red_warning(desired_ou
         "vasp_std",
     ]
     first_pass, relax, static, analysis = stage_sections(generated["incar"])
-    assert "IVDW = 12" in first_pass
-    assert "IVDW = 12" in relax
     for section in (first_pass, relax, static, analysis):
         assert "LSORBIT" not in section
         assert "vasp_ncl" not in section
+        assert "IVDW" not in section  # spec PR 7: no D3 (until then on both PBE relaxations)
     for section in (static, analysis):
         assert "LHFCALC = True" in section
-        assert "IVDW" not in section
 
     soc = considerations_by_id(context)[SOC_CONSIDERATION_ID]
     assert soc["automatic_application_state"] == AUTOMATIC_APPLICATION_OMITTED_UNSUPPORTED
@@ -505,10 +507,10 @@ def test_bi2se3_dos_and_band_keep_hse06_and_omit_soc_with_red_warning(desired_ou
     assert "data-unsupported-omission" not in rendered
     assert "Spin\u2013orbit coupling has been omitted from the HSE06 stages" in rendered
     assert "Spin-Orbit Coupling (SOC) has been included automatically" not in rendered
-    assert (
-        "The van der Waals correction has been included automatically in the "
-        "PBE Geometry Optimisation stages."
-    ) in rendered
+    # r2SCAN spec PR 7: the stated limitation, no correction (until then D3 on
+    # the PBE Geometry Optimisation stages).
+    assert "The van der Waals correction has been included automatically" not in rendered
+    assert "Limitation: no dispersion correction" in rendered
 
     submission_spec = context["submission_spec"]
     flow_spec = submission_spec["flow_spec"]
@@ -535,13 +537,14 @@ def test_bi2se3_soc_omission_leaves_hse06_inputs_identical_to_plain_hse06(desire
     # same stages, INCAR, KPOINTS and executables, with no SOC residue.
     structure = parse_structure(BI2SE3_POSCAR)
     resolved = resolve(desired_output, BI2SE3_POSCAR).resolved_workflow
-    # The plain HSE06 workflow: the resolved PBE relaxation (which carries the
-    # automatic van der Waals correction; Bi2Se3 is layered) followed by the
-    # Desired Output's own HSE06 stages with only always-on spin (policy v8).
+    # The plain HSE06 workflow: the resolved r2SCAN standard relaxation (until
+    # spec PR 7 a PBE relaxation with the automatic van der Waals correction;
+    # Bi2Se3 is layered) followed by the Desired Output's own HSE06 stages with
+    # only always-on spin (policy v8).
     base = desired_output_workflow_spec(desired_output)
     assert [(stage.stage_type.value, stage.theory.value) for stage in base.stages] == [
-        ("relax", "pbe"),
-        ("relax", "pbe"),
+        ("relax", "pbesol"),
+        ("relax", "r2scan"),
         ("static", "hse06"),
         (terminal, "hse06"),
     ]
