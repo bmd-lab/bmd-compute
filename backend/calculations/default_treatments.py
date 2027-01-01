@@ -82,8 +82,8 @@ DIMENSIONALITY_FAILURE_DIAGNOSTIC_CODE = (
 )
 DFT_U_STAGE_TYPES = frozenset({StageType.RELAX, StageType.STATIC})
 DFT_U_NO_STAGE_REASON = (
-    "This Desired Output has no PBE Geometry Optimisation or Static Energy "
-    "stage, so automatic DFT+U has nowhere to apply."
+    "Automatic DFT+U applies to no stage of a new calculation (the r2SCAN "
+    "standard and its PBEsol exceptions run without U), so it has nowhere to apply."
 )
 
 
@@ -466,7 +466,7 @@ def automatic_default_treatment_policy() -> dict[str, Any]:
                 "display_name": modifier_display_name(Modifier.SOC),
                 "trigger_source": "backend.calculations.method_considerations",
                 "application": (
-                    "every non-relaxation PBE stage in the selected BMD-managed "
+                    "every non-relaxation semi-local or r2SCAN stage in the selected BMD-managed "
                     "Desired Output workflow"
                 ),
                 "excluded_stage_types": sorted(
@@ -793,8 +793,8 @@ def _reject_phonons_requiring_excluded_treatments(
             f"{', '.join(triggered)}, which phonon workflows do not support yet."
         ),
         suggestion=(
-            "Phonon calculations are currently available for non-magnetic materials "
-            "with plain PBE (optionally with van der Waals correction)."
+            "Phonon calculations are available for non-magnetic materials with "
+            "plain PBEsol."
         ),
         diagnostic={
             "code": PHONONS_EXCLUDED_TREATMENT_CODE,

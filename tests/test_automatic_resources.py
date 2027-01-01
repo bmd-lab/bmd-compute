@@ -54,6 +54,27 @@ SI64_POSCAR = Poscar(_SI_CONVENTIONAL * (2, 2, 2)).get_str()
 PBE_STATIC = "custom_pbe_static_then_pbe_dos"
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _admit_pbe_plans():
+    """Admit the calibrated model's PBE plans, as v2.0.0 did.
+
+    PBE is refused for new calculations since r2SCAN spec section 13 (v3.0.0).
+    The calibrated PBE memory and walltime model stays: it is the floor of the
+    r2SCAN and PBEsol requests (``test_r2scan_memory_never_falls_below_the_pbe_model_for_the_same_cell``),
+    and the resource mechanics tested here do not depend on the theory. These
+    plans are therefore built with the retired-theory check switched off; every
+    other admission rule still applies. How PBEsol itself is sized is pinned by
+    ``test_pbesol_stages_are_sized_as_the_r2scan_standard_is``.
+    """
+
+    from backend.calculations import admission
+
+    patch = pytest.MonkeyPatch()
+    patch.setattr(admission, "require_current_theories", lambda workflow: workflow)
+    yield
+    patch.undo()
+
+
 def _pbe_static(*modifiers):
     stage_modifiers = ["spin_polarized", *modifiers]
     return {"stages": [_stage("static", "pbe", stage_modifiers), _stage("dos", "pbe", stage_modifiers)]}
@@ -208,11 +229,12 @@ def test_cpus_are_the_default_and_memory_is_the_measured_envelope(plans):
         "nio_static": 16,
         "si2_hse_dos": 128,  # hybrid: no memory model, 128 GB fallback
         "si8_hse_band": 128,
-        # At the common 680 eV the Si64 phonon supercell is inside the measured
-        # range: 16 GB. History: up to v1.11.0 (feb3628) the forces ran at the
-        # adaptive geometry convergence's probe cutoff (850 eV with the tests'
-        # synthetic metadata), extrapolated to 32 GB.
-        "si2_phonons": 16,
+        # PBEsol phonons (r2SCAN spec section 13): PBEsol has no memory model,
+        # 128 GB fallback until A8 measures it. History: v2.0.0 (PBE, at the
+        # common 680 eV, inside the measured range) 16 GB; up to v1.11.0
+        # (feb3628) the forces ran at the adaptive geometry convergence's probe
+        # cutoff (850 eV with the tests' synthetic metadata), extrapolated to 32 GB.
+        "si2_phonons": 128,
     }
     for name, plan in plans.items():
         assert plan.execution_resources.cpus == 24
@@ -255,13 +277,16 @@ def test_small_pbe_calculations_receive_shorter_walltimes_than_hybrid_workflows(
 def test_calibrated_pbe_plans_are_empirical_estimates(plans):
     # si2_relax is the r2SCAN standard from v2.0.0 (r2SCAN spec PR 4):
     # test_r2scan_standard_is_sized_on_its_kspacing_mesh_and_extrapolated.
-    # r2SCAN spec PR 5: the phonons are the only calibrated Desired Output left;
-    # the PBE static stage stays calibrated, but its Custom plan ends in an
-    # extrapolated PBE DOS, so the plan is a conservative fallback with the 24 h
-    # floor (v1.11.0 and PR 4: the lone static, empirical, 01:00:00).
+    # r2SCAN spec section 13: the phonons are PBEsol, outside the PBE
+    # calibration, so no Desired Output is calibrated any more (v2.0.0: the
+    # PBE phonons, empirical, every stage calibrated).
     estimate = _estimate(plans["si2_phonons"])
-    assert estimate["basis"] == auto.BASIS_EMPIRICAL
-    assert {stage["class"] for stage in estimate["stages"]} == {auto.STAGE_CALIBRATED}
+    assert estimate["basis"] != auto.BASIS_EMPIRICAL
+    assert auto.STAGE_CALIBRATED not in {stage["class"] for stage in estimate["stages"]}
+    # r2SCAN spec PR 5: the PBE static stage stays calibrated, but its Custom
+    # plan ends in an extrapolated PBE DOS, so the plan is a conservative
+    # fallback with the 24 h floor (v1.11.0 and PR 4: the lone static,
+    # empirical, 01:00:00).
     for name in ("si2_static", "si64_static", "nio_static"):
         estimate = _estimate(plans[name])
         assert [stage["class"] for stage in estimate["stages"]] == [auto.STAGE_CALIBRATED, auto.STAGE_EXTRAPOLATED], name
@@ -596,8 +621,11 @@ def _digest(plan):
         # (v1.11.0 and PR 4: the automatic SOC static, 392 k-points, 224 GB
         # "above the usual 128 GB maximum", now covered by si216).
         (BI2SE3_POSCAR, PBE_STATIC, None, 80, 1, "extrapolated", "wavefunction size above the measured range"),
-        # v1.11.0 (feb3628): 32 GB extrapolated, at the 850 eV probe cutoff.
-        (SI_POSCAR, "phonons", None, 16, 3, "calibrated", "model 8.1 GB x 1.5 (calibrated)"),
+        # PBEsol phonons (r2SCAN spec section 13): no memory model, the 128 GB fallback,
+        # decided by the first stage (section 12's gap, recorded, not fixed). v2.0.0 (PBE):
+        # 16 GB, stage 3, "model 8.1 GB x 1.5 (calibrated)"; v1.11.0 (feb3628): 32 GB
+        # extrapolated, at the 850 eV probe cutoff.
+        (SI_POSCAR, "phonons", None, 128, 1, "fallback", "pbesol is not PBE: no memory model, 128 GB fallback"),
         # fcc Au's PBE static. From PR 5 no new plan has a PBE SOC stage (see
         # Bi2Se3), so this is the collinear Custom static + DOS, decided by the DOS
         # (v1.11.0 and PR 4: the automatic SOC static, 22x22x22 full mesh, 80 GB,
@@ -649,7 +677,7 @@ def test_automatic_memory_is_the_largest_stage_request(
         (PBE_STATIC, 72, 32),
         (PBE_STATIC, 96, 40),
         (PBE_STATIC, 192, 80),
-        ("phonons", 48, 24),  # v1.11.0: 64, at the 850 eV probe cutoff
+        ("phonons", 48, 128),  # PBEsol fallback (v2.0.0, PBE: 24; v1.11.0: 64, at the 850 eV probe cutoff)
         ("electronic_dos", 48, 128),  # hybrid fallback
     ],
 )
@@ -660,6 +688,19 @@ def test_more_cpus_raise_the_memory_request(desired_output, cpus, memory_gb):
     assert _memory(plan)["source"] == "automatic"
     fewer = _plan(desired_output=desired_output)
     assert memory_gb >= fewer.execution_resources.memory_gb
+
+
+def test_pbesol_stages_are_sized_as_the_r2scan_standard_is():
+    # r2SCAN spec section 12 (recorded, not fixed here): PBEsol has no measured memory
+    # model, so a PBEsol phonon or Custom plan gets the 128 GB fallback, or 1.5 x the PBE
+    # model for the same cell when that is larger, as the r2SCAN standard does.
+    custom = _plan(custom={"stages": [_stage("static", "pbesol", ["spin_polarized"]),
+                                      _stage("dos", "pbesol", ["spin_polarized"])]})
+    for plan in (custom, _plan(desired_output="phonons")):
+        field = _memory(plan)
+        assert plan.execution_resources.memory_gb == 128
+        assert (field["class"], field["deciding_stage"]) == ("fallback", 1)
+        assert "pbesol is not PBE: no memory model, 128 GB fallback" in field["basis"]
 
 
 def test_r2scan_memory_never_falls_below_the_pbe_model_for_the_same_cell():
@@ -819,8 +860,10 @@ def test_generated_slurm_submission_includes_the_qos(plans):
     assert "#SBATCH --qos=owner100d\n" in script
     assert f"#SBATCH --time={spec['resources']['walltime']}\n" in script
     command = build_submission_command(spec)
-    assert f"sbatch -p {DEFAULT_PARTITION} -A {DEFAULT_ACCOUNT} --qos=owner100d -N 1 -n 24 --mem=16G -t {spec['resources']['walltime']} --parsable" in command
-    assert "#SBATCH --mem=16G\n" in script  # v1.11.0: 32G (probe cutoff 850 eV)
+    # PBEsol phonons: 128 GB fallback (r2SCAN spec section 13; v2.0.0: 16G;
+    # v1.11.0: 32G, probe cutoff 850 eV).
+    assert f"sbatch -p {DEFAULT_PARTITION} -A {DEFAULT_ACCOUNT} --qos=owner100d -N 1 -n 24 --mem=128G -t {spec['resources']['walltime']} --parsable" in command
+    assert "#SBATCH --mem=128G\n" in script
     assert "#SBATCH --qos=owner100d" in build_standalone_slurm_example(spec)["text"]
 
 

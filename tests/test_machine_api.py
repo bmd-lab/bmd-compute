@@ -1062,12 +1062,12 @@ _PHONON_SETTING_MUTATIONS = {
     "PHONON_SUPERCELL_PREFER_90_DEGREES": False,
     "PHONON_KPATH_SCHEME": "setyawan_curtarolo",
     "PHONON_USE_SYMMETRIZED_STRUCTURE": "primitive",
-    # Phonon workflow v3 (the common settings; v1.11.0: v2, and the mutated
-    # value was 3). PHONON_PRECURSOR_RELAX_INCAR, mutated here up to v1.11.0
+    # Phonon workflow v4 (PBEsol, r2SCAN spec section 13; v2.0.0: v3, mutated to 4;
+    # v1.11.0: v2, mutated to 3). PHONON_PRECURSOR_RELAX_INCAR, mutated here up to v1.11.0
     # (feb3628), is removed: the relaxation before phonons runs at the common
     # settings like every relaxation.
-    "PHONON_WORKFLOW_VERSION": 4,
-    "PHONON_FORCE_BMD_INCAR_AMENDMENTS": {"GGA": None, "LMIXTAU": None, "ISPIN": 2},
+    "PHONON_WORKFLOW_VERSION": 5,
+    "PHONON_FORCE_BMD_INCAR_AMENDMENTS": {"GGA": "PS", "LMIXTAU": None, "ISPIN": 2},
     "PHONON_FORCE_AUTO_ISPIN": True,
     "PHONON_STORE_FORCE_CONSTANTS": False,
     "PHONON_ANALYSIS_KWARGS": {

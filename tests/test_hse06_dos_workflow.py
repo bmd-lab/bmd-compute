@@ -241,12 +241,12 @@ def _si_structure() -> Structure:
 
 def _hse_dos_workflow(
     *,
-    precursor_theory=Theory.PBE,
+    precursor_theory=Theory.PBESOL,  # v2.0.0: PBE (r2SCAN spec section 13)
     modifiers=(),
 ) -> WorkflowSpec:
     return WorkflowSpec(
         [
-            StageSpec(StageType.RELAX, Theory.PBE),
+            StageSpec(StageType.RELAX, Theory.PBESOL),
             StageSpec(StageType.STATIC, precursor_theory),
             StageSpec(StageType.DOS, Theory.HSE06, modifiers),
         ],
@@ -266,6 +266,7 @@ def test_hse06_dos_stage_and_supported_precursor_shapes_validate():
     stage = StageSpec(StageType.DOS, Theory.HSE06)
     assert validate_stage_spec(stage) == stage
 
+    # PBEsol precursors since r2SCAN spec section 13 (v2.0.0: PBE).
     pbe_precursor = validate_workflow_spec(_hse_dos_workflow())
     hse_precursor = validate_workflow_spec(
         _hse_dos_workflow(precursor_theory=Theory.HSE06)
@@ -280,12 +281,12 @@ def test_hse06_dos_stage_and_supported_precursor_shapes_validate():
     assert calculation_spec_from_workflow_spec(pbe_precursor) is None
     assert calculation_spec_from_workflow_spec(hse_precursor) is None
     assert calculation_plan_from_workflow_spec(pbe_precursor) == [
-        "Geometry Optimisation (PBE)",
-        "Static Energy (PBE)",
+        "Geometry Optimisation (PBEsol)",
+        "Static Energy (PBEsol)",
         "Density of States (HSE06)",
     ]
     assert calculation_plan_from_workflow_spec(hse_precursor) == [
-        "Geometry Optimisation (PBE)",
+        "Geometry Optimisation (PBEsol)",
         "Static Energy (HSE06)",
         "Density of States (HSE06)",
     ]
@@ -491,12 +492,13 @@ def test_hse06_dos_spin_on_preview_keeps_existing_spin_semantics():
     assert "ICHARG" not in terminal_incar
 
 
-def test_existing_pbe_dos_preview_and_recommended_recipe_remain_unchanged():
+def test_existing_pbesol_dos_preview_and_recommended_recipe_remain_unchanged():
+    # The "dos" recipe in PBEsol since r2SCAN spec section 13 (v2.0.0: PBE).
     pbe_dos = WorkflowSpec(
         [
-            StageSpec(StageType.RELAX, Theory.PBE),
-            StageSpec(StageType.STATIC, Theory.PBE),
-            StageSpec(StageType.DOS, Theory.PBE),
+            StageSpec(StageType.RELAX, Theory.PBESOL),
+            StageSpec(StageType.STATIC, Theory.PBESOL),
+            StageSpec(StageType.DOS, Theory.PBESOL),
         ],
         recipe="dos",
     )
@@ -507,7 +509,7 @@ def test_existing_pbe_dos_preview_and_recommended_recipe_remain_unchanged():
     )
     terminal_incar = _terminal_section(
         generated_inputs,
-        "# Stage 3 - Density of States (PBE)",
+        "# Stage 3 - Density of States (PBEsol)",
     )
 
     assert "ICHARG = 11" in terminal_incar

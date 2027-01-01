@@ -38,11 +38,23 @@ class Purpose(_IntentEnum):
 
 
 class Theory(_IntentEnum):
+    # PBE is read from records of earlier runs only: since the PBEsol
+    # amendment (r2SCAN spec section 13, signed by Lee Burton 1 Jan 2027) no
+    # new calculation runs it. ``RETIRED_THEORIES`` below.
     PBE = "pbe"
     R2SCAN = "r2scan"
-    # The PBEsol pre-relaxation of the r2SCAN standard (MP24PreRelaxMaker).
+    # The single semi-local base level of theory (r2SCAN spec section 13):
+    # the r2SCAN standard's pre-relaxation (MP24PreRelaxMaker, when marked
+    # with the ``r2scan_standard`` option), the phonon workflow and the
+    # Custom relaxation, static, DOS and band-structure stages.
     PBESOL = "pbesol"
     HSE06 = "hse06"
+
+
+# The semi-local base level of theory of every new calculation.
+BASE_THEORY = Theory.PBESOL
+# Readable in records of earlier runs, never offered or accepted for a new one.
+RETIRED_THEORIES = frozenset({Theory.PBE})
 
 
 class Modifier(_IntentEnum):
@@ -81,7 +93,7 @@ class CalculationSpec:
     """
 
     purpose: Purpose | str
-    theory: Theory | str = Theory.PBE
+    theory: Theory | str = BASE_THEORY
     modifiers: frozenset[Modifier] | Iterable[Modifier | str] = field(default_factory=frozenset)
     label: str | None = None
 
@@ -103,6 +115,7 @@ class CalculationSpec:
         values = dict(data or {})
         return cls(
             purpose=values.get("purpose", Purpose.STATIC),
+            # A record written before theories were recorded is a PBE record.
             theory=values.get("theory", Theory.PBE),
             modifiers=values.get("modifiers") or (),
             label=values.get("label"),
@@ -120,7 +133,7 @@ class StageSpec:
     """
 
     stage_type: StageType | str
-    theory: Theory | str = Theory.PBE
+    theory: Theory | str = BASE_THEORY
     modifiers: frozenset[Modifier] | Iterable[Modifier | str] = field(default_factory=frozenset)
     label: str | None = None
     options: Mapping | None = field(default_factory=dict)
@@ -145,6 +158,7 @@ class StageSpec:
         values = dict(data or {})
         return cls(
             stage_type=values.get("stage_type", StageType.STATIC),
+            # A record written before theories were recorded is a PBE record.
             theory=values.get("theory", Theory.PBE),
             modifiers=values.get("modifiers") or (),
             label=values.get("label"),

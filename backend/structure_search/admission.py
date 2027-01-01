@@ -34,7 +34,7 @@ from backend.calculations.registry import CalculationValidationError
 from backend.structure_search.potcar import unmapped_elements
 from backend.structure_search.spec import (
     FIXED_COMPOSITION_BULK,
-    THEORY_PBE,
+    THEORY_R2SCAN_STANDARD,
     StructureSearchSpec,
 )
 
@@ -49,7 +49,9 @@ ADMISSION_POLICY_ID = "bmd_compute.structure_search_admission"
 # Version 5 (BMD standard 3, r2SCAN spec PR 6): every search runs the MP24
 # r2SCAN standard (incar_policy version 6), with no composition-level
 # treatments; KresolStart is checked for its count only.
-ADMISSION_POLICY_VERSION = 5
+# Version 6 (1 Jan 2027, r2SCAN spec section 13, question A7): the recorded theory
+# label is "r2scan" (the standard the search runs), not "pbe"; nothing else changes.
+ADMISSION_POLICY_VERSION = 6
 
 # Provisional v1 support limits (bmd-compute proposals, not lab decisions).
 MAX_ELEMENTS = 4
@@ -105,9 +107,11 @@ def require_admissible_search(spec: StructureSearchSpec) -> StructureSearchSpec:
             code=UNSUPPORTED_CALCULATION_TYPE_CODE,
             calculation_type=spec.calculation_type,
         )
-    if spec.theory != THEORY_PBE:
+    # bmd-criterion: none - admission of the search's declared level of theory before any VASP run; judges no result
+    if spec.theory != THEORY_R2SCAN_STANDARD:
         raise StructureSearchAdmissionError(
-            f"Theory '{spec.theory}' is not supported for structure searches; only PBE is.",
+            f"Theory '{spec.theory}' is not supported for structure searches; every search runs "
+            "the BMD r2SCAN standard ('r2scan').",
             code=UNSUPPORTED_THEORY_CODE,
             theory=spec.theory,
         )
@@ -189,7 +193,7 @@ def admission_scope_record() -> dict:
         "policy_id": ADMISSION_POLICY_ID,
         "policy_version": ADMISSION_POLICY_VERSION,
         "calculation_type": FIXED_COMPOSITION_BULK,
-        "theory": THEORY_PBE,
+        "theory": THEORY_R2SCAN_STANDARD,
         "spin_polarized": False,
         "external_pressure_gpa": 0.0,
         "composition_screens": [],

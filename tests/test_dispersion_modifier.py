@@ -248,6 +248,8 @@ def test_dispersion_policy_is_exposed_in_capability_contract():
         "stage_types": ["relax", "static"],
         "blocked_with_modifiers": [],
         "blocked_terminal_stage_types": ["dos", "band_structure"],
+        # r2SCAN spec section 13: PBE records only (A4, no dispersion on new calculations).
+        "available_for_new_calculations": False,
     }
     assert policy["methods"] == [
         {"value": "dftd3", "label": "DFT-D3", "incar_effect": {"IVDW": 11}},

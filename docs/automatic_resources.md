@@ -46,7 +46,7 @@ the measured peak (median 1.29).
 | PBE (with spin, SOC, DFT+U or D3) inside the measured range | 1.5 x M |
 | PBE outside the measured range: X above 6.2e9, P above 3.4e8, more than 64 atoms or 315 bands, or DOS/band-structure stages | 3 x M (*extrapolated*) |
 | HSE06; descriptors unavailable | 128 GB (*fallback*: no memory model measured) |
-| r2SCAN and PBEsol (the r2SCAN standard, version 4) | 128 GB (*fallback*), or 1.5 x M of the PBE model for the same cell when that is larger (up to 512 GB): a meta-GGA run needs at least what PBE does |
+| r2SCAN and PBEsol (the r2SCAN standard, version 4; since v3.0.0 also the PBEsol phonon and Custom stages, which the PBE model was calibrated on in PBE: r2SCAN spec section 12) | 128 GB (*fallback*), or 1.5 x M of the PBE model for the same cell when that is larger (up to 512 GB): a meta-GGA run needs at least what PBE does |
 
 How the request is built:
 

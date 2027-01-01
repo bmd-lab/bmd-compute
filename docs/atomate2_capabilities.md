@@ -18,9 +18,9 @@ bmd-compute exposes only reviewed scientific workflows. Upstream availability al
 
 ## Implemented Capabilities
 
-### PBE Geometry Optimisation
+### PBEsol Geometry Optimisation
 
-Status: implemented and validated through the core BMD workflow path.
+Status: implemented. Validated through the core BMD workflow path in PBE (up to v2.0.0); since v3.0.0 (r2SCAN spec section 13) the stage runs in PBEsol (`GGA = PS`), PBE is refused for new calculations, and the PBEsol stage is not validated.
 
 Primary primitives:
 
@@ -29,16 +29,16 @@ Primary primitives:
 
 BMD policy keeps the Burton Lab relax settings, including the relaxation convergence settings, at the BMD standard's common settings (ENCUT 680 eV, ENAUG 1360 eV, LORBIT 11; 580 eV until v1.11.0).
 
-### PBE Static Energy
+### PBEsol Static Energy
 
-Status: implemented and validated through the core BMD workflow path.
+Status: implemented. Validated through the core BMD workflow path in PBE (up to v2.0.0); since v3.0.0 (r2SCAN spec section 13) the stage runs in PBEsol (`GGA = PS`), PBE is refused for new calculations, and the PBEsol stage is not validated.
 
 Primary primitives:
 
 - `atomate2.vasp.sets.core.StaticSetGenerator`
 - `atomate2.vasp.jobs.core.StaticMaker`
 
-BMD policy applies the final/static settings, at the common settings (ENCUT 680 eV, ENAUG 1360 eV, LORBIT 11; 620 eV until v1.11.0), charge-density output, ELF for ordinary collinear PBE static calculations, and automatic `NCORE = 4` where the stage is eligible and resources have passed validation.
+BMD policy applies the final/static settings, at the common settings (ENCUT 680 eV, ENAUG 1360 eV, LORBIT 11; 620 eV until v1.11.0), charge-density output, ELF for ordinary collinear PBEsol static calculations, and automatic `NCORE = 4` where the stage is eligible and resources have passed validation.
 
 ### Double Geometry Optimisation
 
@@ -46,10 +46,10 @@ Status: implemented.
 
 Primary primitives:
 
-- two ordered PBE relax stages
+- two ordered PBEsol relax stages (PBE until v3.0.0)
 - preserved historical stage directories `relax_01/` and `relax_02/`
 
-### PBE Relax -> Static
+### PBEsol Relax -> Static
 
 Status: implemented.
 
@@ -58,7 +58,7 @@ Primary primitives:
 - ordered relax and static stages
 - runtime static stage consumes the relaxed structure from the preceding relax stage
 
-### PBE Density of States
+### PBEsol Density of States
 
 Status: implemented with workflow-specific results.
 
@@ -71,7 +71,7 @@ Primary primitives:
 
 The DOS stage inherits grid- and basis-defining settings from the preceding static stage where required for CHGCAR compatibility.
 
-### PBE Band Structure
+### PBEsol Band Structure
 
 Status: implemented with workflow-specific results.
 
@@ -166,10 +166,10 @@ Static Energy         - HSE06
 Density of States     - HSE06
 ```
 
-This is the Electronic density of states Desired Output (spec PR 7; until v1.11.0 its geometry came from a PBE relaxation). HSE06 DOS may also follow a PBE Static Energy stage, a supported Custom option:
+This is the Electronic density of states Desired Output (spec PR 7; until v1.11.0 its geometry came from a PBE relaxation). HSE06 DOS may also follow a PBEsol Static Energy stage (PBE until v3.0.0), a supported Custom option:
 
 ```text
-Static Energy         - PBE
+Static Energy         - PBEsol
 Density of States     - HSE06
 ```
 
@@ -182,17 +182,17 @@ The DOS stage is self-consistent on its uniform mesh (`ISMEAR = -5`, `NEDOS = 40
 
 ### Spin Polarised Calculations
 
-Status: implemented for supported PBE/HSE06 stages where the registry allows the modifier. In Desired Output workflows it is applied automatically to every stage of every structure, SOC stages included, except phonon workflows (see `methodology.md`).
+Status: implemented for supported PBEsol, r2SCAN and HSE06 stages where the registry allows the modifier. In Desired Output workflows it is applied automatically to every stage of every structure, SOC stages included, except phonon workflows (see `methodology.md`).
 
 bmd-compute preserves pymatgen/atomate2 magnetic initialization where appropriate. SOC stages convert initial moments into vector `MAGMOM`.
 
 ### Van der Waals Correction (DFT-D3)
 
-Status: implemented for PBE Geometry Optimisation and PBE Static Energy through the atomate2/pymatgen `vdw` generator keyword: DFT-D3 (`IVDW = 11`) or DFT-D3(BJ) (`IVDW = 12`). In Desired Output workflows DFT-D3(BJ) is applied automatically to those stages when zero-dimensional (molecular solid) or two-dimensional (layered) bonded connectivity is detected; Custom workflows use it only when selected.
+Status: not applied to new calculations since v3.0.0 (r2SCAN spec section 13, question A4); records before it ran it on PBE Geometry Optimisation and PBE Static Energy through the atomate2/pymatgen `vdw` generator keyword: DFT-D3 (`IVDW = 11`) or DFT-D3(BJ) (`IVDW = 12`). In Desired Output workflows DFT-D3(BJ) is applied automatically to those stages when zero-dimensional (molecular solid) or two-dimensional (layered) bonded connectivity is detected; Custom workflows use it only when selected.
 
 ### DFT+U
 
-Status: implemented for supported PBE stages when the selected input set provides active U values.
+Status: not applied to new calculations since v3.0.0 (r2SCAN spec section 13, question A4); records before it ran it on supported PBE stages when the selected input set provided active U values.
 
 bmd-compute does not silently inherit DFT+U into ordinary PBE. If DFT+U is requested and no active U values are available, validation fails clearly.
 
@@ -200,9 +200,9 @@ In BMD-managed Desired Output workflows, automatic DFT+U (policy `bmd_compute.df
 
 ### Spin-Orbit Coupling
 
-Status: implemented for PBE and HSE06 Static Energy stages and HSE06 DOS and Band Structure stages. In BMD-managed Desired Output workflows SOC is applied automatically to every non-relaxation stage when the heavy-element SOC policy triggers; Custom workflows remain manual.
+Status: implemented for PBEsol (PBE until v3.0.0), r2SCAN and HSE06 Static Energy stages and HSE06 DOS and Band Structure stages. In BMD-managed Desired Output workflows SOC is applied automatically to every non-relaxation stage when the heavy-element SOC policy triggers; Custom workflows remain manual.
 
-Validated examples include:
+Validated examples (in PBE, before v3.0.0) include:
 
 - PBE Static -> PBE Static + SOC on Si
 - PBE + DFT+U Static -> PBE + DFT+U + SOC Static on Fe2O3
@@ -225,11 +225,11 @@ HSE06 Band Structure + SOC keeps `HSEBSSetGenerator`'s zero-weight high-symmetry
 
 ## Deliberately Unsupported Or Unvalidated
 
-### SOC Relaxation, PBE SOC DOS, PBE SOC Band Structure
+### SOC Relaxation, semi-local SOC DOS and Band Structure
 
 Status: deliberately unsupported.
 
-These require separate scientific review before being exposed. PBE DOS and Band Structure restart from a fixed charge density, and a SOC precursor cannot feed a non-SOC fixed-density stage.
+These require separate scientific review before being exposed. PBEsol DOS and Band Structure restart from a fixed charge density, and a SOC precursor cannot feed a non-SOC fixed-density stage.
 
 ### r2SCAN
 

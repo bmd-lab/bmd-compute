@@ -145,10 +145,11 @@ def test_desired_output_options_are_backend_owned_and_beginner_facing():
         ("static", "hse06"),
         ("band_structure", "hse06"),
     ]
+    # PBEsol from phonon workflow 4 (r2SCAN spec section 13; v2.0.0: PBE).
     assert _stage_pairs(workflows["phonons"]) == [
-        ("relax", "pbe"),
-        ("relax", "pbe"),
-        ("phonon_forces", "pbe"),
+        ("relax", "pbesol"),
+        ("relax", "pbesol"),
+        ("phonon_forces", "pbesol"),
     ]
     assert workflows["custom"] is None
 

@@ -38,7 +38,15 @@ not modify workflows, generated inputs, or execution state.
 """
 
 
-POLICY_VERSION = 9
+POLICY_VERSION = 10
+# Policy v10 (PBEsol amendment, r2SCAN spec section 13.3, decision A5, Lee
+# Burton 1 Jan 2027): PBE is retired for new calculations, and the DFT+U
+# consideration follows the semi-local exception stages instead: it is raised
+# when the plan has a PBEsol Geometry Optimisation or Static Energy stage that
+# is not the r2SCAN standard's marked pre-relax (phonons, Custom PBEsol
+# precursors). Semi-local PBEsol gets transition-metal oxides such as NiO
+# qualitatively wrong just as PBE does. Dispersion: BMD places it on no stage
+# of a new calculation, so on every new plan it is the stated limitation.
 # Policy v9 (r2SCAN spec PR 4, sections 4.1 and 8.1): considerations follow
 # the functional of the plan's stages. The r2SCAN standard has no Hubbard U,
 # so the DFT+U consideration is raised only when the plan has a PBE
@@ -513,22 +521,35 @@ def _method_considerations_from_evidence(
         and dft_u_evaluation.get("mp_rule_triggered")
         and (
             POLICY_VERSION < DFT_U_ONLY_ON_PLANS_WITH_A_PBE_RELAX_OR_STATIC_FROM_VERSION
-            or _plan_has_a_pbe_relax_or_static(workflow_spec)
+            or _plan_has_a_semilocal_exception_relax_or_static(workflow_spec)
         )
     ):
         considerations.append(_dft_u_consideration(dft_u_evaluation, workflow_spec))
     return tuple(considerations)
 
 
-def _plan_has_a_pbe_relax_or_static(workflow_spec: WorkflowSpec | None) -> bool:
+def _plan_has_a_semilocal_exception_relax_or_static(workflow_spec: WorkflowSpec | None) -> bool:
     # Policy v9. With no plan (observation only) the consideration is raised,
     # as before v9: nothing yet says which functional the stages will use.
     if workflow_spec is None:
         return True
     return any(
-        stage.theory is Theory.PBE and stage.stage_type in {StageType.RELAX, StageType.STATIC}
+        _is_semilocal_exception_relax_or_static(stage)
         for stage in workflow_spec.stages
     )
+
+
+def _is_semilocal_exception_relax_or_static(stage) -> bool:
+    # Policy v10: a PBEsol relaxation or static outside the r2SCAN standard
+    # (the standard's marked pre-relax is excluded). A PBE stage (a plan read
+    # from a record of an earlier run) counts as before.
+    from backend.calculations import r2scan_standard
+
+    if stage.stage_type not in {StageType.RELAX, StageType.STATIC}:
+        return False
+    if stage.theory is Theory.PBE:
+        return True
+    return stage.theory is Theory.PBESOL and r2scan_standard.implicit_job(stage) is None
 
 
 def method_consideration_payload(

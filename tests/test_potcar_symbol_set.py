@@ -57,7 +57,7 @@ def _previews(plan):
         return plan_stage_previews(plan)
 
 
-def _stage(stage_type, theory="pbe", options=None):
+def _stage(stage_type, theory="pbesol", options=None):
     return {"stage_type": stage_type, "theory": theory, "modifiers": [], "options": options or {}}
 
 
@@ -68,8 +68,13 @@ def _symbols(record):
 @pytest.mark.parametrize(
     ("stages", "expected"),
     [
+        # PBE chains: records before v3.0.0 (PBE is refused for new calculations).
         ([(StageType.STATIC, Theory.PBE), (StageType.DOS, Theory.PBE)], ATOMATE2_SYMBOL_SET),
         ([(StageType.STATIC, Theory.PBE), (StageType.BAND_STRUCTURE, Theory.PBE)], ATOMATE2_SYMBOL_SET),
+        # PBEsol chains use MP24's choices (r2SCAN spec section 13, A1).
+        ([(StageType.STATIC, Theory.PBESOL), (StageType.DOS, Theory.PBESOL)], MP24_SYMBOL_SET),
+        ([(StageType.STATIC, Theory.PBESOL), (StageType.BAND_STRUCTURE, Theory.PBESOL)], MP24_SYMBOL_SET),
+        ([(StageType.RELAX, Theory.PBESOL), (StageType.PHONON_FORCES, Theory.PBESOL)], MP24_SYMBOL_SET),
         ([(StageType.STATIC, Theory.HSE06), (StageType.DOS, Theory.HSE06)], MP24_SYMBOL_SET),
         ([(StageType.STATIC, Theory.PBE), (StageType.DOS, Theory.HSE06)], MP24_SYMBOL_SET),
         ([(StageType.RELAX, Theory.PBE), (StageType.PHONON_FORCES, Theory.PBE)], MP24_SYMBOL_SET),
@@ -104,13 +109,20 @@ def test_phonon_relaxation_and_forces_use_the_mp24_potcars():
         assert str(preview["input_set"].potcar).split() == ["Mg_pv", "O"], preview["label"]
 
 
-def test_a_custom_pbe_dos_chain_keeps_the_atomate2_potcars():
+def test_a_custom_pbesol_dos_chain_uses_the_mp24_potcars():
+    # r2SCAN spec section 13, A1 (v2.0.0: a Custom PBE DOS chain kept atomate2's Ni, O).
     plan = _plan(NIO_POSCAR, custom={"stages": [_stage("static"), _stage("dos")]})
     record = stage_potcar_record(plan.workflow_spec.stages[0])
-    assert _symbols(record) == ["Ni", "O"]
-    assert "symbol_set" not in record["metadata"]
+    assert _symbols(record) == ["Ni_pv", "O"]
+    assert record["metadata"]["symbol_set"] == MP24_SYMBOL_SET
     for preview in _previews(plan):
-        assert str(preview["input_set"].potcar).split() == ["Ni", "O"], preview["label"]
+        assert str(preview["input_set"].potcar).split() == ["Ni_pv", "O"], preview["label"]
+
+
+def test_a_custom_pbe_chain_is_refused_for_new_calculations():
+    with pytest.raises(CalculationValidationError) as excinfo:
+        _plan(NIO_POSCAR, custom={"stages": [_stage("static", "pbe"), _stage("dos", "pbe")]})
+    assert excinfo.value.diagnostic["code"] == "retired_theory_for_new_calculations"
 
 
 def _custom_phonons():
@@ -168,4 +180,7 @@ def test_the_website_states_the_standard_and_its_limitations():
     page = response.body.decode()
     assert "BMD standard: r2SCAN with the Materials Project r2SCAN workflow" in page
     assert "underbound" in page and "self-interaction error" in page
+    # r2SCAN spec section 13.4 (v2.0.0: "phonons (PBE) and Custom PBE density of states ...").
+    assert ("The declared exceptions are phonons (PBEsol) and Custom PBEsol density of states and band "
+            "structure;") in page
     assert "stricter" not in page

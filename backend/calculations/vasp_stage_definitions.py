@@ -287,7 +287,7 @@ _STAGE_DEFINITIONS: dict[StageType, VaspStageDefinition] = {
         atomate2=_atomate2("NonSCFSetGenerator", "NonSCFMaker", "line"),
         incar_policy=StageIncarPolicy(),
         restart_policy=_restart(
-            "PBE Band Structure stages consume the preceding Static Energy stage and restart from its converged charge density.",
+            "PBEsol Band Structure stages consume the preceding Static Energy stage and restart from its converged charge density.",
             requires_previous_stage=True,
             incar_amendments=_RESTART_INCAR_AMENDMENTS,
         ),
@@ -319,7 +319,7 @@ _STAGE_DEFINITIONS: dict[StageType, VaspStageDefinition] = {
         ),
         restart_policy=_restart(
             "Phonon force stages take the relaxed structure of the immediately "
-            "preceding PBE Geometry Optimisation stage. Phonopy (through atomate2) "
+            "preceding PBEsol Geometry Optimisation stage. Phonopy (through atomate2) "
             "builds the supercell and displacements; each displacement force "
             "calculation starts from scratch (no WAVECAR or CHGCAR is carried "
             "over, because the supercell differs from the relaxed cell).",

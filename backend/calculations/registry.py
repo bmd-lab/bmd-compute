@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from itertools import combinations
 
 from backend.calculations.models import (
+    RETIRED_THEORIES,
     CalculationSpec,
     Modifier,
     Purpose,
@@ -80,6 +81,26 @@ _PBE_STATIC_MODIFIERS = (
     Modifier.GAMMA_ONLY,
 )
 
+# PBEsol, the semi-local base (r2SCAN spec section 13). No DFT+U and no
+# dispersion correction (decision A4, Lee Burton 1 Jan 2027: "+U and D3 are
+# empirical corrections"); the PBE tuples above describe records of earlier
+# runs, which stay readable.
+_PBESOL_RELAX_STATIC_MODIFIERS = (
+    Modifier.SPIN_POLARIZED,
+    Modifier.GAMMA_ONLY,
+)
+
+_PBESOL_ANALYSIS_WORKFLOW_MODIFIERS = (
+    Modifier.SPIN_POLARIZED,
+    Modifier.GAMMA_ONLY,
+)
+
+_PBESOL_STATIC_MODIFIERS = (
+    Modifier.SPIN_POLARIZED,
+    Modifier.SOC,
+    Modifier.GAMMA_ONLY,
+)
+
 _HSE06_SINGLE_STAGE_MODIFIERS = (
     Modifier.SPIN_POLARIZED,
     Modifier.GAMMA_ONLY,
@@ -135,6 +156,26 @@ def _build_supported_compatibility_workflows() -> dict[
         if Modifier.GAMMA_ONLY not in modifiers:
             supported[(Purpose.BAND_STRUCTURE, Theory.PBE, modifiers)] = "band_structure"
 
+    for modifiers in _modifier_subsets(_PBESOL_STATIC_MODIFIERS):
+        supported[(Purpose.STATIC, Theory.PBESOL, modifiers)] = "static"
+
+    for modifiers in _modifier_subsets(_PBESOL_RELAX_STATIC_MODIFIERS):
+        supported[(Purpose.RELAX, Theory.PBESOL, modifiers)] = "relax"
+        supported[(Purpose.RELAX_STATIC, Theory.PBESOL, modifiers)] = "relax_static"
+        supported[(Purpose.DOUBLE_RELAX, Theory.PBESOL, modifiers)] = "double_relax"
+        supported[
+            (
+                Purpose.RELAX,
+                Theory.PBESOL,
+                frozenset({*modifiers, Modifier.IONS_ONLY}),
+            )
+        ] = "relax_ions"
+
+    for modifiers in _modifier_subsets(_PBESOL_ANALYSIS_WORKFLOW_MODIFIERS):
+        supported[(Purpose.DOS, Theory.PBESOL, modifiers)] = "dos"
+        if Modifier.GAMMA_ONLY not in modifiers:
+            supported[(Purpose.BAND_STRUCTURE, Theory.PBESOL, modifiers)] = "band_structure"
+
     for modifiers in _modifier_subsets(_HSE06_SINGLE_STAGE_MODIFIERS):
         supported[(Purpose.RELAX, Theory.HSE06, modifiers)] = "relax"
         supported[(Purpose.RELAX_STATIC, Theory.HSE06, modifiers)] = "relax_static"
@@ -147,6 +188,7 @@ def _build_supported_compatibility_workflows() -> dict[
 
 _SUPPORTED_COMPATIBILITY_WORKFLOWS = _build_supported_compatibility_workflows()
 
+# Legacy workflow names in records of earlier runs: always PBE.
 _LEGACY_WORKFLOW_SPECS = {
     "static": CalculationSpec(Purpose.STATIC, Theory.PBE),
     "relax": CalculationSpec(Purpose.RELAX, Theory.PBE),
@@ -213,14 +255,17 @@ _PURPOSE_STAGE_TYPES = {
     ),
 }
 
-# Phonon Milestone A scope: non-magnetic, collinear, plain PBE (optionally with
-# DFT-D3/D3(BJ) applied consistently to the relax and the forces).
+# Phonon scope: non-magnetic, collinear, plain PBEsol for the whole workflow
+# (phonon workflow 4, r2SCAN spec section 13.1), with no dispersion
+# correction. Phonon records of earlier runs are PBE, optionally with
+# DFT-D3/D3(BJ) on the relax and the forces; they stay readable.
 _PBE_PHONON_FORCE_MODIFIERS = (Modifier.DISPERSION,)
+_PBESOL_PHONON_FORCE_MODIFIERS = ()
 PHONON_UNSUPPORTED_MODIFIER_CODE = "phonon_forces_unsupported_modifier"
 PHONON_SUPPORTED_SCOPE_TEXT = (
-    "Phonon calculations are currently available for non-magnetic materials with "
-    "plain PBE (optionally with van der Waals correction): spin polarisation, "
-    "SOC, DFT+U and HSE06 are not supported for phonons."
+    "Phonon calculations are available for non-magnetic materials with plain "
+    "PBEsol: spin polarisation, SOC, DFT+U, van der Waals correction and HSE06 "
+    "are not supported for phonons."
 )
 
 _DISPERSION_STAGE_TYPES = frozenset(
@@ -268,11 +313,13 @@ _MODIFIER_DISPLAY_NAMES = {
 _UNIMPLEMENTED_TOOLTIP = "Coming soon"
 _MODIFIER_TOOLTIPS = {
     Modifier.SOC: (
-        "SOC is available for PBE Static Energy stages and runs with vasp_ncl. "
+        "SOC is available for PBEsol and r2SCAN Static Energy stages and runs with vasp_ncl. "
         "HSE06 + SOC is not currently supported for new calculations."
     ),
-    Modifier.DFT_U: "DFT+U is applied only when explicitly selected.",
-    Modifier.DISPERSION: "van der Waals correction for PBE Geometry Optimisation and Static Energy stages.",
+    # r2SCAN spec section 13 (A4): no stage of a new plan takes +U (v2.0.0:
+    # "DFT+U is applied only when explicitly selected.", on PBE stages).
+    Modifier.DFT_U: "DFT+U is not applied to new calculations (BMD standard: one flat method).",
+    Modifier.DISPERSION: "van der Waals correction is not applied to new calculations (BMD standard: one flat method).",
 }
 
 _UI_HIDDEN_MODIFIERS = {
@@ -290,6 +337,8 @@ _UI_MODIFIER_ORDER = (
 
 
 def _recommended_workflow_recipes() -> tuple[dict, ...]:
+    # PBEsol amendment (r2SCAN spec section 13.2): the "dos" and
+    # "band_structure" recipes are PBEsol chains (v2.0.0: PBE).
     # Decision A2 (Lee Burton, 27 Dec 2026): the PBE "Geometry Optimisation",
     # "Static Energy", "Geometry Optimisation + Static Energy" and "Double
     # Geometry Optimisation" presets were removed with the r2SCAN switch. Under
@@ -307,12 +356,12 @@ def _recommended_workflow_recipes() -> tuple[dict, ...]:
         (
             "dos",
             "Density of States",
-            "Optimise, run a static calculation, then calculate the density of states.",
+            "Optimise, run a static calculation, then calculate the density of states (PBEsol).",
             WorkflowSpec(
                 [
-                    StageSpec(StageType.RELAX),
-                    StageSpec(StageType.STATIC),
-                    StageSpec(StageType.DOS),
+                    StageSpec(StageType.RELAX, Theory.PBESOL),
+                    StageSpec(StageType.STATIC, Theory.PBESOL),
+                    StageSpec(StageType.DOS, Theory.PBESOL),
                 ],
                 recipe="dos",
             ),
@@ -320,12 +369,12 @@ def _recommended_workflow_recipes() -> tuple[dict, ...]:
         (
             "band_structure",
             "Band Structure",
-            "Optimise, run a static calculation, then calculate the band structure.",
+            "Optimise, run a static calculation, then calculate the band structure (PBEsol).",
             WorkflowSpec(
                 [
-                    StageSpec(StageType.RELAX),
-                    StageSpec(StageType.STATIC),
-                    StageSpec(StageType.BAND_STRUCTURE),
+                    StageSpec(StageType.RELAX, Theory.PBESOL),
+                    StageSpec(StageType.STATIC, Theory.PBESOL),
+                    StageSpec(StageType.BAND_STRUCTURE, Theory.PBESOL),
                 ],
                 recipe="band_structure",
             ),
@@ -429,14 +478,17 @@ def _desired_output_workflows() -> tuple[tuple[str, str, str, WorkflowSpec | Non
             "phonons",
             "Phonons",
             (
-                "Relax the structure with the BMD Standard Geometry Relaxation, then run "
+                "Relax the structure with the BMD Standard Geometry Relaxation protocol (two PBEsol "
+                "passes), then run PBEsol "
                 "finite-displacement force calculations and Phonopy analysis "
                 "(non-magnetic materials only)."
             ),
+            # Phonon workflow 4 (r2SCAN spec section 13.1): PBEsol throughout;
+            # v2.0.0 ran PBE.
             WorkflowSpec(
                 [
-                    *protocol_relaxation_stages(Theory.PBE),
-                    StageSpec(StageType.PHONON_FORCES, Theory.PBE),
+                    *protocol_relaxation_stages(Theory.PBESOL),
+                    StageSpec(StageType.PHONON_FORCES, Theory.PBESOL),
                 ],
                 recipe="phonons",
             ),
@@ -598,7 +650,7 @@ def validate_workflow_spec(workflow: WorkflowSpec) -> WorkflowSpec:
 def _validate_phonon_force_stage_placement(workflow: WorkflowSpec) -> None:
     # A phonon force stage runs atomate2's phonon flow on the relaxed structure
     # of the stage before it, so it must directly follow a full (cell and ions)
-    # PBE Geometry Optimisation, and nothing can consume its output.
+    # Geometry Optimisation at its own theory, and nothing can consume its output.
     for index, stage in enumerate(workflow.stages):
         if stage.stage_type is not StageType.PHONON_FORCES:
             continue
@@ -704,7 +756,8 @@ def _analysis_stage_accepts_precursor(
     if (
         stage.stage_type is StageType.DOS
         and stage.theory is Theory.HSE06
-        and previous_stage.theory in {Theory.PBE, Theory.HSE06}
+        # PBE: records of earlier runs; PBEsol since r2SCAN spec section 13.2.
+        and previous_stage.theory in {Theory.PBE, Theory.PBESOL, Theory.HSE06}
     ):
         return True
 
@@ -828,10 +881,11 @@ def calculation_spec_from_workflow_spec(workflow: WorkflowSpec) -> CalculationSp
         for key in dict(stage.options or {})
     ):
         return None
-    # The legacy calculations are PBE and HSE06 only. A Custom r2SCAN or
-    # PBEsol stage builds the r2SCAN standard's own job (BMD standard 3) and
-    # has no legacy calculation, marked or not.
-    if any(stage.theory in (Theory.R2SCAN, Theory.PBESOL) for stage in stages):
+    # A job of the r2SCAN standard (an r2SCAN stage, marked or not, or the
+    # marked PBEsol pre-relax) builds atomate2's own MP24 maker and has no
+    # legacy calculation. Unmarked PBEsol stages (r2SCAN spec section 13) have
+    # the legacy calculations PBE stages had.
+    if any(r2scan_standard.implicit_job(stage) is not None for stage in stages):
         return None
 
     def same_stage_policy() -> tuple[Theory, frozenset[Modifier]] | None:
@@ -1009,37 +1063,44 @@ def validate_user_workflow_spec(workflow: WorkflowSpec) -> WorkflowSpec:
     return validated
 
 
-# Decision D1 (Lee Burton, 27 Dec 2026; r2SCAN spec section 3): a Custom
-# workflow may contain PBE Geometry Optimisation or Static Energy stages only
-# as the precursor of a PBE analysis that the r2SCAN standard does not offer: a
-# PBE density of states or band structure, or the PBE phonon forces of the
-# declared phonon exception. A PBE relaxation or static whose result would be
-# an old-method energy or structure is refused.
+# Decision D1 (Lee Burton, 27 Dec 2026; r2SCAN spec section 3), carried to
+# PBEsol by the PBEsol amendment (section 13.2, 1 Jan 2027): a Custom
+# workflow may contain PBEsol Geometry Optimisation or Static Energy stages
+# only as the precursor of a PBEsol analysis that the r2SCAN standard does not
+# offer: a PBEsol density of states or band structure, or the PBEsol phonon
+# forces of the declared phonon exception. A PBEsol relaxation or static whose
+# result would be a semi-local energy or structure is refused. The diagnostic
+# code keeps its v2.0.0 string, because records store it.
 CUSTOM_PBE_PRECURSOR_CODE = "custom_pbe_stage_without_pbe_analysis"
-_PBE_ANALYSIS_STAGE_TYPES = frozenset({StageType.DOS, StageType.BAND_STRUCTURE, StageType.PHONON_FORCES})
+_BASE_ANALYSIS_STAGE_TYPES = frozenset({StageType.DOS, StageType.BAND_STRUCTURE, StageType.PHONON_FORCES})
 
 
 def _validate_custom_pbe_precursors(workflow: WorkflowSpec) -> None:
     stages = list(workflow.stages)
     for index, stage in enumerate(stages):
-        if stage.theory is not Theory.PBE or stage.stage_type not in {StageType.RELAX, StageType.STATIC}:
+        if stage.theory is not Theory.PBESOL or stage.stage_type not in {StageType.RELAX, StageType.STATIC}:
+            continue
+        # The standard's pre-relax (a PBEsol relaxation directly followed by an
+        # r2SCAN relaxation) is the r2SCAN standard's job, not an exception stage.
+        if r2scan_standard.stage_job(stage) is not None or r2scan_standard.is_pre_relax_position(stages, index):
             continue
         # bmd-criterion: none - workflow-definition rule (which stages exist and in what order); judges no result
         if any(
-            later.theory is Theory.PBE and later.stage_type in _PBE_ANALYSIS_STAGE_TYPES
+            later.theory is Theory.PBESOL and later.stage_type in _BASE_ANALYSIS_STAGE_TYPES
             for later in stages[index + 1 :]
         ):
             continue
         raise CalculationValidationError(
             (
-                f"Stage {index + 1} is a PBE {stage_display_name(stage)} that no PBE density of "
-                "states, band structure or phonon calculation follows. BMD Compute's standard is "
-                "r2SCAN; PBE relaxations and statics are offered only as the precursor of those "
-                "PBE analyses."
+                f"Stage {index + 1} is a PBEsol {stage_display_name(stage)} that no PBEsol density "
+                "of states, band structure or phonon calculation follows. BMD Compute's standard is "
+                "r2SCAN; PBEsol relaxations and statics are offered only as the precursor of those "
+                "PBEsol analyses."
             ),
             suggestion=(
-                "Choose r2SCAN for this stage (the BMD standard), or end the workflow with a PBE "
-                "density of states, band structure or phonon calculation."
+                "Choose r2SCAN for this stage, or the BMD Standard Geometry Relaxation (the "
+                "standard's PBEsol pre-relaxation and r2SCAN relaxation), or end the workflow with "
+                "a PBEsol density of states, band structure or phonon calculation."
             ),
             diagnostic={"code": CUSTOM_PBE_PRECURSOR_CODE, "stage": index + 1, "decision": "D1"},
         )
@@ -1064,6 +1125,8 @@ def canonical_custom_workflow_spec(workflow: WorkflowSpec) -> WorkflowSpec:
     # every request. A record echoed back by a browser form (the
     # Custom workflow is carried between Build, Prepare and Submit) is dropped
     # rather than rejected; any other BMD-generated option is still refused.
+    # The r2SCAN standard's marker is dropped the same way and derived again
+    # from the stage sequence below (r2SCAN spec section 13.5).
     workflow = WorkflowSpec(
         stages=[
             StageSpec(
@@ -1074,7 +1137,7 @@ def canonical_custom_workflow_spec(workflow: WorkflowSpec) -> WorkflowSpec:
                 options={
                     key: value
                     for key, value in dict(stage.options or {}).items()
-                    if key not in POTCAR_RECORD_OPTION_KEYS
+                    if key not in POTCAR_RECORD_OPTION_KEYS and key != r2scan_standard.OPTION_KEY
                 },
             )
             for stage in WorkflowSpec(stages=workflow.stages, label=workflow.label, recipe=workflow.recipe).stages
@@ -1085,7 +1148,7 @@ def canonical_custom_workflow_spec(workflow: WorkflowSpec) -> WorkflowSpec:
     validated = validate_user_workflow_spec(workflow)
     return validate_workflow_spec(
         WorkflowSpec(
-            stages=[
+            stages=r2scan_standard.mark_custom_pre_relaxations(
                 StageSpec(
                     stage.stage_type,
                     stage.theory,
@@ -1094,7 +1157,7 @@ def canonical_custom_workflow_spec(workflow: WorkflowSpec) -> WorkflowSpec:
                     options=stage.options,
                 )
                 for stage in validated.stages
-            ],
+            ),
             label=None,
             recipe=None,
         )
@@ -1129,19 +1192,22 @@ def _validate_stage_support(stage: StageSpec) -> None:
             )
             suggestion = (
                 f"Choose {supported_text} with {theory_label}, "
-                f"or choose PBE for {stage_label}."
+                f"or choose PBEsol for {stage_label}."
             )
         else:
-            suggestion = "Choose PBE for this stage."
+            suggestion = "Choose PBEsol for this stage."
 
         raise CalculationValidationError(
             f"{theory_label} is not available for {stage_label} stages yet.",
             suggestion=suggestion,
         )
 
-    unsupported_modifiers = stage.modifiers.difference(
-        _supported_modifiers_for_stage(stage.stage_type, stage.theory)
-    )
+    supported_modifiers = _supported_modifiers_for_stage(stage.stage_type, stage.theory)
+    if r2scan_standard.stage_job(stage) == r2scan_standard.PRE_RELAX:
+        # The standard's PBEsol pre-relax (MP24PreRelaxMaker): BMD's spin
+        # rule only, as on the standard's r2SCAN relaxation.
+        supported_modifiers = frozenset({Modifier.SPIN_POLARIZED})
+    unsupported_modifiers = stage.modifiers.difference(supported_modifiers)
     if unsupported_modifiers and stage.stage_type is StageType.PHONON_FORCES:
         modifier_text = ", ".join(
             modifier_display_name(modifier)
@@ -1162,7 +1228,7 @@ def _validate_stage_support(stage: StageSpec) -> None:
         )
         raise CalculationValidationError(
             f"{stage_label} with {theory_label} is not available with {modifier_text}.",
-            suggestion="Adjust the advanced options, or choose PBE for this stage.",
+            suggestion="Adjust the advanced options, or choose PBEsol for this stage.",
         )
 
     _validate_dispersion_stage_support(stage)
@@ -1221,10 +1287,12 @@ def _validate_dispersion_stage_support(stage: StageSpec) -> None:
     if not has_dispersion_modifier:
         return
 
+    # Only records of earlier PBE runs carry a dispersion correction; a new
+    # PBEsol stage refuses the modifier (decision A4, r2SCAN spec section 13.3).
     if stage.theory is not Theory.PBE:
         raise CalculationValidationError(
-            "van der Waals correction is currently available for PBE Geometry Optimisation and Static Energy stages only.",
-            suggestion="Use PBE for this van der Waals-corrected stage, or remove van der Waals correction.",
+            "van der Waals correction is not applied to new calculations: the BMD standard is one flat method without empirical corrections.",
+            suggestion="Remove van der Waals correction.",
         )
     # bmd-criterion: none - workflow-definition rule (which stages exist and in what order); judges no result
     if stage.stage_type not in _DISPERSION_STAGE_TYPES:
@@ -1272,7 +1340,25 @@ def _supported_modifiers_for_stage(
     stage_type: StageType,
     theory: Theory,
 ) -> frozenset[Modifier]:
+    if theory is Theory.PBESOL:
+        # The semi-local base (r2SCAN spec section 13): spin, SOC on the
+        # static, Gamma-only and ions-only as PBE had; no +U, no dispersion
+        # (decision A4). The standard's marked pre-relax is narrowed further
+        # in ``_validate_stage_support``.
+        if stage_type is StageType.PHONON_FORCES:
+            return frozenset(_PBESOL_PHONON_FORCE_MODIFIERS)
+        supported = {Modifier.SPIN_POLARIZED, Modifier.GAMMA_ONLY}
+        if stage_type is StageType.STATIC:
+            supported.add(Modifier.SOC)
+        if stage_type is StageType.RELAX:
+            supported.add(Modifier.IONS_ONLY)
+        # bmd-criterion: none - workflow-definition rule (which stages exist and in what order); judges no result
+        if stage_type is StageType.BAND_STRUCTURE:
+            supported.discard(Modifier.GAMMA_ONLY)
+        return frozenset(supported)
+
     if theory is Theory.PBE:
+        # Records of earlier runs (PBE is retired for new calculations).
         if stage_type is StageType.PHONON_FORCES:
             return frozenset(_PBE_PHONON_FORCE_MODIFIERS)
         supported = set(_ACTIVE_UI_MODIFIERS)
@@ -1288,11 +1374,11 @@ def _supported_modifiers_for_stage(
             supported.discard(Modifier.GAMMA_ONLY)
         return frozenset(supported)
 
-    if theory in (Theory.R2SCAN, Theory.PBESOL):
+    if theory is Theory.R2SCAN:
         # The r2SCAN standard: BMD's spin rule on every job, BMD's SOC
         # treatment on the r2SCAN static (spec section 4.3). No +U, no
         # dispersion (sections 4.1, 4.2), no Gamma-only (KSPACING meshes).
-        if theory is Theory.R2SCAN and stage_type is StageType.STATIC:
+        if stage_type is StageType.STATIC:
             return frozenset({Modifier.SPIN_POLARIZED, Modifier.SOC})
         return frozenset({Modifier.SPIN_POLARIZED})
 
@@ -1415,9 +1501,12 @@ def modifier_display_name(modifier: Modifier | str) -> str:
 
 def calculation_form_options() -> dict:
     supported = supported_combinations()
+    # Retired theories (PBE, r2SCAN spec section 13.3) stay in the table so
+    # that records of earlier runs validate, but are never offered.
     visible_supported = [
         spec for spec in supported
         if not spec.modifiers.intersection(_UI_HIDDEN_MODIFIERS)
+        and spec.theory not in RETIRED_THEORIES
     ]
     supported_purposes = {spec.purpose for spec in visible_supported}
     supported_theories = {spec.theory for spec in visible_supported}
@@ -1451,19 +1540,22 @@ def calculation_form_options() -> dict:
             for theory in Theory
             if theory in supported_theories
         ],
-        # The theories a Custom stage card offers: the legacy calculations'
-        # theories plus the r2SCAN standard's (BMD standard 3), whose stages
-        # are Custom-buildable as the standard's own jobs. Stage combinations
-        # the registry does not support are refused at Build with a message.
+        # The theories a Custom stage card offers: PBEsol (the semi-local
+        # base, r2SCAN spec section 13), HSE06 and r2SCAN, whose stages are
+        # Custom-buildable as the standard's own jobs. PBE is retired. Stage
+        # combinations the registry does not support are refused at Build
+        # with a message.
         "stage_theories": [
             {"value": theory.value, "label": theory_display_name(theory), "enabled": True}
             for theory in Theory
-            if theory in supported_theories or theory in (Theory.R2SCAN, Theory.PBESOL)
+            if (theory in supported_theories or theory is Theory.R2SCAN)
+            and theory not in RETIRED_THEORIES
         ],
-        # The PBE BMD Standard Geometry Relaxation's pass markers, which a
-        # Custom PBE relaxation keeps (the PBE exceptions, decision D1); the
-        # "geometry_relaxation" recipe is the r2SCAN standard's pair since A2.
-        "pbe_relaxation_pass_options": [
+        # The two-pass relaxation's pass markers (geometry_relaxation/1),
+        # which a Custom PBEsol relaxation keeps (the PBEsol exceptions,
+        # decision D1 as amended); the "geometry_relaxation" recipe is the
+        # r2SCAN standard's pair since A2.
+        "base_relaxation_pass_options": [
             geometry_relaxation.protocol_option(pass_number)[geometry_relaxation.PROTOCOL_OPTION_KEY]
             for pass_number in (1, 2)
         ],
@@ -1537,7 +1629,7 @@ def _unsupported_combination_error(
     if not supported_purposes:
         return CalculationValidationError(
             f"{theory_label} is not available in BMD Compute yet. Combination: {combination}.",
-            suggestion="Choose PBE for this calculation.",
+            suggestion="Choose PBEsol for this calculation.",
         )
 
     if purpose not in supported_purposes:
@@ -1551,7 +1643,7 @@ def _unsupported_combination_error(
             f"Combination: {combination}.",
             suggestion=(
                 f"Choose {supported_text} with {theory_label}, "
-                f"or choose PBE for {purpose_label}."
+                f"or choose PBEsol for {purpose_label}."
             ),
         )
 
@@ -1577,7 +1669,7 @@ def _unsupported_combination_error(
     return CalculationValidationError(
         f"{purpose_label} with {theory_label} is not available with {modifier_text}. "
         f"Combination: {combination}.",
-        suggestion="Adjust the advanced options, or choose PBE for this calculation.",
+        suggestion="Adjust the advanced options, or choose PBEsol for this calculation.",
     )
 
 

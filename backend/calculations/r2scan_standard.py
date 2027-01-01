@@ -118,21 +118,70 @@ def stage_job(stage: StageSpec) -> str | None:
     return job if job in JOBS else None
 
 
-def implicit_job(stage: StageSpec) -> str | None:
-    """The job an r2SCAN or PBEsol stage builds, marked or not.
+# Jobs a stage builds without the marker: r2SCAN is offered only as the
+# standard's own jobs. The PBEsol pre-relaxation is not among them: since the
+# PBEsol amendment (r2SCAN spec section 13.5) PBEsol is also the functional
+# of the declared exceptions, so only the ``r2scan_standard`` marker makes a
+# PBEsol relaxation ``MP24PreRelaxMaker``.
+_IMPLICIT_JOBS = (RELAX, STATIC)
 
-    A Custom r2SCAN relaxation builds ``MP24RelaxMaker``, a Custom r2SCAN
-    static ``MP24StaticMaker`` and a PBEsol relaxation ``MP24PreRelaxMaker``:
-    r2SCAN and PBEsol are offered only as the standard's own jobs.
+
+def implicit_job(stage: StageSpec) -> str | None:
+    """The job of the r2SCAN standard a stage builds, or None.
+
+    A marked stage builds its marked job. An unmarked (Custom) r2SCAN
+    relaxation builds ``MP24RelaxMaker`` and an unmarked r2SCAN static
+    ``MP24StaticMaker``. An unmarked PBEsol stage is never a standard job:
+    it is a PBEsol exception stage (phonons, Custom DOS and band structure).
     """
 
     marked = stage_job(stage)
     if marked is not None:
         return marked
-    for job, (stage_type, theory) in JOB_STAGES.items():
+    for job in _IMPLICIT_JOBS:
+        stage_type, theory = JOB_STAGES[job]
         if stage.stage_type is stage_type and stage.theory is theory:
             return job
     return None
+
+
+def is_pre_relax_position(stages, index: int) -> bool:
+    """Whether stage ``index`` has the shape of the standard's PBEsol pre-relax.
+
+    ``MP24DoubleRelaxMaker``'s shape: a PBEsol relaxation directly followed by
+    an r2SCAN relaxation. A Custom workflow of that shape builds the standard's
+    pre-relax, as it did before the PBEsol amendment (r2SCAN spec section
+    13.5); the marker is added by :func:`mark_custom_pre_relaxations`.
+    """
+
+    stages = list(stages)
+    if index + 1 >= len(stages):
+        return False
+    stage, following = stages[index], stages[index + 1]
+    return (
+        stage.stage_type is StageType.RELAX
+        and stage.theory is Theory.PBESOL
+        and following.stage_type is StageType.RELAX
+        and following.theory is Theory.R2SCAN
+    )
+
+
+def mark_custom_pre_relaxations(stages) -> list[StageSpec]:
+    """Stages with the pre-relax marker on every PBEsol relax in the pre-relax position.
+
+    A client never supplies the marker (it is not a user stage option); the
+    position alone decides, so a Custom PBEsol relaxation anywhere else stays
+    a PBEsol exception stage.
+    """
+
+    stages = list(stages)
+    marked = []
+    for index, stage in enumerate(stages):
+        if stage_job(stage) is None and is_pre_relax_position(stages, index):
+            options = {**dict(stage.options or {}), **job_option(PRE_RELAX)}
+            stage = StageSpec(stage.stage_type, stage.theory, stage.modifiers, label=stage.label, options=options)
+        marked.append(stage)
+    return marked
 
 
 def validate_stage_option(stage: StageSpec) -> None:
@@ -337,6 +386,8 @@ __all__ = [
     "build_maker",
     "custodian_run_vasp_kwargs",
     "implicit_job",
+    "is_pre_relax_position",
+    "mark_custom_pre_relaxations",
     "input_set_generator",
     "job_option",
     "protocol_payload",

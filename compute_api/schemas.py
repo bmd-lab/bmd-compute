@@ -346,7 +346,7 @@ SEARCH_EXCLUDED_NODES_MAX_CHARS = 256
 MAX_FORMULA_CHARS = 64
 # Request fields of the structure-based planner: a search starts from a formula.
 SEARCH_NOT_ACCEPTED_TOP_LEVEL = frozenset({"structure", "workflow", "resources"})
-# Search settings v1 fixes by policy (ambient pressure, non-magnetic plain PBE,
+# Search settings v1 fixes by policy (ambient pressure, the BMD r2SCAN standard,
 # fixed composition, the BMD screening ladder and its k-point resolutions,
 # population rules): a request may not set them.
 SEARCH_FIXED_BY_POLICY = frozenset(

@@ -104,7 +104,7 @@ def test_plan_has_every_required_section():
     assert record["search"]["spec"]["calculation_type"] == 300
     assert record["admission"]["decision"] == "admitted"
     assert record["admission"]["external_pressure_gpa"] == 0.0
-    assert record["admission"]["spin_polarized"] is False and record["admission"]["theory"] == "pbe"
+    assert record["admission"]["spin_polarized"] is False and record["admission"]["theory"] == "r2scan"
     ladder = record["screening_and_ranking"]
     assert [row["step"] for row in ladder["steps"]] == [1, 2, 3, 4, 5]
     assert ladder["policy_id"] == incar_policy.INCAR_POLICY_ID

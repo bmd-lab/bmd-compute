@@ -116,9 +116,10 @@ def _incar_lines(structure, workflow, *prefixes):
 # --------------------------------------------------------------------------
 
 
-def test_policy_version_is_9():
-    # Policy 9 (r2SCAN switch) keeps always-on spin unchanged (v1.11.0: policy 8).
-    assert POLICY_VERSION == 9
+def test_policy_version_is_10():
+    # Policy 10 (PBEsol base) and 9 (r2SCAN switch) keep always-on spin unchanged
+    # (v2.0.0: policy 9; v1.11.0: policy 8).
+    assert POLICY_VERSION == 10
     assert SPIN_ALWAYS_ON_CONSIDERATION_ID == SPIN_CONSIDERATION_ID == "spin.always_on"
     # The v1-v7 ID is kept so earlier records stay readable.
     assert SPIN_COMPOSITION_CONSIDERATION_ID == SPIN_COMPOSITION_SCREEN_CONSIDERATION_ID
@@ -149,8 +150,9 @@ def test_every_structure_raises_always_on_spin_with_screen_as_evidence(factory, 
     assert spin["trigger_classes"] == ["always_on"]
     assert spin["observed_evidence"]["rule"] == "always_on"
     assert spin["observed_evidence"]["spin_screen_elements"] == screen_elements
-    # policy 9: version bump only, the always-on rule is unchanged (v1.11.0: 8).
-    assert spin["policy_source"]["policy_version"] == 9
+    # policies 9 and 10: version bumps only, the always-on rule is unchanged
+    # (v2.0.0: 9; v1.11.0: 8).
+    assert spin["policy_source"]["policy_version"] == 10
 
 
 def test_spin_consideration_cites_materials_project_pymatgen_and_horton():

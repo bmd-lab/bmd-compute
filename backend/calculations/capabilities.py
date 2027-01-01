@@ -10,7 +10,7 @@ from typing import Any
 from backend.calculations import admission, bmd_standard, geometry_relaxation
 from backend.calculations.default_treatments import automatic_default_treatment_policy
 from backend.calculations.dispersion import dispersion_modifier_policy
-from backend.calculations.models import StageSpec, Theory
+from backend.calculations.models import BASE_THEORY, RETIRED_THEORIES, StageSpec, Theory
 from backend.calculations.registry import (
     BROWSER_HIDDEN_DESIRED_OUTPUTS,
     PHONON_SUPPORTED_SCOPE_TEXT,
@@ -66,9 +66,9 @@ STRUCTURE_SEARCH_DEFAULTS_POLICY = {
 }
 STRUCTURE_SEARCH_ADMISSION_SCOPE = {
     "policy_id": "bmd_compute.structure_search_admission",
-    "policy_version": 5,
+    "policy_version": 6,
     "calculation_type": 300,
-    "theory": "pbe",
+    "theory": "r2scan",
     "spin_polarized": False,
     "external_pressure_gpa": 0.0,
     "composition_screens": [],
@@ -238,8 +238,21 @@ def new_calculation_admission_description(capabilities: list[dict[str, Any]]) ->
             "stage_modifier_support lists implemented internal stage combinations. Only "
             "modifier_availability[].available_for_new_calculations lists what a new "
             "calculation may use; combinations in legacy_record_only, such as HSE06 + SOC, "
-            "are refused with the diagnostic code given in closed_combinations."
+            "are refused with the diagnostic code given in closed_combinations, and every "
+            "combination of a theory in retired_theories with the code given there."
         ),
+        # r2SCAN spec section 13 (1 Jan 2027): PBE is closed to new calculations with
+        # every modifier combination; its records stay readable.
+        "retired_theories": [
+            {
+                "theory": theory.value,
+                "status": COMBINATION_LEGACY_RECORD_ONLY,
+                "available_for_new_calculations": False,
+                "diagnostic_code": admission.RETIRED_THEORY_CODE,
+                "replaced_by": BASE_THEORY.value,
+            }
+            for theory in sorted(RETIRED_THEORIES, key=lambda item: item.value)
+        ],
         "closed_combinations": [
             {
                 **entry,
@@ -252,7 +265,7 @@ def new_calculation_admission_description(capabilities: list[dict[str, Any]]) ->
         "modifier_availability": availability,
         "phonon_workflow_restrictions": {
             "diagnostic_code": admission.PHONONS_UNSUPPORTED_TREATMENT_CODE,
-            "required_theory": Theory.PBE.value,
+            "required_theory": admission.PHONON_THEORY.value,
             "excluded_modifiers": sorted(modifier.value for modifier in admission.PHONON_EXCLUDED_MODIFIERS),
             "applies_to": "every stage of a workflow that contains a phonon force stage",
             "statement": PHONON_SUPPORTED_SCOPE_TEXT,
@@ -298,7 +311,8 @@ def _relax_stage_defaults_description() -> dict[str, Any]:
     executable_defaults = relax_definition["base_bmd_incar_amendments"]["executable_defaults"]
     return {
         "statement": (
-            "For new calculations, every PBE Geometry Optimisation stage runs with the protocol's "
+            "For new calculations, every PBEsol Geometry Optimisation stage outside the BMD "
+            "standard's own jobs (phonons, Custom) runs with the protocol's "
             "common settings and pass convergence, and the BMD standard's common settings "
             "(protocols.bmd_standard.common_vasp_settings, as on every stage). These "
             "replace the relax stage's executable_defaults for the settings listed here; the "

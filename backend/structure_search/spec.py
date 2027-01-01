@@ -41,7 +41,10 @@ SPEC_SCHEMA_VERSION = 1
 # being silently rewritten.
 FIXED_COMPOSITION_BULK = 300
 
-THEORY_PBE = "pbe"
+# The level of theory a search records: the r2SCAN standard it runs (PBEsol screening and
+# pre-relaxation, r2SCAN relaxation and ranking). Searches before admission 6 (v3.0.0,
+# r2SCAN spec section 13, question A7) recorded "pbe", a label only; those records stay readable.
+THEORY_R2SCAN_STANDARD = "r2scan"
 
 _ELEMENT_SYMBOL = re.compile(r"^[A-Z][a-z]{0,2}$")
 
@@ -168,7 +171,7 @@ class StructureSearchSpec:
     population_size: int | None = None
     initial_population_size: int | None = None
     calculation_type: int = FIXED_COMPOSITION_BULK
-    theory: str = THEORY_PBE
+    theory: str = THEORY_R2SCAN_STANDARD
     spin_polarized: bool = False
     random_seed: int | None = None
 
@@ -634,7 +637,7 @@ __all__ = [
     "POPULATION_SIZE_DEFAULT_MAX",
     "SPEC_SCHEMA",
     "SPEC_SCHEMA_VERSION",
-    "THEORY_PBE",
+    "THEORY_R2SCAN_STANDARD",
     "StructureSearchSpec",
     "StructureSearchSpecError",
     "default_population_size",

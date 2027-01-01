@@ -1,6 +1,6 @@
-"""PBE Density of States smearing: BMD's small-mesh rule, set by BMD.
+"""Semi-local (PBEsol) Density of States smearing: BMD's small-mesh rule, set by BMD.
 
-The PBE Density of States stage restarts from the preceding Static Energy
+The PBEsol Density of States stage restarts from the preceding Static Energy
 and keeps its smearing: the tetrahedron method with Bloechl corrections
 (ISMEAR = -5, BMD standard rule ``bmd_compute.static_smearing``,
 ``backend.calculations.bmd_standard``). The tetrahedron method needs at least

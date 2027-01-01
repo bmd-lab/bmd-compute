@@ -312,8 +312,19 @@ recipes = {
     recipe["value"]: WorkflowSpec.from_dict(recipe["workflow_spec"])
     for recipe in calculation_form_options()["recipes"]
 }
-assert recipes["dos"] == dos_workflow
-assert recipes["band_structure"] == band_workflow
+
+
+def _in_base_theory(workflow):
+    return WorkflowSpec(
+        [StageSpec(stage.stage_type, Theory.PBESOL, stage.modifiers) for stage in workflow.stages],
+        recipe=workflow.recipe,
+    )
+
+
+# The form offers these recipes in PBEsol from v3.0.0 (r2SCAN spec section 13;
+# PBE until then, as the record-shaped workflows above still are).
+assert recipes["dos"] == _in_base_theory(dos_workflow)
+assert recipes["band_structure"] == _in_base_theory(band_workflow)
 
 with fake_atomate2_and_jobflow():
     mixed_flow = build_atomate2_flow_for_workflow_spec(

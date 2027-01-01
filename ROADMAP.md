@@ -33,6 +33,8 @@ This roadmap tracks complete scientific and operational capabilities. It should 
 - [x] PBE Geometry Optimisation -> Static Energy
 - [x] PBE Density of States
 - [x] PBE Band Structure
+- [x] PBEsol as the single semi-local level of theory: the stages above, the phonons and the Custom chains run in PBEsol, PBE refused for new calculations (r2SCAN spec section 13, signed 1 Jan 2027; v3.0.0)
+- [ ] PBEsol phonon validation: one Si run compared with phonondb's Si, for comparison only (question A8)
 - [x] HSE06 Geometry Optimisation
 - [x] HSE06 Static Energy
 - [x] HSE06 Geometry Optimisation -> Static Energy
@@ -127,7 +129,7 @@ These are possible future directions, not commitments; none is part of bmd-compu
 - [ ] GW
 - [ ] Elastic constants
 - [ ] Equation of state
-- [ ] Phonons — Milestone A: executable finite-displacement PBE phonons (`docs/phonon_workflow.md`); live acceptance and results UI (Milestone B) pending
+- [ ] Phonons — Milestone A: executable finite-displacement phonons (PBEsol from v3.0.0, PBE before) (`docs/phonon_workflow.md`); live acceptance and results UI (Milestone B) pending
 - [ ] NEB
 - [ ] LOBSTER / bonding analysis
 - [ ] Structure search (USPEX 25.0) — design in `docs/structure_search.md`; tracking issue #58

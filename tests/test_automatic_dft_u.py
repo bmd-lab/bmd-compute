@@ -137,7 +137,7 @@ def build_route(structure: Structure, *, workflow: str, workflow_spec: WorkflowS
 # had in v1.11.0: the same shapes the structure search (pass 1 and the static)
 # and, until PR 5, the phase-diagram static still plan.
 PBE_STATIC_ENERGY = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)])
-PBE_RELAXATIONS = WorkflowSpec(list(protocol_relaxation_stages()))
+PBE_RELAXATIONS = WorkflowSpec(list(protocol_relaxation_stages(Theory.PBE)))  # explicit since BASE_THEORY is PBEsol
 
 
 @pytest.fixture
@@ -150,9 +150,12 @@ def pbe_hse06_outputs(monkeypatch):
     preview/runtime parity are tested on the shapes that last reached it.
     """
 
-    from backend.calculations import registry
+    from backend.calculations import admission, registry
 
     original = registry._desired_output_workflows
+    # PBE was admitted for new calculations until r2SCAN spec section 13 (v3.0.0);
+    # these shapes are the ones that last reached automatic +U, so admit them here.
+    monkeypatch.setattr(admission, "require_current_theories", lambda workflow: workflow)
 
     def pinned():
         rows = []
@@ -567,8 +570,10 @@ def test_hse_stages_never_receive_u_when_the_soc_policy_also_triggers():
 # D1 (r2SCAN spec PR 4): a Custom PBE relaxation or static is accepted only as
 # the precursor of a PBE DOS or band structure.
 def test_custom_workflow_is_never_altered_and_gets_an_advisory():
+    # Method considerations policy 10: the advisory follows a Custom PBEsol static
+    # (policy 9: a Custom PBE static; r2SCAN spec section 13, A5).
     workflow = WorkflowSpec(
-        [StageSpec(StageType.STATIC, Theory.PBE), StageSpec(StageType.DOS, Theory.PBE)],
+        [StageSpec(StageType.STATIC, Theory.PBESOL), StageSpec(StageType.DOS, Theory.PBESOL)],
         recipe="custom",
     )
     response = build_route(NIO, workflow="custom", workflow_spec=workflow)
@@ -583,19 +588,24 @@ def test_custom_workflow_is_never_altered_and_gets_an_advisory():
     assert "Suggested to activate the DFT+U Advanced Option" in rendered
 
 
-def test_custom_manual_dft_u_stays_the_users_choice():
-    workflow = WorkflowSpec(
-        [
-            StageSpec(StageType.STATIC, Theory.PBE, {Modifier.DFT_U}),
-            StageSpec(StageType.DOS, Theory.PBE, {Modifier.DFT_U}),
-        ],
+def test_custom_dft_u_is_not_offered_for_new_calculations():
+    # r2SCAN spec section 13, A4: Custom +U is dropped. PBEsol never takes it; a PBE +U
+    # record stays structurally valid (readable) and is refused for new calculations.
+    # v2.0.0 built [PBE static + U, PBE DOS + U] on WO3 (the d0 gate never removed it).
+    pbesol = WorkflowSpec(
+        [StageSpec(StageType.STATIC, Theory.PBESOL, {Modifier.DFT_U}), StageSpec(StageType.DOS, Theory.PBESOL, {Modifier.DFT_U})],
         recipe="custom",
     )
-    response = build_route(WO3, workflow="custom", workflow_spec=workflow)
-    assert response.status_code == 200
-    # The d0 gate never removes a user's explicit DFT+U choice.
-    assert response.context["selected_workflow"]["stages"][0]["modifiers"] == ["dft_u"]
-    assert incar_value(response.context["generated_inputs"]["incar"], "LDAU") == "True"
+    with pytest.raises(CalculationValidationError):
+        validate_workflow_spec(pbesol)
+    record = WorkflowSpec(
+        [StageSpec(StageType.STATIC, Theory.PBE, {Modifier.DFT_U}), StageSpec(StageType.DOS, Theory.PBE, {Modifier.DFT_U})],
+        recipe="custom",
+    )
+    validate_workflow_spec(record)
+    response = build_route(WO3, workflow="custom", workflow_spec=record)
+    assert response.status_code == 400
+    assert response.context["calculation_error"]["diagnostic"]["code"] == "retired_theory_for_new_calculations"
 
 
 # --- ICHARG=11 chaining ----------------------------------------------------------

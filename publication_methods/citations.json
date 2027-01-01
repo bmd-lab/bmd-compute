@@ -1359,9 +1359,53 @@
    "doi_candidate": "10.1021/acsmaterialsau.2c00059"
   },
   "perdew2008_pbesol": {
-   "status": "pending",
-   "label": "Perdew, Ruzsinszky, Csonka, Vydrov, Scuseria, Constantin, Zhou & Burke, Phys. Rev. Lett. 100, 136406 (2008)",
-   "doi_candidate": "10.1103/PhysRevLett.100.136406"
+   "status": "verified",
+   "type": "article",
+   "authors": [
+    [
+     "Perdew",
+     "J. P."
+    ],
+    [
+     "Ruzsinszky",
+     "A."
+    ],
+    [
+     "Csonka",
+     "G. I."
+    ],
+    [
+     "Vydrov",
+     "O. A."
+    ],
+    [
+     "Scuseria",
+     "G. E."
+    ],
+    [
+     "Constantin",
+     "L. A."
+    ],
+    [
+     "Zhou",
+     "X."
+    ],
+    [
+     "Burke",
+     "K."
+    ]
+   ],
+   "title": "Restoring the Density-Gradient Expansion for Exchange in Solids and Surfaces",
+   "journal": "Phys. Rev. Lett.",
+   "volume": "100",
+   "pages": "136406",
+   "year": 2008,
+   "doi": "10.1103/PhysRevLett.100.136406",
+   "issue": "13",
+   "verified": {
+    "source": "APS publisher page (journals.aps.org/prl/abstract/10.1103/PhysRevLett.100.136406): title, authors, journal, volume, issue, article number, date (4 April 2008) and DOI; the page links an erratum, Phys. Rev. Lett. 102, 039902 (2009), doi 10.1103/PhysRevLett.102.039902, not yet verified",
+    "date": "2027-01-01"
+   }
   }
  },
  "software": {
@@ -1515,10 +1559,8 @@
    ]
   },
   "pbesol": {
-   "description": "PBEsol generalized-gradient approximation (the pre-relaxation of the r2SCAN standard, MP24PreRelaxMaker)",
-   "cite": [],
-   "note": "Its reference, perdew2008_pbesol, is pending: it moves from pending_cite to cite once verified against the publisher page, and until then the Methods text names PBEsol without a reference and says the reference is pending.",
-   "pending_cite": [
+   "description": "PBEsol generalized-gradient approximation (BMD's single semi-local level of theory since 1 January 2027: the pre-relaxation of the r2SCAN standard, MP24PreRelaxMaker, phonons and Custom stages; r2SCAN spec section 13)",
+   "cite": [
     "perdew2008_pbesol"
    ]
   },

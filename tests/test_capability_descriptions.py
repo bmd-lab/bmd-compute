@@ -63,7 +63,7 @@ def _previews(plan):
         return plan_stage_previews(plan)
 
 
-def _stage(stage_type, theory="pbe", modifiers=()):
+def _stage(stage_type, theory="pbesol", modifiers=()):  # the base theory (v2.0.0: "pbe")
     return {"stage_type": stage_type, "theory": theory, "modifiers": list(modifiers), "options": {}}
 
 
@@ -176,11 +176,14 @@ def test_stage_modifier_support_still_lists_registry_acceptance_unchanged():
 
 def test_availability_partitions_implemented_combinations_by_the_admission_policy():
     closed = {(item["theory"], item["modifier"]) for item in PAYLOAD["new_calculation_admission"]["closed_combinations"]}
+    retired = {item["theory"] for item in PAYLOAD["new_calculation_admission"]["retired_theories"]}
+    assert retired == {"pbe"}  # r2SCAN spec section 13
     pairs = {(entry["stage_type"], entry["theory"]) for entry in PAYLOAD["stage_modifier_support"]}
     assert {(e["stage_type"], e["theory"]) for e in PAYLOAD["new_calculation_admission"]["modifier_availability"]} == pairs
     for entry in PAYLOAD["new_calculation_admission"]["modifier_availability"]:
         registry = _registry_combinations(entry["stage_type"], entry["theory"])
-        is_closed = [any((entry["theory"], m) in closed for m in combo) for combo in registry]
+        is_closed = [entry["theory"] in retired or any((entry["theory"], m) in closed for m in combo)
+                     for combo in registry]
         assert entry["implemented_modifier_combinations"] == registry
         assert entry["available_for_new_calculations"] == [c for c, x in zip(registry, is_closed) if not x]
         assert entry["legacy_record_only"] == [c for c, x in zip(registry, is_closed) if x]
@@ -201,7 +204,17 @@ def test_hse06_soc_is_never_described_as_available_for_new_calculations():
                 assert ["soc"] in entry["legacy_record_only"]
 
 
-@pytest.mark.parametrize("theory", ["pbe", "hse06"])
+def test_planner_refuses_every_combination_of_a_described_retired_theory():
+    (retired,) = PAYLOAD["new_calculation_admission"]["retired_theories"]
+    assert (retired["theory"], retired["replaced_by"]) == ("pbe", "pbesol")
+    assert _availability("static", "pbe")["available_for_new_calculations"] == []
+    for modifiers in _registry_combinations("static", "pbe"):
+        with pytest.raises(CalculationValidationError) as raised:
+            _plan(custom={"stages": [_stage("static", "pbe", modifiers)]})
+        assert raised.value.diagnostic["code"] == retired["diagnostic_code"], modifiers
+
+
+@pytest.mark.parametrize("theory", ["pbesol", "hse06"])  # v2.0.0: pbe, hse06
 def test_planner_refuses_exactly_the_described_closed_static_combinations(theory):
     admission_section = PAYLOAD["new_calculation_admission"]
     closed_code = admission_section["closed_combinations"][0]["diagnostic_code"]

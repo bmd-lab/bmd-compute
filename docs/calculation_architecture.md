@@ -15,7 +15,7 @@ The current architecture is stage-first. Legacy `CalculationSpec` objects remain
 ```python
 CalculationSpec(
     purpose=Purpose.STATIC,
-    theory=Theory.PBE,
+    theory=Theory.PBESOL,
     modifiers=frozenset(),
 )
 ```
@@ -43,7 +43,7 @@ Each stage owns its type, theory, modifiers, label, and stage-local options.
 ```python
 WorkflowSpec(
     stages=[
-        StageSpec(StageType.RELAX, Theory.PBE),
+        StageSpec(StageType.RELAX, Theory.R2SCAN),
         StageSpec(StageType.STATIC, Theory.HSE06),
         StageSpec(StageType.BAND_STRUCTURE, Theory.HSE06),
     ],
@@ -71,14 +71,14 @@ Current theory enum values are:
 - `hse06`
 - `r2scan`
 
-All three have implemented support. Since v2.0.0 (BMD standard version 3) r2SCAN is the BMD standard: atomate2 0.1.5 `MP24DoubleRelaxStaticMaker` unmodified, whose PBEsol pre-relaxation is recorded as a `pbesol` stage (`docs/r2scan-standard-spec.md`). PBE remains for the declared exceptions (phonons, Custom PBE DOS and band structure chains); until v1.11.0 r2SCAN was future intent only and PBE was the standard.
+All three have implemented support. Since v2.0.0 (BMD standard version 3) r2SCAN is the BMD standard: atomate2 0.1.5 `MP24DoubleRelaxStaticMaker` unmodified, whose PBEsol pre-relaxation is recorded as a `pbesol` stage (`docs/r2scan-standard-spec.md`). Since v3.0.0 (r2SCAN spec section 13, signed 1 Jan 2027) PBEsol is the single semi-local level of theory: the declared exceptions (phonons, Custom PBEsol DOS and band structure chains) run in PBEsol, and PBE is refused for new calculations (`retired_theory_for_new_calculations`, `backend/calculations/admission.py`) while its records stay readable. In v2.0.0 the exceptions ran in PBE; until v1.11.0 r2SCAN was future intent only and PBE was the standard.
 
 HSE06 support is stage-specific:
 
 - Geometry Optimisation: supported, with `PRECFOCK = Fast`
 - Static Energy: supported, with `PRECFOCK = Accurate` and hybrid-compatible smearing
 - Band Structure: supported through atomate2 HSE band primitives when preceded by HSE06 Static Energy
-- DOS: supported through atomate2 HSE uniform-mode primitives when preceded by HSE06 Static Energy (the Desired Output) or PBE Static Energy (Custom)
+- DOS: supported through atomate2 HSE uniform-mode primitives when preceded by HSE06 Static Energy (the Desired Output) or PBEsol Static Energy (Custom)
 
 ## Modifiers
 
@@ -87,7 +87,7 @@ Current modifiers are:
 - Spin Polarised
 - DFT+U
 - SOC
-- van der Waals correction (DFT-D3 or DFT-D3(BJ), PBE Relax/Static only)
+- van der Waals correction (DFT-D3 or DFT-D3(BJ)): records only; not applied to new calculations since v3.0.0 (PBE Relax/Static before)
 - Gamma-only
 - Ions-only
 
@@ -95,19 +95,19 @@ Modifiers are validated by stage and theory. They are not free-form INCAR fragme
 
 Important rules:
 
-- SOC is available for new calculations on PBE Static Energy stages and uses `vasp_ncl` with Custodian `auto_gamma` disabled.
+- SOC is available for new calculations on PBEsol Static Energy stages and uses `vasp_ncl` with Custodian `auto_gamma` disabled.
 - HSE06 + SOC remains structurally valid in the registry (so historical HSE06 Static, DOS and Band Structure + SOC records stay readable and executable), but is closed to new calculations by `backend.calculations.admission` (policy `bmd_compute.new_calculation_admission` v1). The admission check runs once, in `main.build_submission_state_from_structure`, after automatic treatments are resolved, so it covers Desired Output, Custom workflow JSON and legacy purpose/theory/modifiers requests on `/build-calculation`, `/prepare-remote` and `/submit`. It never runs when reading records, monitoring or loading results.
-- SOC and van der Waals correction may be combined on PBE Static Energy.
-- In BMD-managed Desired Output workflows Spin Polarised is applied automatically to every stage of every structure (SOC stages included, so they start from the pymatgen/Materials Project moments; phonon workflows stay non-magnetic), and DFT-D3(BJ) to PBE Relax/Static stages when zero-dimensional (molecular solid) or two-dimensional (layered) bonded connectivity is detected (see `methodology.md`).
+- In records before v3.0.0, SOC and van der Waals correction may be combined on PBE Static Energy.
+- In BMD-managed Desired Output workflows Spin Polarised is applied automatically to every stage of every structure (SOC stages included, so they start from the pymatgen/Materials Project moments; phonon workflows stay non-magnetic), and, before v3.0.0, DFT-D3(BJ) to PBE Relax/Static stages when zero-dimensional (molecular solid) or two-dimensional (layered) bonded connectivity is detected (see `methodology.md`).
 - A failed dimensionality observation makes managed Desired Output resolution fail closed before preview, preparation or submission because automatic DFT-D3(BJ) applicability is then unknown. Custom workflows remain user-managed and unaffected.
-- A stage that restarts from the previous fixed charge density (`ICHARG = 11`), or whose generator sizes `NBANDS` from the previous run (PBE and HSE06 DOS/Band Structure), must use the same SOC setting as that stage.
+- A stage that restarts from the previous fixed charge density (`ICHARG = 11`), or whose generator sizes `NBANDS` from the previous run (PBEsol and HSE06 DOS/Band Structure), must use the same SOC setting as that stage.
 - Historical HSE06 DOS + SOC keeps the automatic uniform Gamma mesh; with `ISYM = 0` VASP expands it over the full zone.
-- In BMD-managed Desired Output workflows SOC is applied automatically to every non-relaxation PBE stage when the heavy-element SOC policy triggers; relaxations remain non-SOC. SOC is omitted from HSE06 stages; the omission is recorded in `automatic_treatments.omitted_treatments` and shown as a red unsupported-combination warning before submission.
-- In BMD-managed Desired Output workflows DFT+U follows automatic policy `bmd_compute.dft_u` v1: the pinned pymatgen/Materials Project GGA+U oxide/fluoride rule (O or F is the most electronegative element and a Co, Cr, Fe, Mn, Mo, Ni, V or W is present) with the unchanged MP L/U/J/LDAUTYPE values. It is suppressed only when every charge-balanced pymatgen oxidation-state guess puts every triggering element at d0; with no guess the MP rule applies. It is placed on PBE Relax and PBE Static stages only (Static Energy: the PBE Static; Relaxed Structure: both PBE relaxations; DOS/Band Structure: the PBE relaxation, never the HSE06 stages). It does not change the spin decision and may coexist with SOC and D3 on PBE stages. Parameters are frozen at preparation and verified at run time.
+- In BMD-managed Desired Output workflows SOC is applied automatically to every non-relaxation semi-local or r2SCAN stage when the heavy-element SOC policy triggers; relaxations remain non-SOC. SOC is omitted from HSE06 stages; the omission is recorded in `automatic_treatments.omitted_treatments` and shown as a red unsupported-combination warning before submission.
+- In BMD-managed Desired Output workflows DFT+U follows automatic policy `bmd_compute.dft_u` v1: the pinned pymatgen/Materials Project GGA+U oxide/fluoride rule (O or F is the most electronegative element and a Co, Cr, Fe, Mn, Mo, Ni, V or W is present) with the unchanged MP L/U/J/LDAUTYPE values. It is suppressed only when every charge-balanced pymatgen oxidation-state guess puts every triggering element at d0; with no guess the MP rule applies. Before v3.0.0 it was placed on PBE Relax and PBE Static stages only; no stage of a new calculation receives it (r2SCAN spec section 13, question A4) (Static Energy: the PBE Static; Relaxed Structure: both PBE relaxations; DOS/Band Structure: the PBE relaxation, never the HSE06 stages). It does not change the spin decision and may coexist with SOC and D3 on PBE stages. Parameters are frozen at preparation and verified at run time.
 - A stage that restarts from the previous fixed charge density (`ICHARG = 11`) must use the same DFT+U setting as that stage.
 - In Custom workflows DFT+U is explicit and is applied only when selected; it is never added or removed automatically.
 - Spin polarization is supported where the stage registry allows it.
-- Ions-only is a PBE relax-stage compatibility modifier.
+- Ions-only is a PBEsol relax-stage compatibility modifier (PBE in records).
 
 ## Registry And Capability Model
 
@@ -128,7 +128,7 @@ The registry should not generate INCAR or KPOINTS settings.
 
 `backend/calculations/theory_policy.py` owns centralized theory/stage INCAR amendments.
 
-HSE06 policy is applied by theory plus calculation stage. This avoids workflow-builder special cases and lets mixed workflows such as PBE relax -> HSE06 static -> HSE06 band structure stay stage-local.
+HSE06 policy is applied by theory plus calculation stage. This avoids workflow-builder special cases and lets mixed workflows such as r2SCAN relax -> HSE06 static -> HSE06 band structure stay stage-local.
 
 Current HSE06 functional policy includes:
 
@@ -188,7 +188,7 @@ The default was `NCORE = 8` until it was reduced to 4 as a reliability correctio
 
 Generated inputs are pre-submission policy previews. They show the INCAR, KPOINTS, POSCAR, POTCAR symbols, and SLURM/script policy bmd-compute intends to use before remote preparation.
 
-Previews are generated for every stage from the submitted structure, without any previous-stage output. At runtime, stage 2 onwards is generated from the stage before it: its relaxed structure, its final magnetic moments (spin-polarised stages without SOC), k-points and band paths regenerated for the relaxed cell, `NBANDS` derived from it, the HSE06 DOS `SIGMA` that follows its band gap, and, for PBE DOS/Band Structure, its charge density. These are expected differences, not methodology deviations; see `methodology.md` section 7.
+Previews are generated for every stage from the submitted structure, without any previous-stage output. At runtime, stage 2 onwards is generated from the stage before it: its relaxed structure, its final magnetic moments (spin-polarised stages without SOC), k-points and band paths regenerated for the relaxed cell, `NBANDS` derived from it, the HSE06 DOS `SIGMA` that follows its band gap, and, for PBEsol DOS/Band Structure, its charge density. These are expected differences, not methodology deviations; see `methodology.md` section 7.
 
 Preview generation and remote execution should share the same stage builders for policy-sensitive inputs. New modifiers and theory amendments should include tests comparing preview and reconstructed execution paths.
 
@@ -240,14 +240,14 @@ Supported now:
 
 - the browser Desired Outputs: Relaxed Energy, Relaxed structure, Electronic density of states, Electronic band structure and Phonons, plus the legacy Energy only identifier kept for the machine API, bmd-run and historical records (see `methodology.md`)
 - the r2SCAN standard (PBEsol pre-relaxation -> r2SCAN relaxation -> r2SCAN static), on MP24's POTCARs
-- Custom PBE relax/static/relax-static/double-relax/DOS/band-structure workflows
+- Custom PBEsol relax/static/relax-static/double-relax/DOS/band-structure workflows (PBE until v3.0.0)
 - HSE06 relax/static/relax-static stages and workflows
-- HSE06 DOS after PBE or HSE06 Static Energy, and HSE06 band structure after HSE06 Static Energy; the Desired Outputs run them on the r2SCAN geometry with MP24's POTCARs
-- Spin Polarised, DFT-D3/DFT-D3(BJ), SOC and DFT+U, applied automatically in Desired Output workflows and by selection in Custom workflows
+- HSE06 DOS after PBEsol or HSE06 Static Energy, and HSE06 band structure after HSE06 Static Energy; the Desired Outputs run them on the r2SCAN geometry with MP24's POTCARs
+- Spin Polarised and SOC, applied automatically in Desired Output workflows and by selection in Custom workflows (DFT-D3/DFT-D3(BJ) and DFT+U in records before v3.0.0)
 
 Not part of v1 (deliberately unsupported, or post-v1 candidates rather than commitments):
 
-- SOC relaxation and PBE DOS/Band Structure + SOC
+- SOC relaxation and semi-local DOS/Band Structure + SOC
 - HSE06 + SOC for new calculations (historical records remain readable)
 - Dielectric/optics
 - GW

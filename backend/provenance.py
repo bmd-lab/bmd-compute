@@ -247,6 +247,18 @@ def stage_order_provenance(workflow_spec: dict) -> list[dict]:
     ]
 
 
+def _is_r2scan_standard_job(stage: dict) -> bool:
+    """Whether a recorded stage is a job of the r2SCAN standard (atomate2's handlers)."""
+
+    from backend.calculations.models import StageSpec
+    from backend.calculations.r2scan_standard import implicit_job
+
+    try:
+        return implicit_job(StageSpec.from_dict(stage)) is not None
+    except (TypeError, ValueError):
+        return False
+
+
 def stage_custodian_provenance(workflow_spec: dict) -> dict:
     stages = workflow_spec.get("stages") if isinstance(workflow_spec, dict) else []
     if not isinstance(stages, list):
@@ -259,6 +271,7 @@ def stage_custodian_provenance(workflow_spec: dict) -> dict:
                 **resolved_custodian_policy(
                     stage.get("stage_type"),
                     stage.get("theory"),
+                    standard_job=_is_r2scan_standard_job(stage),
                 ),
             }
             for index, stage in enumerate(stages, start=1)

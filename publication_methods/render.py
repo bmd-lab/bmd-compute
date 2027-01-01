@@ -103,7 +103,7 @@ def _close(value: Any, target: float) -> bool:
 
 
 def functional(stage: dict) -> str | None:
-    """The exchange-correlation functional VASP executed: ``pbe``, ``r2scan``, ``hse06`` or None."""
+    """The exchange-correlation functional VASP executed: ``pbe``, ``pbesol``, ``r2scan``, ``hse06`` or None."""
 
     if _setting(stage, "LHFCALC") is True:
         if _close(_setting(stage, "HFSCREEN"), 0.2) and _close(_setting(stage, "AEXX"), 0.25):
@@ -116,7 +116,8 @@ def functional(stage: dict) -> str | None:
     titles = " ".join(p.get("titel", "") for p in (stage.get("vasp") or {}).get("potcars") or [])
     if gga in ("PE", "PBE") or (gga == "--" and "PAW_PBE" in titles):
         return "pbe"
-    # The PBEsol pre-relaxation of the r2SCAN standard (MP24PreRelaxMaker).
+    # PBEsol: the pre-relaxation of the r2SCAN standard (MP24PreRelaxMaker) and, since 1 January 2027,
+    # BMD's single semi-local level of theory (phonons, Custom stages; spec section 13).
     if gga == "PS":
         return "pbesol"
     return None
@@ -526,6 +527,17 @@ def _bmd_standard_version(submission_spec: dict | None) -> int:
     return version if isinstance(version, int) and not isinstance(version, bool) else 0
 
 
+def is_standard_pre_relax(executed: list[dict], position: int) -> bool:
+    """Whether executed stage ``position`` is the r2SCAN standard's PBEsol pre-relaxation: a PBEsol
+    relaxation directly followed by an r2SCAN relaxation (``r2scan_standard.is_pre_relax_position``).
+    Any other PBEsol stage (phonons, Custom) is PBEsol in its own right, not part of the standard."""
+
+    stage = executed[position]
+    following = executed[position + 1] if position + 1 < len(executed) else None
+    return (stage.get("stage_type") == "relax" and functional(stage) == "pbesol" and following is not None
+            and following.get("stage_type") == "relax" and functional(following) == "r2scan")
+
+
 def _r2scan_standard_sentence(executed: list[dict], versions: dict, citations: Citations, notes: list[str]) -> str:
     """The r2SCAN standard in the wording of r2SCAN spec section 2.5 (a), with the versions the run recorded.
 
@@ -541,7 +553,8 @@ def _r2scan_standard_sentence(executed: list[dict], versions: dict, citations: C
                 + (f"atomate2 {atomate2} " if atomate2 else "atomate2 ") + "MP24DoubleRelaxStaticMaker, "
                 + (f"pymatgen-core {core} " if core else "pymatgen-core ") + "MP24RelaxSet/MP24StaticSet)"
                 + citations.cite(method_references("mp_r2scan_input_set")["cite"]))
-    others = [s for s in executed if functional(s) not in ("r2scan", "pbesol")]
+    others = [s for i, s in enumerate(executed)
+              if functional(s) != "r2scan" and not is_standard_pre_relax(executed, i)]
     if not others:
         return f"The calculations used r²SCAN with {workflow}, unmodified, applied consistently to every calculation."
     kinds = _join(sorted({f"{FUNCTIONAL_SHORT.get(functional(s), 'other')} {STAGE_NOUNS[s['stage_type']]}"

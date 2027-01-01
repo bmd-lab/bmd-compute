@@ -208,7 +208,7 @@ def test_hse06_soc_is_structurally_valid_but_not_admissible(stage_type):
 def test_admission_rejects_any_hse06_soc_stage_and_names_it():
     workflow = WorkflowSpec(
         [
-            StageSpec(StageType.RELAX, Theory.PBE),
+            StageSpec(StageType.RELAX, Theory.R2SCAN),
             StageSpec(StageType.STATIC, Theory.HSE06, {Modifier.SOC}),
             StageSpec(StageType.DOS, Theory.HSE06, {Modifier.SOC}),
         ]
@@ -223,34 +223,65 @@ def test_admission_rejects_any_hse06_soc_stage_and_names_it():
     assert raised.value.diagnostic == {
         "code": HSE06_SOC_NOT_SUPPORTED_CODE,
         "policy_id": ADMISSION_POLICY_ID,
-        "policy_version": 1,
+        "policy_version": 2,  # 1 until the PBEsol base (r2SCAN spec section 13)
         "stage_indices": [2, 3],
     }
+
+
+def test_admission_refuses_pbe_for_new_calculations_and_names_the_stages():
+    # r2SCAN spec section 13.3: PBE stays structurally valid (its records are read
+    # through the registry) and is refused for new calculations only.
+    from backend.calculations.admission import RETIRED_THEORY_CODE
+
+    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE), StageSpec(StageType.DOS, Theory.PBE)])
+    validate_workflow_spec(workflow)
+    with pytest.raises(CalculationValidationError) as raised:
+        require_admissible_new_calculation(workflow)
+    assert raised.value.diagnostic["code"] == RETIRED_THEORY_CODE
+    assert raised.value.diagnostic["stage_indices"] == [1, 2]
+    assert "PBEsol" in raised.value.message and "remain readable" in raised.value.message
+
+
+def test_the_hse06_soc_check_names_only_hse06_soc_stages():
+    # A retired PBE stage is not an HSE06 + SOC stage: the HSE06 + SOC refusal
+    # names only the stage that has that combination (retired theories have their
+    # own refusal, above).
+    from backend.calculations.admission import inadmissible_stage_indices
+
+    workflow = WorkflowSpec(
+        [
+            StageSpec(StageType.RELAX, Theory.PBE),
+            StageSpec(StageType.STATIC, Theory.HSE06, {Modifier.SOC}),
+        ]
+    )
+    assert inadmissible_stage_indices(workflow) == (2,)
+    assert stage_is_admissible_for_new_calculation(workflow.stages[0]) is False
 
 
 @pytest.mark.parametrize(
     "workflow",
     [
-        WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE, {Modifier.SOC})]),
-        WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE, {Modifier.SOC, Modifier.SPIN_POLARIZED})]),
+        WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBESOL, {Modifier.SOC})]),
+        WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBESOL, {Modifier.SOC, Modifier.SPIN_POLARIZED})]),
         WorkflowSpec([StageSpec(StageType.STATIC, Theory.HSE06)]),
         WorkflowSpec([StageSpec(StageType.STATIC, Theory.HSE06, {Modifier.SPIN_POLARIZED})]),
         WorkflowSpec(
             [
-                StageSpec(StageType.RELAX, Theory.PBE),
+                StageSpec(StageType.RELAX, Theory.R2SCAN),
                 StageSpec(StageType.STATIC, Theory.HSE06),
                 StageSpec(StageType.BAND_STRUCTURE, Theory.HSE06),
             ]
         ),
         WorkflowSpec(
             [
-                StageSpec(StageType.STATIC, Theory.PBE),
-                StageSpec(StageType.DOS, Theory.PBE),
+                StageSpec(StageType.STATIC, Theory.PBESOL),
+                StageSpec(StageType.DOS, Theory.PBESOL),
             ]
         ),
     ],
 )
-def test_admission_keeps_pbe_soc_and_hse06_without_soc(workflow):
+def test_admission_keeps_pbesol_soc_and_hse06_without_soc(workflow):
+    # PBEsol from r2SCAN spec section 13 (v2.0.0: PBE).
     assert require_admissible_new_calculation(workflow) == validate_workflow_spec(workflow)
 
 
@@ -350,10 +381,13 @@ def test_legacy_purpose_fields_meet_decision_d1():
     # The legacy purpose/theory fields name a Custom workflow, so a lone PBE
     # SOC static is refused as in the stage JSON (decision D1). v1.11.0 built
     # it (this was the second case of the test above).
-    response = build(purpose="static", theory="pbe", modifiers=["soc"])
-
+    # Since the PBEsol base (r2SCAN spec section 13) PBE itself is refused first.
+    response = build(purpose="static", theory="pbesol", modifiers=["soc"])
     assert response.status_code == 400
     assert response.context["calculation_error"]["diagnostic"]["code"] == "custom_pbe_stage_without_pbe_analysis"
+    response = build(purpose="static", theory="pbe", modifiers=["soc"])
+    assert response.status_code == 400
+    assert response.context["calculation_error"]["diagnostic"]["code"] == "retired_theory_for_new_calculations"
 
 
 def test_pbe_soc_static_prepares_through_the_remote_boundary(monkeypatch):

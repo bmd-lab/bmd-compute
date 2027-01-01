@@ -109,6 +109,21 @@ def test_the_public_table_names_only_reference_systems(rows):
     assert "/bmd" not in text
 
 
+@pytest.fixture
+def admit_pbe(monkeypatch):
+    """Admit the PBE chain the calibration covers (retired for new calculations).
+
+    r2SCAN spec section 13 (v3.0.0): the calibration is PBE's, and PBE is
+    retired, so no new plan reaches a calibrated stage; the page's coverage
+    marking is tested on the PBE chain, admitted here only.
+    """
+
+    from backend.calculations import admission
+
+    monkeypatch.setattr(admission, "require_current_theories", lambda workflow: workflow)
+
+
+@pytest.mark.usefixtures("admit_pbe")
 @pytest.mark.parametrize(
     ("structure", "workflow", "memory_gb", "coverage"),
     [
@@ -119,7 +134,9 @@ def test_the_public_table_names_only_reference_systems(rows):
         # Si was "calibrated"). The calibrated page is now the phonons with
         # memory set by hand (manual fields do not count; under the tests'
         # synthetic cutoff the automatic phonon memory is extrapolated).
-        (SI_POSCAR, "phonons", "64", "calibrated"),
+        # r2SCAN spec section 13: the phonons are PBEsol, not calibrated, so
+        # no Desired Output page is calibrated any more (v2.0.0: "calibrated").
+        (SI_POSCAR, "phonons", "64", "extrapolated"),
         (SI_POSCAR, PBE_STATIC, "", "extrapolated"),
         (SI40_POSCAR, PBE_STATIC, "", "extrapolated"),
         (SI_POSCAR, "electronic_dos", "", "fallback"),
@@ -133,6 +150,7 @@ def test_the_page_marks_how_far_the_resources_rest_on_measurements(structure, wo
     assert context["selected_resources"]["coverage"] == coverage
 
 
+@pytest.mark.usefixtures("admit_pbe")
 def test_the_coverage_line_is_rendered_for_automatic_resources():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")

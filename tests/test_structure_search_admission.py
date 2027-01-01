@@ -193,7 +193,7 @@ def test_kresol_of_the_kspacing_steps_is_not_limited(kresol):
 def test_scope_record():
     record = admission.admission_scope_record()
     # Admission v5: no composition-level treatments (v4 applied resolve_composition_treatments).
-    assert record["policy_version"] == admission.ADMISSION_POLICY_VERSION == 5
+    assert record["policy_version"] == admission.ADMISSION_POLICY_VERSION == 6
     assert record["external_pressure_gpa"] == 0.0
     assert record["spin_polarized"] is False
     assert record["composition_screens"] == []

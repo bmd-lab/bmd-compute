@@ -130,12 +130,14 @@ def test_the_ladder_follows_the_plan_incars_and_names_no_fixed_functional(plan):
     ladder = methods["paragraphs"][1]
     assert "Each candidate was relaxed in 4 steps" in ladder and "VASP 6.4.1" in ladder
     assert "Steps 4 and 5 used the r²SCAN meta-generalised-gradient approximation" in ladder
-    # PBEsol (GGA = PS, steps 1-3) is named from r2SCAN spec PR 7, its reference pending
-    # (PR 6 named no functional for those steps and said so in a note).
-    assert "Steps 1, 2 and 3 used the PBEsol generalised-gradient approximation." in ladder
+    # PBEsol (GGA = PS, steps 1-3) is named from r2SCAN spec PR 7 and cited since its
+    # reference was verified (r2SCAN spec section 13; until then pending; PR 6 named no
+    # functional for those steps and said so in a note).
+    assert "Steps 1, 2 and 3 used the PBEsol generalised-gradient approximation [" in ladder
     assert "The exchange–correlation functional of a search step could not be identified from the plan." \
         not in methods["notes"]
-    assert any("PBEsol (Perdew, Ruzsinszky" in n and "pending" in n for n in methods["notes"])
+    assert not any("PBEsol (Perdew, Ruzsinszky" in n for n in methods["notes"])
+    assert "perdew2008_pbesol" in {r["key"] for r in methods["references"]}
     assert "U_eff" not in ladder
     assert "Methfessel–Paxton smearing of order 1 and width 0.1 eV [" in ladder
     assert "Step 5 was a single point with a plane-wave cutoff of 680 eV" in ladder

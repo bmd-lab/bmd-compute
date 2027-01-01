@@ -58,8 +58,8 @@ RESULT_FILES = {
     "doscar": "DOSCAR",
     "kpoints": "KPOINTS",
     **PHONON_RESULT_FILES,
-    # Optional: the preceding PBE static's OUTCAR, for the Fermi reference of a
-    # non-self-consistent PBE band structure.
+    # Optional: the preceding PBEsol (or, in earlier records, PBE) static's OUTCAR, for the Fermi reference of a
+    # non-self-consistent semi-local band structure.
     PRECEDING_STATIC_OUTCAR_KEY: "OUTCAR",
     # Optional: vasprun.xml of the final Geometry Optimisation stage when it is
     # not the reported stage, for the cell-convergence diagnostic.
@@ -339,7 +339,11 @@ def results_location_from_submission_spec(submission_spec: dict | None) -> dict:
 
 
 def preceding_static_outcar_path(run_dir: str, workflow_spec) -> str | None:
-    """The OUTCAR of the static before a final PBE (non-self-consistent) band structure."""
+    """The OUTCAR of the static before a final semi-local (non-self-consistent) band structure.
+
+    PBEsol since the PBEsol amendment (r2SCAN spec section 13.2); PBE in
+    records of earlier runs.
+    """
 
     stages = list(getattr(workflow_spec, "stages", None) or ())
     if len(stages) < 2:
@@ -347,7 +351,7 @@ def preceding_static_outcar_path(run_dir: str, workflow_spec) -> str | None:
     final, previous = stages[-1], stages[-2]
     if (
         getattr(final.stage_type, "value", None) != "band_structure"
-        or getattr(final.theory, "value", None) != "pbe"
+        or getattr(final.theory, "value", None) not in ("pbe", "pbesol")
         or getattr(previous.stage_type, "value", None) != "static"
     ):
         return None

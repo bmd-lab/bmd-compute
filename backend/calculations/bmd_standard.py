@@ -13,12 +13,15 @@ switch over") the standard's geometry and energy are atomate2 0.1.5's
 r2SCAN static, at MP24's ENCUT of 680 eV and ``KSPACING`` from the previous
 job's band gap (``backend.calculations.r2scan_standard``). No +U and no
 dispersion correction. The version is recorded for provenance only.
-Declared exceptions, which keep their own PBE or HSE06 settings apart from
-section 1: phonons (wholly PBE, on the MP24 POTCARs, ``_h`` lanthanide
-compounds refused); the HSE06 electronic structure (HSE06 settings on the
-r2SCAN standard's geometry and POTCARs, r2SCAN spec PR 7; v1.11.0 ran it on
-a PBE geometry); Custom PBE DOS and band structure and their PBE precursors; the structure search's screening steps 1-2 (separately
-versioned). Section 2 below governs only those PBE stages.
+Declared exceptions, which keep their own semi-local (PBEsol) or HSE06
+settings apart from section 1: phonons (wholly PBEsol, on the MP24 POTCARs,
+``_h`` lanthanide compounds refused); the HSE06 electronic structure (HSE06
+settings on the r2SCAN standard's geometry and POTCARs, r2SCAN spec PR 7;
+v1.11.0 ran it on a PBE geometry); Custom PBEsol DOS and band structure and
+their PBEsol precursors; the structure search's screening steps 1-2
+(separately versioned). Section 2 below governs only those semi-local stages.
+PBEsol replaced PBE in the exceptions with the PBEsol amendment (r2SCAN spec
+section 13, signed by Lee Burton 1 Jan 2027); v2.0.0 ran them in PBE.
 
 This module owns three things:
 
@@ -41,9 +44,9 @@ This module owns three things:
    large box, or the Gamma-only modifier) BMD itself sets ISMEAR = 0 and keeps
    the stage's SIGMA (0.05 eV for the Static Energy): the same values pymatgen
    used to substitute silently, now a declared, recorded BMD rule. The same
-   rule as the PBE band structure's explicit ISMEAR = 0 (``hse_band_sigma`` and
+   rule as the semi-local band structure's explicit ISMEAR = 0 (``hse_band_sigma`` and
    ``test_smearing_consistency``). Version 2 (25 Dec 2026) applies it also to
-   the PBE Density of States, which restarts from the static with its
+   the semi-local Density of States, which restarts from the static with its
    smearing (``backend.calculations.dos_smearing``); generated inputs are
    unchanged, only who sets them.
 3. **Inherited defaults**: values that BMD's generated inputs take from
@@ -75,6 +78,10 @@ BMD_STANDARD_ID = "bmd_compute.bmd_standard"
 # declared PBE exceptions, and the common settings of section 1 (28 Dec 2026)
 # on every stage. Version 3 is first released in v2.0.0, so the common
 # settings join it rather than make a version 4. v1.11.0 reproduces version 2.
+# Still version 3 after the PBEsol amendment (r2SCAN spec section 13, decision
+# A3): the r2SCAN standard is unchanged; its declared exceptions move from PBE
+# to PBEsol, recorded by their own versions (phonon workflow 4, method
+# considerations 10) and by each stage's theory.
 BMD_STANDARD_VERSION = 3
 
 # --------------------------------------------------------------------------
@@ -142,7 +149,9 @@ INHERITED_DEFAULTS: Mapping[str, Mapping[str, Any]] = {
     },
     "pbe_dos_reciprocal_density": {
         "value": 100,
-        "applies_to": "PBE Density of States k-points (uniform mode, pymatgen reciprocal density)",
+        # The key name is stored in records, so it keeps "pbe"; the stage is
+        # PBEsol since r2SCAN spec section 13.2.
+        "applies_to": "semi-local (PBEsol) Density of States k-points (uniform mode, pymatgen reciprocal density)",
         "source": "atomate2 NonSCFSetGenerator.reciprocal_density",
     },
     # The r2SCAN standard (version 3): every value of MP24's sets is inherited;
@@ -245,7 +254,7 @@ def static_smearing_record() -> dict[str, Any]:
         },
         "applies_to": (
             "every semilocal (PBE-family) Static Energy, final and preparatory, and the "
-            "PBE Density of States, which keeps the preceding static's smearing"
+            "semi-local Density of States, which keeps the preceding static's smearing"
         ),
         "lab_decision": dict(STATIC_SMEARING_DECISION),
     }
@@ -255,7 +264,7 @@ def static_smearing_record() -> dict[str, Any]:
 # because that module imports pymatgen and the standard is also described by
 # the dependency-free capability producer. tests/test_bmd_standard.py keeps
 # the two equal.
-METHOD_CONSIDERATIONS_POLICY_VERSION = 9
+METHOD_CONSIDERATIONS_POLICY_VERSION = 10
 
 
 def sub_rules() -> dict[str, dict[str, Any]]:
@@ -321,12 +330,19 @@ def standard_record() -> dict[str, Any]:
 
 
 DECLARED_EXCEPTIONS = {
-    "phonons": "wholly PBE (relaxation and forces) on the MP24 POTCARs; _h lanthanide compounds refused; spec section 3",
+    "phonons": (
+        "wholly PBEsol (relaxation and forces; phonon workflow 4) on the MP24 POTCARs; _h lanthanide "
+        "compounds refused; spec sections 3 and 13.1"
+    ),
     "hse06_electronic_structure": (
         "HSE06 DOS and band structure (\"HSE06 unchanged\", spec section 3) on the r2SCAN standard's "
         "geometry and MP24 POTCARs"
     ),
-    "custom_pbe_dos_band": "Custom PBE DOS and band structure and their PBE precursors (decision D1)",
+    # The key keeps its v2.0.0 name; the chains are PBEsol since spec section 13.2.
+    "custom_pbe_dos_band": (
+        "Custom PBEsol DOS and band structure and their PBEsol precursors, on the MP24 POTCARs "
+        "(decision D1; spec section 13.2)"
+    ),
     "structure_search_screening": (
         "search ladder steps 1-2: the USPEX manual's INCARs and early cutoff (6 Nov 2026, Q-D1), "
         "separately versioned (structure_search_incar)"

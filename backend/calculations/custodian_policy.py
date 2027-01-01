@@ -9,8 +9,11 @@ BMD_CUSTODIAN_POLICY_ID = "bmd_compute.vasp"
 # Version 2 (r2SCAN spec PR 4, section 4.5): the r2SCAN standard's jobs
 # (PBEsol pre-relax, r2SCAN relax and static) run atomate2 0.1.5's default
 # handlers, LargeSigmaHandler included; only FrozenJobErrorHandler stays
-# excluded. The LargeSigmaHandler exclusions below stay with the PBE
-# relaxations and phonon forces of the declared PBE exception.
+# excluded. The LargeSigmaHandler exclusions below stay with the relaxations
+# and phonon forces of the declared exceptions, PBEsol since the PBEsol
+# amendment (r2SCAN spec section 13.1; v2.0.0: PBE). Whether a stage is one of
+# the standard's jobs is its job identity (``r2scan_standard.implicit_job``),
+# not its theory: a PBEsol stage is the standard's pre-relax only when marked.
 BMD_CUSTODIAN_POLICY_VERSION = 2
 BMD_CUSTODIAN_POLICY_RATIONALE = (
     "Output-file inactivity alone is not sufficient evidence for BMD to "
@@ -27,9 +30,9 @@ PHONON_FORCE_HANDLER_EXCLUSIONS = (LARGE_SIGMA_HANDLER,)
 # smearing as the phonon displacement forces that may consume it, and a
 # run-time SIGMA would make the relaxation methodology depend on Custodian.
 RELAX_HANDLER_EXCLUSIONS = (LARGE_SIGMA_HANDLER,)
-# Theories of the r2SCAN standard's jobs (policy 2): no exclusion beyond
-# FrozenJobErrorHandler.
-R2SCAN_STANDARD_THEORIES = frozenset({"r2scan", "pbesol"})
+# r2SCAN stages are always jobs of the r2SCAN standard (policy 2): no
+# exclusion beyond FrozenJobErrorHandler.
+R2SCAN_STANDARD_THEORIES = frozenset({"r2scan"})
 HSE_BAND_STRUCTURE_CUSTODIAN_ERROR_EXCLUSIONS = ("auto_nbands",)
 
 # BMD Compute v1 unsuccessful-stage policy. atomate2 decides, from its task
@@ -103,11 +106,15 @@ def hse_band_structure_run_vasp_kwargs() -> dict:
     }
 
 
-def handler_exclusions_for_stage(stage_type, theory=None) -> tuple[str, ...]:
-    """Whole Custodian handlers a stage does not run (beyond FrozenJobErrorHandler)."""
+def handler_exclusions_for_stage(stage_type, theory=None, *, standard_job: bool = False) -> tuple[str, ...]:
+    """Whole Custodian handlers a stage does not run (beyond FrozenJobErrorHandler).
+
+    ``standard_job`` is True for a job of the r2SCAN standard
+    (``r2scan_standard.implicit_job``), which runs atomate2's defaults.
+    """
 
     # bmd-criterion: none - selects which Custodian handlers run (run settings); Custodian, not BMD, judges the run
-    if theory is not None and _enum_value(theory) in R2SCAN_STANDARD_THEORIES:
+    if standard_job or (theory is not None and _enum_value(theory) in R2SCAN_STANDARD_THEORIES):
         return ()
     if _enum_value(stage_type) == "phonon_forces":
         return PHONON_FORCE_HANDLER_EXCLUSIONS
@@ -143,11 +150,11 @@ def vasp_error_exclusions_for_stage(stage_type, theory) -> tuple[str, ...]:
     return ()
 
 
-def resolved_custodian_policy(stage_type, theory) -> dict:
+def resolved_custodian_policy(stage_type, theory, *, standard_job: bool = False) -> dict:
     """Describe the JSON-safe policy used for one executable VASP stage."""
 
     exclusions = vasp_error_exclusions_for_stage(stage_type, theory)
-    handler_exclusions = handler_exclusions_for_stage(stage_type, theory)
+    handler_exclusions = handler_exclusions_for_stage(stage_type, theory, standard_job=standard_job)
     handlers = bmd_custodian_handlers(excluded_vasp_errors=exclusions, excluded_handlers=handler_exclusions)
 
     return {

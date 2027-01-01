@@ -635,10 +635,11 @@ def test_relaxed_structure_keeps_relaxations_non_soc_and_reports_it():
 
 
 def test_custom_workflow_is_not_given_automatic_soc():
-    # Decision D1: a Custom PBE static must precede a PBE DOS (v1.11.0: a lone
+    # Decision D1: a Custom PBEsol static must precede a PBEsol DOS (PBE until
+    # v3.0.0, now a retired theory; v1.11.0: a lone
     # Custom PBE static, now refused).
     workflow = WorkflowSpec(
-        [StageSpec(StageType.STATIC, Theory.PBE), StageSpec(StageType.DOS, Theory.PBE)],
+        [StageSpec(StageType.STATIC, Theory.PBESOL), StageSpec(StageType.DOS, Theory.PBESOL)],
         recipe="custom",
     )
     response = build_route(BI_POSCAR, workflow="custom", workflow_spec=workflow)
@@ -855,7 +856,7 @@ def test_soc_charge_density_cannot_feed_a_non_soc_icharg11_stage(terminal):
     "workflow",
     [
         # Non-SOC fixed-density chain is unchanged.
-        WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE), StageSpec(StageType.DOS, Theory.PBE)]),
+        WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBESOL), StageSpec(StageType.DOS, Theory.PBESOL)]),
         # Static -> Static+SOC shares only the structure.
         WorkflowSpec(
             [StageSpec(StageType.STATIC, Theory.PBE), StageSpec(StageType.STATIC, Theory.PBE, {Modifier.SOC})]

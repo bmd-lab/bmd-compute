@@ -200,7 +200,8 @@ def test_simulated_si_phonon_run_produces_force_constants_and_frequencies(tmp_pa
         assert settings["LREAL"] is False
         assert settings["ISPIN"] == 1
         assert "NCORE" not in settings
-        assert "GGA" not in settings
+        # PBEsol phonons (r2SCAN spec section 13; v2.0.0: PBE, no GGA tag).
+        assert str(settings["GGA"]).upper() == "PS"
         assert "IVDW" not in settings
 
     # Phonopy force constants and frequencies.

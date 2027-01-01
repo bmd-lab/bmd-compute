@@ -621,10 +621,11 @@ def test_existing_desired_outputs_keep_their_stages():
         ("static", "hse06"),
         ("band_structure", "hse06"),
     ]
+    # r2SCAN spec section 13 (v2.0.0: PBE relax, PBE relax, PBE phonon forces).
     assert _pairs(desired_output_workflow_spec("phonons")) == [
-        ("relax", "pbe"),
-        ("relax", "pbe"),
-        ("phonon_forces", "pbe"),
+        ("relax", "pbesol"),
+        ("relax", "pbesol"),
+        ("phonon_forces", "pbesol"),
     ]
     for name in PRE_EXISTING_DESIRED_OUTPUTS:
         assert desired_output_from_workflow_spec(desired_output_workflow_spec(name)) == name

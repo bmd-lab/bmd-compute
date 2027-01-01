@@ -1176,6 +1176,15 @@ electronic structure. PBEsol is the single semi-local base level of theory.
   set).
 - `PHONON_WORKFLOW_VERSION` 3 → 4. Phonon records of versions 1–3 (PBE)
   stay readable; v2.0.0 rebuilds them.
+- *Note, 1 Jan 2027:* automatic D3(BJ) no longer reaches the phonon
+  workflow: section 4.2 applies to PBEsol phonons (supervisor, 1 Jan 2027,
+  applying signed text; Lee informed). Section 4.2 makes the standard one
+  flat method with no dispersion correction of any kind; the D3(BJ) rule
+  survived only for PBE runs, which section 13.3 closes to new
+  calculations, and D3(BJ) on PBEsol would be a new treatment (its own
+  damping parameters and citation) that nothing signed covers. Phonons of
+  layered and molecular solids therefore lose D3, and the website shows
+  the dispersion limitation on their plans.
 - **Precedent, checked from the primary source.** Petretto, Dwaraknath,
   P. C. Miranda, Winston, Giantomassi, van Setten, Gonze, Persson, Hautier and
   Rignanese, "High-throughput density-functional perturbation theory

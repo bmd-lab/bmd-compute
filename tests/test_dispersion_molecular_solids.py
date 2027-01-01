@@ -245,10 +245,11 @@ def test_molecular_components_are_whole_molecules():
 
 # --- considerations ---------------------------------------------------------
 
-def test_policy_version_is_9_and_keeps_the_v7_zero_dimensional_rule():
+def test_policy_version_is_10_and_keeps_the_v7_zero_dimensional_rule():
     # v7 added the 0D rule; v8 made spin always on; v9 (r2SCAN switch) limits
-    # D3 to PBE relax/static stages (v1.11.0: policy 8).
-    assert POLICY_VERSION == 9
+    # D3 to PBE relax/static stages; v10 (PBEsol base) applies D3 to no stage
+    # (v2.0.0: policy 9; v1.11.0: policy 8).
+    assert POLICY_VERSION == 10
 
 
 @pytest.mark.parametrize(
@@ -284,8 +285,9 @@ def test_zero_dimensional_consideration_records_trigger_references_and_limitatio
     assert trigger["method"]["id"] == "pymatgen.crystalnn_larsen_dimensionality"
     assert "molecular solid" in consideration.reason
     assert "Consider enabling a dispersion correction" in consideration.reason
-    # policy 9: version bump, the 0D rule is unchanged (v1.11.0: 8).
-    assert consideration.policy_source["policy_version"] == 9
+    # policies 9 and 10: version bumps, the 0D rule is unchanged (v2.0.0: 9;
+    # v1.11.0: 8).
+    assert consideration.policy_source["policy_version"] == 10
     assert consideration.policy_source["rule_id"] == (
         DISPERSION_ZERO_DIMENSIONAL_CONNECTIVITY_CONSIDERATION_ID
     )

@@ -48,6 +48,12 @@ from test_automatic_dft_u import (
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 # The Custom PBE DOS chain (decision D1): atomate2's POTCAR table throughout.
+# PBE is retired for new calculations (r2SCAN spec section 13), so it is read
+# here as a record, through the submission-record path; the Custom PBEsol DOS
+# chain that replaces it is on the MP24 table (decision A1).
+PBESOL_DOS_CHAIN = WorkflowSpec(
+    [*protocol_relaxation_stages(Theory.PBESOL), StageSpec(StageType.STATIC, Theory.PBESOL), StageSpec(StageType.DOS, Theory.PBESOL)]
+)
 PBE_DOS_CHAIN = WorkflowSpec(
     [*protocol_relaxation_stages(Theory.PBE), StageSpec(StageType.STATIC, Theory.PBE), StageSpec(StageType.DOS, Theory.PBE)]
 )
@@ -94,6 +100,10 @@ def generator_symbols(structure: Structure, desired_output: str | WorkflowSpec =
 
 
 def submission_potcar(structure: Structure, desired_output: str | WorkflowSpec = "energy_only") -> dict:
+    return submission_record(structure, desired_output)["potcar"]
+
+
+def submission_record(structure: Structure, desired_output: str | WorkflowSpec = "energy_only") -> dict:
     flow_spec = {
         "workflow_spec": planned(structure, _workflow(desired_output)).to_dict(),
         "potcar_functional": "PBE_64",
@@ -101,8 +111,7 @@ def submission_potcar(structure: Structure, desired_output: str | WorkflowSpec =
         "incar": {},
         "structure": {"type": "pasted_text", "format": "poscar", "text": poscar_text(structure)},
     }
-    spec = create_submission_spec(flow_spec, structure=structure, timestamp="20260929-120000", env={})
-    return spec["potcar"]
+    return create_submission_spec(flow_spec, structure=structure, timestamp="20260929-120000", env={})
 
 
 # --- The production acceptance case: NiO -----------------------------------------
@@ -114,8 +123,9 @@ def test_nio_records_the_executed_ni_potcar_not_mprelaxset_ni_pv():
     # The Custom PBE DOS chain executes atomate2's Ni (r2SCAN spec PR 7; until
     # then the electronic DOS's PBE+U relaxations, whose HSE06 stages now use
     # the MP24 Ni_pv; v1.11.0: energy_only; PR 4: phase_diagram_static).
-    response = build_route(NIO, workflow="custom", workflow_spec=PBE_DOS_CHAIN)
-    submission_spec = response.context["submission_spec"]
+    # Read as a record (v3.0.0: the website refuses a new PBE chain; until then
+    # it was built through the Custom route and its page was checked too).
+    submission_spec = submission_record(NIO, PBE_DOS_CHAIN)
     potcar = submission_spec["potcar"]
 
     assert potcar["status"] == "resolved"
@@ -141,9 +151,6 @@ def test_nio_records_the_executed_ni_potcar_not_mprelaxset_ni_pv():
     # (Until spec PR 7 the frozen automatic DFT+U record was checked here too; a
     # Custom chain gets no automatic +U, and test_automatic_dft_u keeps that record.)
 
-    rendered = response.template.render(response.context)
-    assert "Ni &rarr; Ni<br>" in rendered
-    assert "Ni_pv" not in rendered
     assert "Ni_pv" not in json.dumps(submission_spec)
 
 
@@ -317,8 +324,9 @@ def test_record_does_not_use_mprelaxset(monkeypatch):
     # energy_only; PR 4: phase_diagram_static); the r2SCAN energy_only and, from
     # r2SCAN spec PR 5, phase_diagram_static must not read MPRelaxSet either and
     # record the MP24 Ni_pv.
+    assert submission_potcar(NIO, PBE_DOS_CHAIN)["symbols"] == ["Ni", "O"]  # a PBE record
     for desired_output, symbols in (
-        (PBE_DOS_CHAIN, ["Ni", "O"]),
+        (PBESOL_DOS_CHAIN, ["Ni_pv", "O"]),  # v2.0.0: the PBE chain, ["Ni", "O"]
         ("electronic_dos", ["Ni_pv", "O"]),
         ("energy_only", ["Ni_pv", "O"]),
         ("phase_diagram_static", ["Ni_pv", "O"]),

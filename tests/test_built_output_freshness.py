@@ -269,7 +269,7 @@ def test_editing_custom_stages_and_treatment_options_hides_all_outputs(tmp_path)
     # PBE static, now refused with 400). The edits are on the static (stage 0);
     # the added stage is the third, so it is removed as stage 2 (v1.11.0: stage 1).
     workflow = WorkflowSpec(
-        [StageSpec(StageType.STATIC, Theory.PBE), StageSpec(StageType.DOS, Theory.PBE)], recipe="custom"
+        [StageSpec(StageType.STATIC, Theory.PBESOL), StageSpec(StageType.DOS, Theory.PBESOL)], recipe="custom"
     )
     html = render(built_response(soc_cases.SI_POSCAR, workflow="custom", workflow_spec=workflow))
     states = run_page(
@@ -278,7 +278,7 @@ def test_editing_custom_stages_and_treatment_options_hides_all_outputs(tmp_path)
             {"op": "modifier", "stage": 0, "value": "soc", "checked": True, "label": "SOC on"},
             {"op": "modifier", "stage": 0, "value": "soc", "checked": False, "label": "SOC off"},
             {"op": "theory", "stage": 0, "value": "hse06", "label": "HSE06"},
-            {"op": "theory", "stage": 0, "value": "pbe", "label": "PBE again"},
+            {"op": "theory", "stage": 0, "value": "pbesol", "label": "PBEsol again"},
             {"op": "add", "label": "stage added"},
             {"op": "remove", "stage": 2, "label": "stage removed"},
         ],

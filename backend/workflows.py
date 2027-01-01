@@ -23,6 +23,7 @@ _KNOWN_VASP_EXECUTABLES = frozenset(
 
 from backend.config import DEFAULT_VASP_CMD
 from backend.calculations.models import (
+    BASE_THEORY,
     CalculationSpec,
     Modifier,
     Purpose,
@@ -403,7 +404,7 @@ def apply_dft_u_settings(user_incar, *, dft_u: bool) -> dict:
     if dft_u:
         return settings
 
-    # Deliberate BMD policy: plain PBE means no Hubbard U unless DFT+U is
+    # Deliberate BMD policy: plain PBEsol (and PBE in earlier records) means no Hubbard U unless DFT+U is
     # explicitly selected, even when pymatgen would add chemistry-based U tags.
     for key in DFT_U_INCAR_KEYS:
         settings[key] = None
@@ -463,7 +464,7 @@ def validate_input_set_for_modifiers(input_set, *, spec: CalculationSpec) -> Non
     if Modifier.DFT_U in spec.modifiers and not _input_set_has_active_dft_u(input_set):
         raise CalculationValidationError(
             "DFT+U was requested, but no U values are available for this structure "
-            "with the current PBE input set.",
+            "with the current input set.",
             suggestion=(
                 "Remove DFT+U for this material: no Materials Project U values "
                 "apply to this composition."
@@ -775,7 +776,7 @@ def build_relax_input_set_generator(
     structure,
     *,
     isif=None,
-    theory=Theory.PBE,
+    theory=BASE_THEORY,
     spin_polarized=False,
     modifiers=None,
     resources=None,
@@ -851,7 +852,7 @@ def build_relax_flow(
     label="vasp_run",
     name=".",
     isif=None,
-    theory=Theory.PBE,
+    theory=BASE_THEORY,
     spin_polarized=False,
     modifiers=None,
     resources=None,
@@ -892,6 +893,7 @@ def build_double_relax_flow(
     structure,
     *,
     label="vasp_run",
+    theory=BASE_THEORY,
     spin_polarized=False,
     modifiers=None,
     resources=None,
@@ -904,12 +906,13 @@ def build_double_relax_flow(
     from jobflow import Flow
 
     stage_directories = calculation_stage_directories(
-        CalculationSpec(Purpose.DOUBLE_RELAX, modifiers=modifiers or ())
+        CalculationSpec(Purpose.DOUBLE_RELAX, theory, modifiers or ())
     )
     first_stage_dir, second_stage_dir = stage_directories
 
     first_generator = build_relax_input_set_generator(
         structure,
+        theory=theory,
         spin_polarized=spin_polarized,
         modifiers=modifiers,
         resources=resources,
@@ -928,6 +931,7 @@ def build_double_relax_flow(
 
     second_generator = build_relax_input_set_generator(
         first_relax.output.structure,
+        theory=theory,
         spin_polarized=spin_polarized,
         modifiers=modifiers,
         resources=resources,
@@ -960,7 +964,7 @@ def build_relax_static_flow(
     structure,
     *,
     label="vasp_run",
-    theory=Theory.PBE,
+    theory=BASE_THEORY,
     spin_polarized=False,
     modifiers=None,
     resources=None,
@@ -1040,7 +1044,7 @@ def _static_user_incar_settings(
     hse=False,
     prep_for_gw=False,
     intent="final",
-    theory=Theory.PBE,
+    theory=BASE_THEORY,
     spin_polarized=False,
     modifiers=None,
     resources=None,
@@ -1107,6 +1111,7 @@ def _static_user_incar_settings(
 
 def _static_restart_incar_settings(
     *,
+    theory=BASE_THEORY,
     spin_polarized=False,
     modifiers=None,
     resources=None,
@@ -1118,7 +1123,7 @@ def _static_restart_incar_settings(
     settings = _static_user_incar_settings(
         hse=_is_hse_incar(incar or {}),
         intent="final",
-        theory=Theory.HSE06 if _is_hse_incar(incar or {}) else Theory.PBE,
+        theory=Theory.HSE06 if _is_hse_incar(incar or {}) else theory,
         spin_polarized=spin_polarized,
         modifiers=modifiers,
         resources=resources,
@@ -1232,7 +1237,7 @@ def build_static_input_set_generator(
     hse=False,
     prep_for_gw=False,
     intent="final",
-    theory=Theory.PBE,
+    theory=BASE_THEORY,
     spin_polarized=False,
     modifiers=None,
     resources=None,
@@ -1301,7 +1306,7 @@ def build_static_flow(
     hse=False,
     prep_for_gw=False,
     intent="final",
-    theory=Theory.PBE,
+    theory=BASE_THEORY,
     spin_polarized=False,
     modifiers=None,
     resources=None,
@@ -1348,7 +1353,7 @@ def build_static_flow(
 def build_dos_input_set_generator(
     structure,
     *,
-    theory=Theory.PBE,
+    theory=BASE_THEORY,
     spin_polarized=False,
     modifiers=None,
     resources=None,
@@ -1392,6 +1397,7 @@ def build_dos_input_set_generator(
 
     # Keep the DOS grid and basis compatible with the preceding static CHGCAR.
     dos_incar = _static_restart_incar_settings(
+        theory=policy_theory,
         spin_polarized=spin_polarized,
         modifiers=calculation_modifiers,
         resources=resources,
@@ -1419,6 +1425,7 @@ def build_dos_flow(
     structure,
     *,
     label="vasp_run",
+    theory=BASE_THEORY,
     spin_polarized=False,
     modifiers=None,
     resources=None,
@@ -1430,12 +1437,13 @@ def build_dos_flow(
     from jobflow import Flow
 
     stage_directories = calculation_stage_directories(
-        CalculationSpec(Purpose.DOS, modifiers=modifiers or ())
+        CalculationSpec(Purpose.DOS, theory, modifiers or ())
     )
     relax_stage_dir, static_stage_dir, dos_stage_dir = stage_directories
 
     relax_generator = build_relax_input_set_generator(
         structure,
+        theory=theory,
         spin_polarized=spin_polarized,
         modifiers=modifiers,
         resources=resources,
@@ -1452,6 +1460,7 @@ def build_dos_flow(
 
     static_generator = build_static_input_set_generator(
         relax_job.output.structure,
+        theory=theory,
         hse=_is_hse_incar(incar or {}),
         intent="final",
         spin_polarized=spin_polarized,
@@ -1473,7 +1482,7 @@ def build_dos_flow(
 
     dos_generator = build_dos_input_set_generator(
         static_job.output.structure,
-        theory=Theory.PBE,
+        theory=theory,
         spin_polarized=spin_polarized,
         modifiers=modifiers,
         resources=resources,
@@ -1507,7 +1516,7 @@ def build_dos_flow(
 def build_band_structure_input_set_generator(
     structure,
     *,
-    theory=Theory.PBE,
+    theory=BASE_THEORY,
     spin_polarized=False,
     modifiers=None,
     resources=None,
@@ -1575,6 +1584,7 @@ def build_band_structure_input_set_generator(
 
     # Keep the band path grid and basis compatible with the preceding static CHGCAR.
     band_incar = _static_restart_incar_settings(
+        theory=policy_theory,
         spin_polarized=spin_polarized,
         modifiers=calculation_modifiers,
         resources=resources,
@@ -1600,6 +1610,7 @@ def build_band_structure_flow(
     structure,
     *,
     label="vasp_run",
+    theory=BASE_THEORY,
     spin_polarized=False,
     modifiers=None,
     resources=None,
@@ -1611,12 +1622,13 @@ def build_band_structure_flow(
     from jobflow import Flow
 
     stage_directories = calculation_stage_directories(
-        CalculationSpec(Purpose.BAND_STRUCTURE, modifiers=modifiers or ())
+        CalculationSpec(Purpose.BAND_STRUCTURE, theory, modifiers or ())
     )
     relax_stage_dir, static_stage_dir, band_stage_dir = stage_directories
 
     relax_generator = build_relax_input_set_generator(
         structure,
+        theory=theory,
         spin_polarized=spin_polarized,
         modifiers=modifiers,
         resources=resources,
@@ -1633,6 +1645,7 @@ def build_band_structure_flow(
 
     static_generator = build_static_input_set_generator(
         relax_job.output.structure,
+        theory=theory,
         hse=_is_hse_incar(incar or {}),
         intent="final",
         spin_polarized=spin_polarized,
@@ -1654,7 +1667,7 @@ def build_band_structure_flow(
 
     band_generator = build_band_structure_input_set_generator(
         static_job.output.structure,
-        theory=Theory.PBE,
+        theory=theory,
         spin_polarized=spin_polarized,
         modifiers=modifiers,
         resources=resources,
@@ -2010,7 +2023,8 @@ def build_atomate2_flow_for_workflow_spec(
             # atomate2's phonon flow on the previous relax output. Phonopy
             # (through atomate2) generates the supercell, the displacements
             # and the force constants at run time; validation guarantees the
-            # previous stage is a full PBE relax and that this stage is last.
+            # previous stage is a full relax at the same theory (PBEsol) and
+            # that this stage is last.
             job = build_phonon_forces_flow(
                 stage_structure,
                 stage=stage,
@@ -2262,6 +2276,7 @@ def build_atomate2_flow_for_spec(
         return build_double_relax_flow(
             structure,
             label=label,
+            theory=calculation_spec.theory,
             spin_polarized=spin_polarized,
             modifiers=calculation_modifiers,
             resources=resources,
@@ -2275,6 +2290,7 @@ def build_atomate2_flow_for_spec(
         return build_dos_flow(
             structure,
             label=label,
+            theory=calculation_spec.theory,
             spin_polarized=spin_polarized,
             modifiers=calculation_modifiers,
             resources=resources,
@@ -2287,6 +2303,7 @@ def build_atomate2_flow_for_spec(
         return build_band_structure_flow(
             structure,
             label=label,
+            theory=calculation_spec.theory,
             spin_polarized=spin_polarized,
             modifiers=calculation_modifiers,
             resources=resources,

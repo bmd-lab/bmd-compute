@@ -15,7 +15,7 @@ plan.plan_sha256, plan.task_count, plan.tasks
 ## Stage versus task
 
 In the eventual R2 workflow, phonons are three scientific stages: a phonon-grade
-geometry optimisation, one PBE phonon force-calculation stage, and phonon
+geometry optimisation, one PBEsol (PBE until v3.0.0) phonon force-calculation stage, and phonon
 analysis. The plan describes the task instances of the force stage. Each
 displacement is a task (`task_kind = "phonon_displacement"`, ids `disp_001`,
 `disp_002`, ...), not a workflow stage. Tasks carry no stage type, theory,

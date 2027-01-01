@@ -24,7 +24,7 @@ summary line goes to stderr so that stdout is the JSON alone.
 Each symbol set has its own file, because every plan records the digest of
 the whole metadata file it read: datasets added for one set must never move
 the plans of another. ``atomate2`` (the default) is the POTCAR choice of the
-PBE BMD standard and is committed as
+PBE BMD standard (read now only for PBE records of earlier runs) and is committed as
 ``backend/calculations/potcar_enmax_PBE_64.json``; ``mp24`` is the choice of
 the r2SCAN standard (``potcar_enmax_PBE_64_mp24.json``). At run time the same
 values are checked again against the POTCAR files VASP will read

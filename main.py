@@ -180,7 +180,7 @@ FRONT_PAGE_CHOICES = (
         "label": "Phase diagram",
         "description": (
             "Place a BMD-relaxed compound on the convex hull of its system: one "
-            "spin-polarised PBE static per phase, with Materials Project "
+            "spin-polarised r2SCAN static per phase, with Materials Project "
             "experimental phases as the competing phases."
         ),
         "needs": "A finished BMD relaxation of the compound (job ID)",
@@ -499,7 +499,9 @@ def calculation_error_response(
 
 
 def default_calculation_spec() -> CalculationSpec:
-    return CalculationSpec(Purpose.STATIC, Theory.PBE)
+    # A display fallback (the legacy purpose/theory context); PBEsol is the
+    # semi-local base since r2SCAN spec section 13 (v2.0.0: PBE).
+    return CalculationSpec(Purpose.STATIC, Theory.PBESOL)
 
 
 def default_workflow_spec() -> WorkflowSpec:
@@ -893,7 +895,7 @@ def calculation_spec_from_form(
     if purpose or theory or modifiers:
         return CalculationSpec(
             purpose=purpose or Purpose.STATIC,
-            theory=theory or Theory.PBE,
+            theory=theory or Theory.PBESOL,
             modifiers=modifiers or (),
         )
 
@@ -933,7 +935,8 @@ def workflow_spec_from_form(
 
     # Legacy purpose/theory/method fields also name a client-chosen (Custom)
     # workflow, so they meet the same Custom rules, decision D1 included: a
-    # lone PBE relaxation or static is refused here as in the stage JSON.
+    # lone PBEsol relaxation or static is refused here as in the stage JSON,
+    # and PBE (retired) at admission.
     return validate_user_workflow_spec(
         workflow_spec_from_calculation_spec(
             calculation_spec_from_form(
@@ -1173,8 +1176,10 @@ def method_considerations_context(
         ):
             # Decision C (Lee Burton, 27 Dec 2026): on a plan with no PBE
             # stage nothing can act on the dispersion consideration, so it is
-            # shown as the r2SCAN standard's stated limitation (spec 4.4 (ii)).
-            # Plans with PBE stages (phonons, Custom) keep the consideration.
+            # shown as the stated limitation (spec 4.4 (ii)). Since the PBEsol
+            # amendment (spec section 13) no new plan has a PBE stage and no
+            # stage of a new plan receives a dispersion correction; only a plan
+            # read from an earlier PBE record keeps the consideration.
             consideration["presentation"] = "limitation"
             consideration["browser_display_name"] = R2SCAN_DISPERSION_LIMITATION_TITLE
             consideration["browser_summary"] = R2SCAN_DISPERSION_LIMITATION_TEXT
@@ -1189,10 +1194,11 @@ R2SCAN_DISPERSION_LIMITATION_CONSIDERATION_IDS = frozenset(
 )
 R2SCAN_DISPERSION_LIMITATION_TITLE = "Limitation: no dispersion correction"
 R2SCAN_DISPERSION_LIMITATION_TEXT = (
-    "This structure looks layered or molecular. BMD's standard, r2SCAN, has no "
-    "long-range dispersion correction, so layered and molecular solids are "
-    "underbound: interlayer and intermolecular spacings come out too large and "
-    "binding too weak. No setting corrects this."
+    "This structure looks layered or molecular. BMD applies no long-range "
+    "dispersion correction (neither to its r2SCAN standard nor to PBEsol), so "
+    "layered and molecular solids are underbound: interlayer and "
+    "intermolecular spacings come out too large and binding too weak. No "
+    "setting corrects this."
 )
 
 
@@ -1397,7 +1403,7 @@ def _automatic_application_stage_phrase(consideration: dict) -> tuple[str, int]:
         return "", 0
     noun = "stage" if len(labels) == 1 else "stages"
     # Repeated stages of one kind (the two passes of the BMD Standard
-    # Geometry Relaxation) are named once: "PBE Geometry Optimisation stages".
+    # Geometry Relaxation) are named once: "PBEsol Geometry Optimisation stages".
     distinct = list(dict.fromkeys(labels))
     return f"{_human_join(distinct)} {noun}", len(labels)
 

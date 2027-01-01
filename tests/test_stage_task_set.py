@@ -360,10 +360,11 @@ def test_building_does_not_retain_caller_state():
 def test_identity_is_independent_of_hash_seed_cwd_and_locale(tmp_path):
     script = (
         "import json, hashlib\n"
-        "from backend.calculations.models import StageSpec, WorkflowSpec\n"
+        "from backend.calculations.models import StageSpec, Theory, WorkflowSpec\n"
         "from backend.stage_task_set import StageTaskSet, build_stage_task_set_record\n"
         "sha = lambda t: hashlib.sha256(t.encode()).hexdigest()\n"
-        "wf = WorkflowSpec([StageSpec('relax'), StageSpec('phonon_forces')])\n"
+        # Explicit PBE, as WORKFLOW: the default theory is PBEsol from v3.0.0.
+        "wf = WorkflowSpec([StageSpec('relax', Theory.PBE), StageSpec('phonon_forces', Theory.PBE)])\n"
         "r = build_stage_task_set_record(workflow=wf, stage_index=2,\n"
         f"    submission_attempt_id={ATTEMPT!r}, upstream_stage_index=1,\n"
         "    upstream_structure_sha256=sha('relaxed structure'),\n"

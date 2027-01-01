@@ -170,7 +170,9 @@ def test_only_phonon_and_relaxation_stages_drop_large_sigma_handler():
     # Geometry Optimisation, keep the planned SIGMA; other stages are unchanged.
     default_names = [_qualified(handler) for handler in bmd_custodian_handlers()]
     assert LARGE_SIGMA_HANDLER in default_names
-    for theory in ("pbe", "hse06"):
+    # PBEsol outside the r2SCAN standard (phonons, Custom; r2SCAN spec section 13) is
+    # an exception relaxation like PBE was; PBE stays for records.
+    for theory in ("pbesol", "pbe", "hse06"):
         relax = resolved_custodian_policy("relax", theory)
         assert handler_exclusions_for_stage("relax") == (LARGE_SIGMA_HANDLER,)
         assert LARGE_SIGMA_HANDLER not in [item["class"] for item in relax["handlers"]]
@@ -188,7 +190,7 @@ def test_only_phonon_and_relaxation_stages_drop_large_sigma_handler():
         assert LARGE_SIGMA_HANDLER in [item["class"] for item in policy["handlers"]], stage_type
         assert policy["explicit_handler_exclusions"] == [FROZEN_JOB_HANDLER]
 
-    phonon = resolved_custodian_policy("phonon_forces", "pbe")
+    phonon = resolved_custodian_policy("phonon_forces", "pbesol")
     assert phonon["explicit_handler_exclusions"] == [FROZEN_JOB_HANDLER, LARGE_SIGMA_HANDLER]
     assert [item["class"] for item in phonon["handlers"]] == [name for name in default_names if name != LARGE_SIGMA_HANDLER]
 
@@ -199,9 +201,11 @@ def test_r2scan_standard_jobs_run_every_default_handler_but_the_frozen_job_handl
     from backend.calculations import r2scan_standard
 
     default_names = [_qualified(handler) for handler in bmd_custodian_handlers()]
+    # Since r2SCAN spec section 13 a PBEsol relaxation is the standard's job only when
+    # it is the marked pre-relax (standard_job); an r2SCAN stage is always a standard job.
     for stage_type, theory in [("relax", "pbesol"), ("relax", "r2scan"), ("static", "r2scan")]:
-        assert handler_exclusions_for_stage(stage_type, theory) == ()
-        policy = resolved_custodian_policy(stage_type, theory)
+        assert handler_exclusions_for_stage(stage_type, theory, standard_job=True) == ()
+        policy = resolved_custodian_policy(stage_type, theory, standard_job=True)
         assert [item["class"] for item in policy["handlers"]] == default_names
         assert policy["explicit_handler_exclusions"] == [FROZEN_JOB_HANDLER]
         assert policy["policy_version"] == 2

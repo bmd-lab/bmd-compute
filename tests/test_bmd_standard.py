@@ -77,12 +77,13 @@ SYSTEMS = {"Si": SI, "Li2O": LI2O, "Au": AU, "Fe2O3": FE2O3, "N2_box": N2_BOX}
 OUTPUTS = ("energy_only", "phase_diagram_static", "relaxed_energy", "electronic_dos",
            "electronic_band_structure", "phonons")
 CUSTOM = {
-    "custom_static_then_pbe_dos": WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE),
-                                               StageSpec(StageType.DOS, Theory.PBE)]),
-    # D1 (r2SCAN spec PR 4): a Custom PBE static only as a PBE DOS precursor.
-    "custom_static_gamma_only_then_pbe_dos": WorkflowSpec([
-        StageSpec(StageType.STATIC, Theory.PBE, {Modifier.GAMMA_ONLY}),
-        StageSpec(StageType.DOS, Theory.PBE, {Modifier.GAMMA_ONLY}),
+    # PBEsol from r2SCAN spec section 13 (v3.0.0); the keys were custom_*_then_pbe_dos (PBE) in v2.0.0.
+    "custom_static_then_pbesol_dos": WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBESOL),
+                                                  StageSpec(StageType.DOS, Theory.PBESOL)]),
+    # D1 (r2SCAN spec PR 4): a Custom semi-local static only as a DOS precursor.
+    "custom_static_gamma_only_then_pbesol_dos": WorkflowSpec([
+        StageSpec(StageType.STATIC, Theory.PBESOL, {Modifier.GAMMA_ONLY}),
+        StageSpec(StageType.DOS, Theory.PBESOL, {Modifier.GAMMA_ONLY}),
     ]),
 }
 # Combinations BMD refuses (phonons of SOC / spin / +U materials) or that a
@@ -243,7 +244,7 @@ def test_generated_inputs_carry_the_declared_inherited_values(generated):
     relax = generated["Si/phonons"][0]
     expected = Kpoints.automatic_density_by_vol(SI, bmd_standard.inherited_default("relaxation_reciprocal_density"))
     assert relax["kpoints"].splitlines()[3].split() == [str(n) for n in expected.kpts[0]]  # integers kept
-    dos = generated["Si/custom_static_then_pbe_dos"][1]
+    dos = generated["Si/custom_static_then_pbesol_dos"][1]
     expected = Kpoints.automatic_density_by_vol(SI, bmd_standard.inherited_default("pbe_dos_reciprocal_density"))
     assert dos["kpoints"].splitlines()[3].split() == [str(n) for n in expected.kpts[0]]
     # The r2SCAN standard (version 3): MP24's values, set by atomate2/pymatgen.
@@ -289,17 +290,17 @@ def test_every_generated_stage_runs_at_the_common_settings(generated):
 
 
 def test_pbe_dos_restarts_at_the_cutoff_of_its_static(generated):
-    static, dos = generated["Li2O/custom_static_then_pbe_dos"]
+    static, dos = generated["Li2O/custom_static_then_pbesol_dos"]
     assert dos["incar"]["ICHARG"] == 11
     assert static["incar"]["ENCUT"] == dos["incar"]["ENCUT"] == 680
 
 
 def test_every_static_stage_is_planned_with_a_potcar_record(enmax):
-    # A PBE Static Energy (r2SCAN spec PR 4: the r2SCAN standard's static
+    # A Custom PBEsol Static Energy (PBE until v3.0.0; r2SCAN spec PR 4: the r2SCAN standard's static
     # carries no record). PR 5: the phase-diagram static is that r2SCAN static
     # too, so the PBE static is a Custom one (v1.11.0: Energy only; PR 4: the
     # phase-diagram static; the record carried ENCUT 650 for Li2O).
-    workflow = _resolve(LI2O, workflow=WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)]))
+    workflow = _resolve(LI2O, workflow=WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBESOL)]))
     record = stage_potcar_record(workflow.stages[0])
     assert record is not None and "ENCUT" not in record
     assert {row["symbol"] for row in record["potcars"]} == {"Li_sv", "O"}
@@ -317,7 +318,7 @@ def test_a_static_recorded_without_a_record_previews_at_the_common_settings(enma
 
 def test_freezing_resolves_static_records_for_the_static_potcars(enmax):
     workflow = freeze_potcar_records(
-        LI2O, WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)]), potcar_functional="PBE_64"
+        LI2O, WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBESOL)]), potcar_functional="PBE_64"
     )
     # v1.11.0: the record's ENCUT, 650 eV.
     assert sorted(row["symbol"] for row in stage_potcar_record(workflow.stages[0])["potcars"]) == ["Li_sv", "O"]

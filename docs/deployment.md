@@ -135,7 +135,7 @@ It lists two tiers:
   submission whose `workflow_spec` contains a `phonon_forces` stage. The
   required set is derived from the submission's own workflow on both sides.
   For every other submission they are recorded as supporting packages, so
-  existing PBE/HSE06/DFT+U submissions keep running before they are installed. Preparation
+  existing r2SCAN/PBEsol/HSE06 submissions (and earlier PBE/DFT+U ones) keep running before they are installed. Preparation
   records their exact versions in `submission.json` (`runtime_parity`); the POWER
   runner reads its own before building the workflow and stops, without starting
   VASP, on any missing or different version.

@@ -192,10 +192,10 @@ assert [
 assert [
     (stage["stage_type"], stage["theory"])
     for stage in desired_outputs["phonons"]["workflow_spec"]["stages"]
-] == [
-    ("relax", "pbe"),
-    ("relax", "pbe"),
-    ("phonon_forces", "pbe"),
+] == [  # PBEsol, phonon workflow 4 (r2SCAN spec section 13; v2.0.0: PBE)
+    ("relax", "pbesol"),
+    ("relax", "pbesol"),
+    ("phonon_forces", "pbesol"),
 ]
 assert desired_outputs["custom"]["workflow_spec"] is None
 assert (
@@ -218,7 +218,8 @@ assert [option["label"] for option in form_options["purposes"]] == [
     "Density of States",
     "Band Structure",
 ]
-assert [option["label"] for option in form_options["theories"]] == ["PBE", "HSE06"]
+# r2SCAN spec section 13: PBEsol replaces the retired PBE (v2.0.0: "PBE", "HSE06").
+assert [option["label"] for option in form_options["theories"]] == ["PBEsol", "HSE06"]
 assert [option["label"] for option in form_options["modifiers"]] == [
     "Spin Polarised",
     "Spin-Orbit Coupling (SOC)",
@@ -227,10 +228,13 @@ assert [option["label"] for option in form_options["modifiers"]] == [
 ]
 modifier_options = {option["value"]: option for option in form_options["modifiers"]}
 assert "gamma_only" not in modifier_options
-for modifier in ("spin_polarized", "dft_u", "dispersion"):
-    assert modifier_options[modifier]["enabled"] is True
+assert modifier_options["spin_polarized"]["enabled"] is True
+# r2SCAN spec section 13 (A4): +U and D3 are shown but not offered on new
+# calculations (v2.0.0: both enabled, on PBE stages).
+for modifier in ("dft_u", "dispersion"):
+    assert modifier_options[modifier]["enabled"] is False
+    assert "not applied to new calculations" in modifier_options[modifier]["tooltip"]
 assert modifier_options["spin_polarized"]["tooltip"] == ""
-assert modifier_options["dft_u"]["tooltip"] == "DFT+U is applied only when explicitly selected."
 assert "van der Waals correction" in modifier_options["dispersion"]["tooltip"]
 assert modifier_options["soc"]["enabled"] is True
 assert "vasp_ncl" in modifier_options["soc"]["tooltip"]

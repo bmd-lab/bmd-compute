@@ -91,8 +91,8 @@ direct
 0.0 0.0 0.0
 0.5 0.5 0.5
 """
-PBE_PHONONS = WorkflowSpec(
-    [StageSpec(StageType.RELAX, Theory.PBE), StageSpec(StageType.PHONON_FORCES, Theory.PBE)]
+PHONONS = WorkflowSpec(
+    [StageSpec(StageType.RELAX, Theory.PBESOL), StageSpec(StageType.PHONON_FORCES, Theory.PBESOL)]
 )
 
 
@@ -142,13 +142,14 @@ def with_dispersion(stage: StageSpec) -> StageSpec:
 # --- 1. construction ------------------------------------------------------------------
 
 
-def test_phonons_desired_output_is_a_pbe_relax_followed_by_phonon_forces():
+def test_phonons_desired_output_is_a_pbesol_relax_followed_by_phonon_forces():
+    # Phonon workflow 4 (r2SCAN spec section 13, 1 Jan 2027); workflows 1-3 ran PBE.
     workflow = desired_output_workflow_spec("phonons")
     # The BMD Standard Geometry Relaxation (two passes), then the forces.
     assert [(stage.stage_type, stage.theory, stage.modifiers) for stage in workflow.stages] == [
-        (StageType.RELAX, Theory.PBE, frozenset()),
-        (StageType.RELAX, Theory.PBE, frozenset()),
-        (StageType.PHONON_FORCES, Theory.PBE, frozenset()),
+        (StageType.RELAX, Theory.PBESOL, frozenset()),
+        (StageType.RELAX, Theory.PBESOL, frozenset()),
+        (StageType.PHONON_FORCES, Theory.PBESOL, frozenset()),
     ]
     assert [stage.options.get("geometry_relaxation", {}).get("pass") for stage in workflow.stages] == [1, 2, None]
     assert desired_output_from_workflow_spec(workflow) == "phonons"
@@ -168,7 +169,7 @@ def test_si_phonon_workflow_uses_atomate2_phonon_maker_with_bmd_settings():
     from backend.config import DEFAULT_RESOURCES
 
     resources = DEFAULT_RESOURCES
-    flow = quiet(build_atomate2_flow_for_workflow_spec, si(), PBE_PHONONS, label="si", resources=resources)
+    flow = quiet(build_atomate2_flow_for_workflow_spec, si(), PHONONS, label="si", resources=resources)
 
     relax, phonon = flow.jobs
     assert flow.name == "si_phonons"
@@ -201,7 +202,8 @@ def test_si_phonon_workflow_uses_atomate2_phonon_maker_with_bmd_settings():
     assert force_incar["LORBIT"] == 11
     assert force_incar["EDIFF"] == 1e-7
     assert force_incar["ISPIN"] == 1
-    assert force_incar["GGA"] is None  # PBE, not atomate2's PBEsol base set
+    assert force_incar["GGA"] == "PS"  # PBEsol (workflow 4); workflows 1-3 removed GGA (PBE)
+    assert force_incar["LMIXTAU"] is None
     # Single-point Gaussian-smeared forces, overriding atomate2 0.1.5's
     # IBRION=2/ISIF=3 and StaticSetGenerator's ISMEAR=-5.
     assert force_incar["ISMEAR"] == 0
@@ -225,7 +227,7 @@ def test_si_phonon_workflow_uses_atomate2_phonon_maker_with_bmd_settings():
 
 
 def test_relaxed_structure_feeds_every_phonon_job():
-    flow = quiet(build_atomate2_flow_for_workflow_spec, si(), PBE_PHONONS, label="si")
+    flow = quiet(build_atomate2_flow_for_workflow_spec, si(), PHONONS, label="si")
     relax, phonon = flow.jobs
     jobs = {job.name: job for job in phonon.jobs}
     for name in ("get_supercell_size", "generate_phonon_displacements", "generate_frequencies_eigenvectors"):
@@ -254,7 +256,7 @@ def test_a_workflow_without_records_rebuilds_at_the_common_cutoff_with_its_own_c
         assert (settings["ENCUT"], settings["ENAUG"], settings["LORBIT"]) == (680, 1360, 11)
         assert settings["EDIFF"] == 1e-6
         assert settings["EDIFFG"] == -0.01
-    flow = quiet(build_atomate2_flow_for_workflow_spec, si(), PBE_PHONONS, label="si")
+    flow = quiet(build_atomate2_flow_for_workflow_spec, si(), PHONONS, label="si")
     assert flow.jobs[0].maker.input_set_generator.user_incar_settings["ENCUT"] == 680
 
 
@@ -288,13 +290,13 @@ def test_si_displacements_are_deterministic_and_match_the_bmd_plan():
 # --- 5. admission -----------------------------------------------------------------------
 
 
-def test_non_magnetic_pbe_phonons_are_admitted_with_a_planning_preview():
+def test_non_magnetic_pbesol_phonons_are_admitted_with_a_planning_preview():
     resolved = plan(desired_output="phonons")
     assert resolved.workflow_spec.recipe == "phonons"
     assert [(stage.stage_type, stage.theory, stage.modifiers) for stage in resolved.workflow_spec.stages] == [
-        (StageType.RELAX, Theory.PBE, frozenset()),
-        (StageType.RELAX, Theory.PBE, frozenset()),
-        (StageType.PHONON_FORCES, Theory.PBE, frozenset()),
+        (StageType.RELAX, Theory.PBESOL, frozenset()),
+        (StageType.RELAX, Theory.PBESOL, frozenset()),
+        (StageType.PHONON_FORCES, Theory.PBESOL, frozenset()),
     ]
     (phonon_plan,) = resolved.generated_inputs["phonon_plans"]
     assert phonon_plan["stage"] == 3
@@ -310,7 +312,7 @@ def test_non_magnetic_pbe_phonons_are_admitted_with_a_planning_preview():
     # Forces and relaxation run at the common 680 eV (v1.11.0: the adaptive
     # geometry convergence's probe cutoff, 850 eV with the SYNTHETIC test
     # metadata, and 550 eV for the relaxation).
-    assert "# Stage 3 - Phonon Force Calculations (PBE)" in incar
+    assert "# Stage 3 - Phonon Force Calculations (PBEsol)" in incar  # v2.0.0: (PBE)
     forces = incar.split("# Stage 3")[1]
     final_pass = incar.split("# Stage 3")[0].split("# Stage 2")[1]
     assert "ENCUT = 680.0" in forces
@@ -337,29 +339,53 @@ def test_planned_force_incar_is_single_point_gaussian_for_the_64_atom_si_cell():
     assert force["EDIFF"] == 1e-7
     assert force["LREAL"] is False
     assert force["ISPIN"] == 1
-    for absent in ("GGA", "NCORE", "IVDW"):
+    assert str(force["GGA"]).upper() == "PS"
+    for absent in ("NCORE", "IVDW"):
         assert absent not in force
     assert "Gamma\n2 2 2" in resolved.generated_inputs["kpoints"].split("# Stage 3")[1]
 
 
-def test_d3_is_applied_consistently_to_relax_and_forces():
-    workflow = WorkflowSpec([with_dispersion(stage) for stage in PBE_PHONONS.stages])
-    resolved = plan(custom_workflow=workflow.to_dict())
-    stage_2 = resolved.generated_inputs["incar"].split("# Stage 2")[1]
-    stage_1 = resolved.generated_inputs["incar"].split("# Stage 2")[0]
-    assert "IVDW = 11" in stage_1 and "IVDW = 11" in stage_2
+def test_no_dispersion_reaches_pbesol_phonons():
+    # r2SCAN spec section 13: no van der Waals correction on any PBEsol stage. Until
+    # v3.0.0 the PBE phonon relaxation and forces took automatic D3(BJ), matched on both.
+    with pytest.raises(CalculationValidationError):
+        validate_workflow_spec(WorkflowSpec([with_dispersion(stage) for stage in PHONONS.stages]))
+    stages, treatment = _apply_dispersion(PHONONS.stages)
+    assert not any(Modifier.DISPERSION in stage.modifiers for stage in stages)
+    assert treatment is None
 
-    for stages in (
-        [with_dispersion(PBE_PHONONS.stages[0]), PBE_PHONONS.stages[1]],
-        [PBE_PHONONS.stages[0], with_dispersion(PBE_PHONONS.stages[1])],
-    ):
-        with pytest.raises(CalculationValidationError, match="same van der Waals correction"):
-            validate_workflow_spec(WorkflowSpec(stages))
 
-    # Automatic dispersion reaches both stages of the phonon workflow.
-    stages, treatment = _apply_dispersion(PBE_PHONONS.stages)
-    assert all(Modifier.DISPERSION in stage.modifiers for stage in stages)
-    assert treatment.stage_indices == (1, 2)
+def test_a_pbe_d3_phonon_record_stays_readable_but_is_not_admitted():
+    pbe = WorkflowSpec([with_dispersion(StageSpec(StageType.RELAX, Theory.PBE)),
+                        with_dispersion(StageSpec(StageType.PHONON_FORCES, Theory.PBE))])
+    validate_workflow_spec(pbe)
+    with pytest.raises(CalculationValidationError) as excinfo:
+        require_admissible_new_calculation(pbe)
+    assert excinfo.value.diagnostic["code"] == "retired_theory_for_new_calculations"
+
+
+@pytest.mark.parametrize("factory", ["graphite", "dry_ice_co2"], ids=["2D", "0D"])
+def test_layered_and_molecular_pbesol_phonon_plans_carry_no_d3_and_show_the_limitation(factory):
+    # r2SCAN spec section 13.1 note (1 Jan 2027): section 4.2 applies to PBEsol
+    # phonons, so automatic D3(BJ) no longer reaches them (v2.0.0: IVDW = 12 on
+    # the PBE relaxation and forces of 2D and 0D structures).
+    from pymatgen.io.vasp import Poscar
+
+    import test_dispersion_molecular_solids as molecular
+
+    response = browser_build(Poscar(getattr(molecular, factory)()).get_str())
+    assert response.status_code == 200
+    assert [stage["theory"] for stage in response.context["selected_workflow"]["stages"]] == ["pbesol"] * 3
+    assert all(stage["modifiers"] == [] for stage in response.context["selected_workflow"]["stages"])
+    assert "IVDW" not in response.context["generated_inputs"]["incar"]
+    cards = [
+        consideration
+        for consideration in response.context["method_considerations"]["considerations"]
+        if consideration["id"] in main.R2SCAN_DISPERSION_LIMITATION_CONSIDERATION_IDS
+    ]
+    assert len(cards) == 1
+    assert cards[0]["presentation"] == "limitation"
+    assert cards[0]["browser_display_name"] == main.R2SCAN_DISPERSION_LIMITATION_TITLE
 
 
 # --- 6. rejections ----------------------------------------------------------------------
@@ -383,24 +409,27 @@ def test_phonons_desired_output_rejects_structures_needing_excluded_treatments(s
 
 @pytest.mark.parametrize("modifier", [Modifier.SPIN_POLARIZED, Modifier.SOC, Modifier.DFT_U, Modifier.GAMMA_ONLY])
 def test_phonon_force_stage_rejects_unsupported_modifiers(modifier):
-    stage = StageSpec(StageType.PHONON_FORCES, Theory.PBE, {modifier})
+    stage = StageSpec(StageType.PHONON_FORCES, Theory.PBESOL, {modifier})
     with pytest.raises(CalculationValidationError) as excinfo:
-        validate_workflow_spec(WorkflowSpec([PBE_PHONONS.stages[0], stage]))
+        validate_workflow_spec(WorkflowSpec([PHONONS.stages[0], stage]))
     assert excinfo.value.diagnostic["code"] == PHONON_UNSUPPORTED_MODIFIER_CODE
-    assert supported_stage_modifier_combinations(StageType.PHONON_FORCES, Theory.PBE) == (
-        frozenset(),
-        frozenset({Modifier.DISPERSION}),
-    )
+    assert supported_stage_modifier_combinations(StageType.PHONON_FORCES, Theory.PBESOL) == (frozenset(),)
 
 
 @pytest.mark.parametrize("modifier", [Modifier.SPIN_POLARIZED, Modifier.DFT_U])
 def test_magnetic_or_dft_u_relax_cannot_feed_phonons(modifier):
     workflow = WorkflowSpec(
-        [StageSpec(StageType.RELAX, Theory.PBE, {modifier}), PBE_PHONONS.stages[1]]
+        [StageSpec(StageType.RELAX, Theory.PBESOL, {modifier}), PHONONS.stages[1]]
     )
     with pytest.raises(CalculationValidationError) as excinfo:
         require_admissible_new_calculation(workflow)
-    assert excinfo.value.diagnostic["code"] == PHONONS_UNSUPPORTED_TREATMENT_CODE
+    if modifier is Modifier.DFT_U:
+        # r2SCAN spec section 13 (A4): no PBEsol stage takes +U, so the stage
+        # itself is refused before the phonon check (v2.0.0: PBE+U reached it).
+        assert excinfo.value.diagnostic is None
+        assert str(excinfo.value) == "Geometry Optimisation with PBEsol is not available with DFT+U."
+    else:
+        assert excinfo.value.diagnostic["code"] == PHONONS_UNSUPPORTED_TREATMENT_CODE
     response = browser_build(SI_POSCAR, workflow="custom", workflow_spec=workflow)
     assert response.status_code == 400
     assert not response.context.get("submission_spec")
@@ -410,11 +439,11 @@ def test_magnetic_or_dft_u_relax_cannot_feed_phonons(modifier):
     "stages",
     [
         [StageSpec(StageType.RELAX, Theory.HSE06), StageSpec(StageType.PHONON_FORCES, Theory.HSE06)],
-        [StageSpec(StageType.RELAX, Theory.HSE06), StageSpec(StageType.PHONON_FORCES, Theory.PBE)],
-        [StageSpec(StageType.PHONON_FORCES, Theory.PBE)],
-        [StageSpec(StageType.STATIC, Theory.PBE), StageSpec(StageType.PHONON_FORCES, Theory.PBE)],
-        [StageSpec(StageType.RELAX, Theory.PBE, {Modifier.IONS_ONLY}), StageSpec(StageType.PHONON_FORCES, Theory.PBE)],
-        [*PBE_PHONONS.stages, StageSpec(StageType.STATIC, Theory.PBE)],
+        [StageSpec(StageType.RELAX, Theory.HSE06), StageSpec(StageType.PHONON_FORCES, Theory.PBESOL)],
+        [StageSpec(StageType.PHONON_FORCES, Theory.PBESOL)],
+        [StageSpec(StageType.STATIC, Theory.PBESOL), StageSpec(StageType.PHONON_FORCES, Theory.PBESOL)],
+        [StageSpec(StageType.RELAX, Theory.PBESOL, {Modifier.IONS_ONLY}), StageSpec(StageType.PHONON_FORCES, Theory.PBESOL)],
+        [*PHONONS.stages, StageSpec(StageType.STATIC, Theory.PBESOL)],
     ],
     ids=["hse06_phonons", "hse06_relax", "no_relax", "after_static", "ions_only_relax", "not_final"],
 )

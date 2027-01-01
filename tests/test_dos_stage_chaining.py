@@ -153,7 +153,7 @@ for inherited_key in ("ENCUT", "ENAUG", "ADDGRID", "GGA"):
 assert static_incar["ENCUT"] == 680
 assert static_incar["ADDGRID"] is True
 assert static_incar["ENAUG"] == 1360
-assert static_incar["GGA"] is None
+assert static_incar["GGA"] == "PS"  # PBEsol, the base theory (r2SCAN spec section 13; v2.0.0: PBE, GGA unset)
 assert dos_incar["NCORE"] == static_incar["NCORE"] == 4
 assert dos_incar["ICHARG"] == 11
 assert dos_incar["NEDOS"] == static_incar["NEDOS"] == 4001

@@ -6,9 +6,10 @@ species-dependent plane-wave cutoff (all below). Stored workflows of
 version 1 still validate when their results are read
 (``STORED_PROTOCOL_VERSIONS``); new plans and clients use version 2.
 
-The protocol is used by the BMD functions that keep a PBE relaxation as a
-signed exception to the r2SCAN standard (phonons; Custom PBE chains; the
-HSE06 DOS and band structure used it until r2SCAN spec PR 7). It is two Geometry
+The protocol is used by the BMD functions that keep a semi-local relaxation
+as a signed exception to the r2SCAN standard: phonons and the Custom chains,
+in PBEsol since the PBEsol amendment (r2SCAN spec section 13; v2.0.0 ran
+them in PBE). The HSE06 DOS and band structure used it until r2SCAN spec PR 7. It is two Geometry
 Optimisation stages with the same Hamiltonian and POTCARs; the second starts
 from the first's structure and magnetic moments with a newly constructed
 plane-wave basis (no WAVECAR or CHGCAR is carried over):
@@ -141,9 +142,10 @@ def protocol_option(pass_number: int) -> dict[str, Any]:
 def protocol_relaxation_stages(theory=None, modifiers=()) -> list[StageSpec]:
     """The two Geometry Optimisation stages of the canonical relaxation."""
 
-    from backend.calculations.models import Theory
+    from backend.calculations.models import BASE_THEORY
 
-    theory = theory or Theory.PBE
+    # PBEsol, the semi-local base (r2SCAN spec section 13; v2.0.0: PBE).
+    theory = theory or BASE_THEORY
     return [
         StageSpec(StageType.RELAX, theory, frozenset(modifiers), options=protocol_option(1)),
         StageSpec(StageType.RELAX, theory, frozenset(modifiers), options=protocol_option(2)),
@@ -534,10 +536,11 @@ def validate_stage_options(stage: StageSpec) -> None:
         )
         if bmd_keys:
             # MP24's own settings apply to the r2SCAN standard's jobs
-            # (EDIFFG -0.02); BMD's PBE relaxation protocol would be ignored.
+            # (EDIFFG -0.02); BMD's two-pass relaxation protocol would be ignored.
             raise _validation_error(
-                "The BMD PBE geometry relaxation options do not apply to r2SCAN or PBEsol stages, "
-                "which run the r2SCAN standard's own settings.",
+                "The BMD two-pass geometry relaxation options do not apply to the r2SCAN standard's "
+                "jobs (its r2SCAN stages and its PBEsol pre-relaxation), which run the standard's "
+                "own settings.",
                 suggestion="Remove the BMD Geometry Relaxation option from this stage.",
                 code="geometry_relaxation_option_on_r2scan_standard",
                 options=bmd_keys,

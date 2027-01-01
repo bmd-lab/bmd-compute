@@ -1,7 +1,7 @@
 """Executable finite-displacement phonon stage (Milestone A).
 
 A ``PHONON_FORCES`` stage runs atomate2's VASP ``PhononMaker`` on the relaxed
-structure of the immediately preceding PBE Geometry Optimisation stage:
+structure of the immediately preceding PBEsol Geometry Optimisation stage:
 
 1. ``get_supercell_size`` - atomate2/Phonopy automatic supercell (minimum
    image length ``PHONON_SUPERCELL_MIN_LENGTH_ANGSTROM``);
@@ -47,7 +47,11 @@ PHONON_WORKFLOW_ID = "bmd_compute.phonons.atomate2_finite_displacement"
 # every stage uses the MP24 POTCARs (one table per calculation, spec section 3),
 # and compounds whose MP24 POTCAR for a lanthanide is an ``_h`` dataset are
 # refused before planning (``phonons_h_lanthanide_unsupported``).
-PHONON_WORKFLOW_VERSION = 3
+# Version 4 (PBEsol amendment, r2SCAN spec section 13.1, signed by Lee Burton
+# 1 Jan 2027): the relaxation and the displacement forces run PBEsol
+# (GGA = PS) instead of PBE; every other setting is version 3's. v2.0.0
+# reproduces version 3.
+PHONON_WORKFLOW_VERSION = 4
 
 PHONON_DISPLACEMENT_ANGSTROM = PROVISIONAL_PHONON_POLICY.displacement_distance_angstrom
 PHONON_SYMPREC = PROVISIONAL_PHONON_POLICY.symprec
@@ -63,11 +67,12 @@ PHONON_USE_SYMMETRIZED_STRUCTURE = None
 PHONON_SYM_REDUCE = True
 
 # BMD amendments on top of atomate2's PhononDisplacementMaker input set:
-# - atomate2's base VASP set selects PBEsol (GGA = PS) with LMIXTAU;
-#   BMD Compute runs PBE, so these are removed exactly as for BMD Geometry
-#   Optimisation and Static Energy stages (backend.calculations.
-#   vasp_stage_definitions). Forces must use the same functional as the relax
-#   that produced the structure.
+# - the forces run PBEsol (GGA = PS), the functional of the PBEsol Geometry
+#   Optimisation that produced the structure (r2SCAN spec section 13.1): one
+#   functional for the whole workflow. GGA is set explicitly rather than left
+#   to atomate2's base set, so the functional does not depend on atomate2's
+#   defaults; LMIXTAU (meta-GGA mixing only) is removed, as on BMD's other
+#   PBEsol stages (backend.calculations.vasp_stage_definitions).
 # - phonon stages are non-magnetic only, so spin is fixed off explicitly
 #   instead of atomate2's auto_ispin.
 # - single-point force calculation: atomate2 0.1.5's PhononDisplacementMaker
@@ -80,14 +85,14 @@ PHONON_SYM_REDUCE = True
 #   VASP default.
 # - phonon stages never select DFT+U, so pymatgen's chemistry-based Hubbard U
 #   tags (for example U(Ni) on an oxide) are removed, exactly as BMD's plain
-#   PBE Geometry Optimisation does (backend.workflows.apply_dft_u_settings);
+#   PBEsol Geometry Optimisation does (backend.workflows.apply_dft_u_settings);
 #   the forces therefore use the same Hamiltonian as the relaxation.
 # - ENCUT, ENAUG and LORBIT are the BMD standard's common settings
 #   (bmd_standard.COMMON_INCAR), as on the relaxation that produced the
 #   structure; they are applied after these amendments.
 # NCORE is deliberately left unset for force stages.
 PHONON_FORCE_BMD_INCAR_AMENDMENTS = {
-    "GGA": None,
+    "GGA": "PS",
     "LMIXTAU": None,
     "LDAU": None,
     "LDAUTYPE": None,

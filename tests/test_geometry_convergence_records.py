@@ -59,7 +59,7 @@ PBE_DOS = "custom_pbe_dos"
 
 def _source_plan(desired_output):
     if desired_output == PBE_DOS:
-        return _plan(custom=protocol_cases._pbe_dos_chain())
+        return _plan(custom=protocol_cases._base_dos_chain())
     return _plan(desired_output=desired_output)
 
 
@@ -69,6 +69,10 @@ def _v111_workflow(desired_output):
     workflow = copy.deepcopy(_source_plan(desired_output).workflow_spec.to_dict())
     stages = workflow["stages"]
     for index, stage in enumerate(stages):
+        # v1.11.0 ran these stages in PBE; a v3.0.0 plan builds them in PBEsol
+        # (r2SCAN spec section 13), so the stored theory is written back.
+        if stage["theory"] == "pbesol":
+            stage["theory"] = "pbe"
         options = stage.setdefault("options", {})
         final_pass = stage["stage_type"] == "relax" and (options.get("geometry_relaxation") or {}).get("pass") == 2
         feeds = (

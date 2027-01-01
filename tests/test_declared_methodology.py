@@ -130,7 +130,8 @@ def pbe_dos_chain():
             "electronic_band_structure",
             [("relax", "pbesol"), ("relax", "r2scan"), ("static", "hse06"), ("band_structure", "hse06")],
         ),
-        ("phonons", [("relax", "pbe"), ("relax", "pbe"), ("phonon_forces", "pbe")]),
+        # PBEsol, phonon workflow 4 (r2SCAN spec section 13; v2.0.0: PBE).
+        ("phonons", [("relax", "pbesol"), ("relax", "pbesol"), ("phonon_forces", "pbesol")]),
     ],
 )
 def test_desired_output_stage_sequences(desired_output, sequence):
@@ -168,7 +169,7 @@ def _resolved_previews(structure, desired_output):
     return stages(structure, workflow)
 
 
-def test_two_dimensional_structure_gets_automatic_d3_bj_on_pbe_relax_and_static_only():
+def test_two_dimensional_structure_gets_no_automatic_d3_on_a_new_plan():
     structure = sns2_structure()  # layered SnS2: two-dimensional bonded connectivity
 
     # The r2SCAN standard takes no dispersion correction (method considerations
@@ -180,9 +181,10 @@ def test_two_dimensional_structure_gets_automatic_d3_bj_on_pbe_relax_and_static_
     # no stage takes D3; the PBE relaxations of Phonons do (until PR 7, the DOS's).
     for preview in _resolved_previews(structure, "electronic_dos"):
         assert "IVDW" not in preview["input_set"].incar
-    first_pass, relax, *_ = _resolved_previews(structure, "phonons")
-    assert first_pass["input_set"].incar["IVDW"] == 12
-    assert relax["input_set"].incar["IVDW"] == 12
+    # r2SCAN spec section 13: no PBEsol stage takes D3, so Phonons do not either
+    # (v2.0.0: the PBE phonon relaxations took IVDW = 12).
+    for preview in _resolved_previews(structure, "phonons"):
+        assert "IVDW" not in preview["input_set"].incar
 
 
 def test_heavy_element_gets_automatic_soc_on_pbe_non_relaxation_stages_only():
@@ -319,9 +321,20 @@ def test_band_structure_paths():
 # --- 5. POTCARs -----------------------------------------------------------------------------------
 
 
+def base_dos_chain():
+    """The Custom PBEsol DOS chain (decision D1, r2SCAN spec section 13)."""
+
+    from backend.calculations.geometry_relaxation import protocol_relaxation_stages
+
+    return custom(*protocol_relaxation_stages(Theory.PBESOL), StageSpec(StageType.STATIC, Theory.PBESOL),
+                  StageSpec(StageType.DOS, Theory.PBESOL))
+
+
 def test_potcars_follow_the_pinned_atomate2_mapping_with_pbe_64():
     from atomate2.vasp.sets.base import _BASE_VASP_SET
 
+    # Records only since r2SCAN spec section 13 (A1): a PBE chain is refused for new
+    # calculations, and its preview (a record's) keeps atomate2's mapping.
     # A Custom PBE DOS or band structure chain keeps atomate2's mapping (r2SCAN
     # spec PR 7: one table per calculation; until then the HSE06 DOS's first PBE
     # relaxation, now MP24's; v1.11.0 checked Energy only, PR 4 the then-PBE
@@ -332,9 +345,11 @@ def test_potcars_follow_the_pinned_atomate2_mapping_with_pbe_64():
         mapping = dict(zip(input_set.poscar.site_symbols, str(input_set.potcar).split()))
         assert mapping == expected
         assert mapping == {element: _BASE_VASP_SET["POTCAR"][element] for element in mapping}
-    potcar = build_route(NIO, workflow="custom", workflow_spec=pbe_dos_chain()).context["submission_spec"]["potcar"]
+    assert build_route(NIO, workflow="custom", workflow_spec=pbe_dos_chain()).status_code == 400
+    # A new Custom PBEsol chain uses MP24's mapping (v2.0.0's PBE chain built Ni, O).
+    potcar = build_route(NIO, workflow="custom", workflow_spec=base_dos_chain()).context["submission_spec"]["potcar"]
     assert potcar["functional"] == "PBE_64"
-    assert potcar["symbols"] == ["Ni", "O"]
+    assert potcar["symbols"] == ["Ni_pv", "O"]
 
 
 def test_r2scan_standard_potcars_are_the_mp24_mapping_on_pbe_64():

@@ -34,7 +34,7 @@ SI_POSCAR = reference_cases.SI_POSCAR
 BI2SE3_POSCAR = soc_cases.BI2SE3_POSCAR
 
 
-def _stage(stage_type, theory="pbe"):
+def _stage(stage_type, theory="pbesol"):  # the base theory (r2SCAN spec section 13; v2.0.0: "pbe")
     return {"stage_type": stage_type, "theory": theory, "modifiers": [], "options": {}}
 
 
@@ -465,9 +465,10 @@ def test_legacy_purpose_fields_without_a_selection_are_not_relabelled():
         fmt="poscar",
         # Decision D1 applies to legacy fields too: a lone PBE double
         # relaxation is refused, so the legacy PBE DOS (relax, static, DOS)
-        # is used (v1.11.0: purpose="double_relax", two stages).
+        # is used (v1.11.0: purpose="double_relax", two stages). PBEsol since
+        # r2SCAN spec section 13 (PBE is refused for new calculations).
         purpose="dos",
-        theory="pbe",
+        theory="pbesol",
         modifiers=None,
         cpus=None,
         memory_gb=None,

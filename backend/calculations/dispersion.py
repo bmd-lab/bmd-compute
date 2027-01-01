@@ -86,8 +86,11 @@ def dispersion_modifier_policy() -> dict[str, Any]:
         "upstream_interface": {
             "atomate2_pymatgen_generator_keyword": "vdw",
         },
+        # Dispersion is read from records of earlier PBE runs only; no new
+        # calculation receives it (r2SCAN spec sections 4.2 and 13.3).
         "phase_1_support": {
             "theories": ["pbe"],
+            "available_for_new_calculations": False,
             "stage_types": ["relax", "static"],
             "blocked_with_modifiers": [],
             "blocked_terminal_stage_types": ["dos", "band_structure"],

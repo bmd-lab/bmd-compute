@@ -41,6 +41,22 @@ def _request(path):
 # followed by a PBE DOS: 16 GB (decided by the extrapolated DOS stage) and the
 # 24 h floor (v1.11.0: energy_only; PR 4: phase_diagram_static; both 8 GB, 1 hour).
 DEFAULT_WORKFLOW = "custom"
+
+
+@pytest.fixture(autouse=True)
+def admit_pbe(monkeypatch):
+    """Admit the PBE chain these panel cases are sized on.
+
+    r2SCAN spec section 13 (v3.0.0) retired PBE for new calculations, and
+    automatic resources have no memory or walltime model for any other
+    theory (PBEsol, r2SCAN and HSE06 stages take the fallbacks). The panel
+    behaviour tested here needs modelled values, so the PBE chain is admitted
+    for these tests only.
+    """
+
+    from backend.calculations import admission
+
+    monkeypatch.setattr(admission, "require_current_theories", lambda workflow: workflow)
 DEFAULT_WORKFLOW_SPEC_JSON = json.dumps({
     "stages": [
         {"stage_type": "static", "theory": "pbe", "modifiers": ["spin_polarized"], "options": {}},
@@ -183,7 +199,9 @@ def test_successful_build_shows_three_recommended_values_and_nothing_else():
     # (automatic resources 4; v1.11.0: "4 hours 45 min" for the PBE two-pass).
     # r2SCAN spec PR 7: the band structure's relaxations are the r2SCAN
     # standard's, extrapolated (until then "3 days 4 hours" with the PBE pair).
-    [("relaxed_structure", "24 hours"), ("phonons", "5 hours 30 min"), ("electronic_band_structure", "3 days 14 hours")],
+    # r2SCAN spec section 13: phonons are PBEsol, not calibrated, so held at
+    # the 24 h floor (v2.0.0: "5 hours 30 min" for the PBE phonons).
+    [("relaxed_structure", "24 hours"), ("phonons", "24 hours"), ("electronic_band_structure", "3 days 14 hours")],
 )
 def test_summary_shows_the_resolved_values_for_each_workflow(workflow, walltime):
     context = _build(workflow=workflow).context

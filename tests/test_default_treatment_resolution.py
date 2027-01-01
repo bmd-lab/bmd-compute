@@ -418,10 +418,11 @@ def test_soc_is_applied_automatically_with_spin_for_desired_output():
     ],
 )
 def test_custom_workflow_is_not_automatically_mutated(poscar, consideration_id, forbidden_modifier):
-    # Decision D1: a Custom PBE static must precede a PBE DOS (v1.11.0: a lone
+    # Decision D1: a Custom PBEsol static must precede a PBEsol DOS (PBE until
+    # v3.0.0, now a retired theory; v1.11.0: a lone
     # Custom PBE static, now refused).
     workflow = WorkflowSpec(
-        [StageSpec(StageType.STATIC, Theory.PBE), StageSpec(StageType.DOS, Theory.PBE)],
+        [StageSpec(StageType.STATIC, Theory.PBESOL), StageSpec(StageType.DOS, Theory.PBESOL)],
         recipe="custom",
     )
     before = workflow.to_dict()
@@ -566,10 +567,11 @@ def test_custom_workflow_remains_advisory_when_dimensionality_analysis_fails(mon
         "backend.calculations.method_considerations.observe_structure_dimensionality",
         dimensionality_failure,
     )
-    # Decision D1: a Custom PBE static must precede a PBE DOS (v1.11.0: a lone
+    # Decision D1: a Custom PBEsol static must precede a PBEsol DOS (PBE until
+    # v3.0.0, now a retired theory; v1.11.0: a lone
     # Custom PBE static, now refused).
     workflow = WorkflowSpec(
-        [StageSpec(StageType.STATIC, Theory.PBE), StageSpec(StageType.DOS, Theory.PBE)],
+        [StageSpec(StageType.STATIC, Theory.PBESOL), StageSpec(StageType.DOS, Theory.PBESOL)],
         recipe="custom",
     )
 

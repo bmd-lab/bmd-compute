@@ -1,5 +1,5 @@
 {
- "Au/custom_static_gamma_only_then_pbe_dos": [
+ "Au/custom_static_gamma_only_then_pbesol_dos": [
   {
    "incar": {
     "ADDGRID": true,
@@ -7,6 +7,7 @@
     "EDIFF": 1e-06,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
     "ISMEAR": 0,
     "ISPIN": 1,
     "LAECHG": true,
@@ -34,6 +35,7 @@
     "EDIFF": 1e-06,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
     "ICHARG": 11,
     "ISMEAR": 0,
     "ISPIN": 1,
@@ -57,7 +59,7 @@
    "stage": "Density of States"
   }
  ],
- "Au/custom_static_then_pbe_dos": [
+ "Au/custom_static_then_pbesol_dos": [
   {
    "incar": {
     "ADDGRID": true,
@@ -65,6 +67,7 @@
     "EDIFF": 1e-06,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
     "ISMEAR": -5,
     "ISPIN": 1,
     "LAECHG": true,
@@ -92,6 +95,7 @@
     "EDIFF": 1e-06,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
     "ICHARG": 11,
     "ISMEAR": -5,
     "ISPIN": 1,
@@ -617,7 +621,7 @@
    "stage": "Static Energy"
   }
  ],
- "Fe2O3/custom_static_gamma_only_then_pbe_dos": [
+ "Fe2O3/custom_static_gamma_only_then_pbesol_dos": [
   {
    "incar": {
     "ADDGRID": true,
@@ -625,6 +629,7 @@
     "EDIFF": 1e-06,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
     "ISMEAR": 0,
     "ISPIN": 1,
     "LAECHG": true,
@@ -652,6 +657,7 @@
     "EDIFF": 1e-06,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
     "ICHARG": 11,
     "ISMEAR": 0,
     "ISPIN": 1,
@@ -675,7 +681,7 @@
    "stage": "Density of States"
   }
  ],
- "Fe2O3/custom_static_then_pbe_dos": [
+ "Fe2O3/custom_static_then_pbesol_dos": [
   {
    "incar": {
     "ADDGRID": true,
@@ -683,6 +689,7 @@
     "EDIFF": 1e-06,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
     "ISMEAR": -5,
     "ISPIN": 1,
     "LAECHG": true,
@@ -710,6 +717,7 @@
     "EDIFF": 1e-06,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
     "ICHARG": 11,
     "ISMEAR": -5,
     "ISPIN": 1,
@@ -1257,7 +1265,7 @@
    "stage": "Static Energy"
   }
  ],
- "Li2O/custom_static_gamma_only_then_pbe_dos": [
+ "Li2O/custom_static_gamma_only_then_pbesol_dos": [
   {
    "incar": {
     "ADDGRID": true,
@@ -1265,6 +1273,7 @@
     "EDIFF": 1e-06,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
     "ISMEAR": 0,
     "ISPIN": 1,
     "LAECHG": true,
@@ -1292,6 +1301,7 @@
     "EDIFF": 1e-06,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
     "ICHARG": 11,
     "ISMEAR": 0,
     "ISPIN": 1,
@@ -1315,7 +1325,7 @@
    "stage": "Density of States"
   }
  ],
- "Li2O/custom_static_then_pbe_dos": [
+ "Li2O/custom_static_then_pbesol_dos": [
   {
    "incar": {
     "ADDGRID": true,
@@ -1323,6 +1333,7 @@
     "EDIFF": 1e-06,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
     "ISMEAR": -5,
     "ISPIN": 1,
     "LAECHG": true,
@@ -1350,6 +1361,7 @@
     "EDIFF": 1e-06,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
     "ICHARG": 11,
     "ISMEAR": -5,
     "ISPIN": 1,
@@ -1765,6 +1777,7 @@
     "EDIFFG": -0.01,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
     "IBRION": 2,
     "ISIF": 3,
     "ISMEAR": 0,
@@ -1790,6 +1803,7 @@
     "EDIFFG": -0.001,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
     "IBRION": 2,
     "ISIF": 3,
     "ISMEAR": 0,
@@ -1814,6 +1828,7 @@
     "EDIFF": 1e-07,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
     "IBRION": -1,
     "ISMEAR": 0,
     "ISPIN": 1,
@@ -1948,7 +1963,7 @@
    "stage": "Static Energy"
   }
  ],
- "N2_box/custom_static_gamma_only_then_pbe_dos": [
+ "N2_box/custom_static_gamma_only_then_pbesol_dos": [
   {
    "incar": {
     "ADDGRID": true,
@@ -1956,6 +1971,7 @@
     "EDIFF": 1e-06,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
     "ISMEAR": 0,
     "ISPIN": 1,
     "LAECHG": true,
@@ -1983,6 +1999,7 @@
     "EDIFF": 1e-06,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
     "ICHARG": 11,
     "ISMEAR": 0,
     "ISPIN": 1,
@@ -2006,7 +2023,7 @@
    "stage": "Density of States"
   }
  ],
- "N2_box/custom_static_then_pbe_dos": [
+ "N2_box/custom_static_then_pbesol_dos": [
   {
    "incar": {
     "ADDGRID": true,
@@ -2014,6 +2031,7 @@
     "EDIFF": 1e-06,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
     "ISMEAR": 0,
     "ISPIN": 1,
     "LAECHG": true,
@@ -2041,6 +2059,7 @@
     "EDIFF": 1e-06,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
     "ICHARG": 11,
     "ISMEAR": 0,
     "ISPIN": 1,
@@ -2138,7 +2157,7 @@
    "stage": "Static Energy"
   }
  ],
- "Si/custom_static_gamma_only_then_pbe_dos": [
+ "Si/custom_static_gamma_only_then_pbesol_dos": [
   {
    "incar": {
     "ADDGRID": true,
@@ -2146,6 +2165,7 @@
     "EDIFF": 1e-06,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
     "ISMEAR": 0,
     "ISPIN": 1,
     "LAECHG": true,
@@ -2173,6 +2193,7 @@
     "EDIFF": 1e-06,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
     "ICHARG": 11,
     "ISMEAR": 0,
     "ISPIN": 1,
@@ -2196,7 +2217,7 @@
    "stage": "Density of States"
   }
  ],
- "Si/custom_static_then_pbe_dos": [
+ "Si/custom_static_then_pbesol_dos": [
   {
    "incar": {
     "ADDGRID": true,
@@ -2204,6 +2225,7 @@
     "EDIFF": 1e-06,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
     "ISMEAR": -5,
     "ISPIN": 1,
     "LAECHG": true,
@@ -2231,6 +2253,7 @@
     "EDIFF": 1e-06,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
     "ICHARG": 11,
     "ISMEAR": -5,
     "ISPIN": 1,
@@ -2636,6 +2659,7 @@
     "EDIFFG": -0.01,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
     "IBRION": 2,
     "ISIF": 3,
     "ISMEAR": 0,
@@ -2661,6 +2685,7 @@
     "EDIFFG": -0.001,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
     "IBRION": 2,
     "ISIF": 3,
     "ISMEAR": 0,
@@ -2685,6 +2710,7 @@
     "EDIFF": 1e-07,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
     "IBRION": -1,
     "ISMEAR": 0,
     "ISPIN": 1,

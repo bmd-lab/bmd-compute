@@ -182,7 +182,7 @@ def workflow_spec_json(stage_type: str, *, modifiers=None) -> str:
             [
                 StageSpec(
                     StageType.from_value(stage_type),
-                    Theory.PBE,
+                    Theory.PBESOL,
                     modifiers or (),
                 )
             ],
@@ -206,8 +206,8 @@ def test_bi_containing_structure_renders_method_considerations_only_after_build(
 
     built = build_energy_only(BI2SE3_POSCAR)
     html = render_response(built)
-    # policy 9: the r2SCAN switch (v1.11.0: policy 8).
-    assert built.context["method_considerations"]["policy_version"] == 9
+    # policy 10: the PBEsol base (v2.0.0: policy 9, the r2SCAN switch; v1.11.0: policy 8).
+    assert built.context["method_considerations"]["policy_version"] == 10
     assert html.index("Structure Summary") < html.index("Calculation Definition")
     assert html.index('id="desired-output-select"') < html.index("<h3>Hardware Specification</h3>")
     assert html.index("<h3>Hardware Specification</h3>") < html.index("data-build-calculation-button")
@@ -261,7 +261,9 @@ def test_real_style_bi2se3_renders_independent_dispersion_and_soc_considerations
     assert "This structure has two-dimensional bonded connectivity" in dispersion["reason"]
     assert "Spin-Orbit Coupling (SOC)" in html
     assert "Limitation: no dispersion correction" in html
-    assert "BMD&#39;s standard, r2SCAN, has no long-range dispersion correction" in html
+    # r2SCAN spec section 13: the limitation names PBEsol too (v2.0.0: "BMD's
+    # standard, r2SCAN, has no long-range dispersion correction").
+    assert "BMD applies no long-range dispersion correction (neither to its r2SCAN standard nor to PBEsol)" in html
     assert "van der Waals correction applied" not in html
     assert "The van der Waals correction has been included automatically" not in html
     assert soc["automatic_application_state"] == "applied"
@@ -329,10 +331,10 @@ def test_si_does_not_render_empty_method_considerations_section():
 
 
 def test_sns2_renders_dispersion_consideration_with_structural_trigger():
-    # policy 9: D3 is applied only to PBE relax/static stages, so the applied
-    # card is rendered for Phonons, whose two PBE relaxations take it (the
-    # electronic DOS until r2SCAN spec PR 7 put it on the r2SCAN geometry, where
-    # the card is the limitation; v1.11.0: Energy only, a PBE static).
+    # r2SCAN spec section 13 (A4): Phonons are PBEsol and take no D3, so the
+    # card is the stated limitation on every new plan (v2.0.0, policy 9: "van
+    # der Waals correction applied" to the two PBE relaxations and the PBE
+    # phonon forces; v1.11.0: Energy only, a PBE static).
     response = build_desired_output(SNS2_POSCAR, "phonons")
     html = render_response(response)
     considerations = response.context["method_considerations"]["considerations"]
@@ -355,18 +357,12 @@ def test_sns2_renders_dispersion_consideration_with_structural_trigger():
     )
     assert consideration["observed_evidence"]["triggers"][0]["components"][0]["formula"] == "SnS2"
     assert consideration["display_name"] == "Dispersion Correction"
-    assert consideration["browser_display_name"] == "van der Waals correction applied"
-    assert "van der Waals correction applied" in html
+    assert consideration["presentation"] == "limitation"
+    assert consideration["browser_display_name"] == "Limitation: no dispersion correction"
+    assert "Limitation: no dispersion correction" in html
     assert 'class="step-mark advisory"' in html
-    assert "Likely 2-dimensional structure detected" in html
-    assert "The van der Waals correction has been included automatically" in html
-    # Phonons apply D3 to their two PBE relaxations (the electronic DOS did until
-    # spec PR 7), so the summary names those stages and no HSE06 stage (v1.11.0: Energy only,
-    # "PBE Static Energy stage.", with no relaxation named).
-    assert (
-        "The van der Waals correction has been included automatically in the "
-        "PBE Geometry Optimisation and PBE Phonon Force Calculations stages."
-    ) in html
+    assert "van der Waals correction applied" not in html
+    assert "The van der Waals correction has been included automatically" not in html
     block = method_considerations_block(html)
     assert "HSE06" not in consideration["browser_summary"]
     assert "Advisory</span>" not in block
@@ -454,7 +450,9 @@ def test_backend_reason_limitations_and_support_remain_structured_but_not_render
     assert "This structure has two-dimensional bonded connectivity" in consideration["reason"]
     for limitation in consideration["limitations"]:
         assert limitation not in block
-    assert consideration["bmd_compute_support"]["supported_stage_capabilities"]
+    # r2SCAN spec section 13 (A4): no stage of a new plan supports dispersion
+    # (v2.0.0: PBE relax, static and phonon forces).
+    assert consideration["bmd_compute_support"]["supported_stage_capabilities"] == []
     assert "BMD Compute support" not in block
     assert "Triggered by" not in block
     for forbidden in (
@@ -514,9 +512,9 @@ def test_analyze_reuses_the_parsed_structure_for_method_considerations(monkeypat
 
 
 def test_method_consideration_ui_does_not_mutate_workflow_modifiers_or_inputs():
-    # Decision D1: a Custom PBE static must precede a PBE DOS (v1.11.0: a lone
-    # Custom PBE static, now refused).
-    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE), StageSpec(StageType.DOS, Theory.PBE)])
+    # Decision D1: a Custom PBEsol static must precede a PBEsol DOS (r2SCAN spec
+    # section 13; v2.0.0: PBE; v1.11.0: a lone Custom PBE static, now refused).
+    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBESOL), StageSpec(StageType.DOS, Theory.PBESOL)])
     workflow_before = workflow.to_dict()
     request_payload = {
         "structure": {
@@ -535,7 +533,7 @@ def test_method_consideration_ui_does_not_mutate_workflow_modifiers_or_inputs():
         structure=BI2SE3_POSCAR,
         fmt="poscar",
         purpose="static",
-        theory="pbe",
+        theory="pbesol",
         modifiers=None,
         cpus=None,
         memory_gb=None,
@@ -566,9 +564,9 @@ def test_method_consideration_ui_does_not_mutate_workflow_modifiers_or_inputs():
 
 
 def test_spin_consideration_ui_does_not_mutate_workflow_modifiers_or_inputs():
-    # Decision D1: a Custom PBE static must precede a PBE DOS (v1.11.0: a lone
-    # Custom PBE static, now refused).
-    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE), StageSpec(StageType.DOS, Theory.PBE)])
+    # Decision D1: a Custom PBEsol static must precede a PBEsol DOS (r2SCAN spec
+    # section 13; v2.0.0: PBE; v1.11.0: a lone Custom PBE static, now refused).
+    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBESOL), StageSpec(StageType.DOS, Theory.PBESOL)])
     workflow_before = workflow.to_dict()
     request_payload = {
         "structure": {
@@ -587,7 +585,7 @@ def test_spin_consideration_ui_does_not_mutate_workflow_modifiers_or_inputs():
         structure=FE_POSCAR,
         fmt="poscar",
         purpose="static",
-        theory="pbe",
+        theory="pbesol",
         modifiers=None,
         cpus=None,
         memory_gb=None,
@@ -613,9 +611,9 @@ def test_spin_consideration_ui_does_not_mutate_workflow_modifiers_or_inputs():
 
 
 def test_dispersion_consideration_ui_does_not_mutate_workflow_modifiers_or_inputs():
-    # Decision D1: a Custom PBE static must precede a PBE DOS (v1.11.0: a lone
-    # Custom PBE static, now refused).
-    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE), StageSpec(StageType.DOS, Theory.PBE)])
+    # Decision D1: a Custom PBEsol static must precede a PBEsol DOS (r2SCAN spec
+    # section 13; v2.0.0: PBE; v1.11.0: a lone Custom PBE static, now refused).
+    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBESOL), StageSpec(StageType.DOS, Theory.PBESOL)])
     workflow_before = workflow.to_dict()
     request_payload = {
         "structure": {
@@ -634,7 +632,7 @@ def test_dispersion_consideration_ui_does_not_mutate_workflow_modifiers_or_input
         structure=SNS2_POSCAR,
         fmt="poscar",
         purpose="static",
-        theory="pbe",
+        theory="pbesol",
         modifiers=None,
         cpus=None,
         memory_gb=None,
@@ -649,7 +647,8 @@ def test_dispersion_consideration_ui_does_not_mutate_workflow_modifiers_or_input
     consideration = response.context["method_considerations"]["considerations"][0]
     assert response.status_code == 200
     assert consideration["id"] == "dispersion.two_dimensional_connectivity"
-    assert consideration["selection_state"] == "not_selected"
+    # No PBEsol stage takes D3 (r2SCAN spec section 13, A4; v2.0.0: "not_selected").
+    assert consideration["selection_state"] == "unsupported_for_workflow"
     assert response.context["selected_workflow"]["stages"][0]["modifiers"] == []
     assert response.context["selected_workflow"]["stages"][1]["modifiers"] == []
     assert "value=\"dispersion\" checked" not in render_response(response)

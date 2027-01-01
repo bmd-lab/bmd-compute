@@ -26,7 +26,7 @@ from backend.calculations.registry import (
 )
 from backend.generated_inputs import generated_input_stage_previews, preview_generated_inputs
 from backend.workflows import build_atomate2_flow_for_workflow_spec, build_atomate2_flow_from_spec
-from test_automatic_dft_u import FE2O3, NIO, build_route, evaluate_dft_u, pbe_hse06_outputs, poscar_text, request  # noqa: F401
+from test_automatic_dft_u import FE2O3, NIO, build_route, evaluate_dft_u, poscar_text, request  # noqa: F401
 
 
 INCAR_INJECTION = {"incar": {"EDIFF": 0.01}}
@@ -45,16 +45,17 @@ def _custom(options, modifiers=frozenset()):
     return WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE, set(modifiers), options=options)], recipe="custom")
 
 
-def _custom_with_pbe_dos(options, modifiers=frozenset()):
-    # Decision D1: a Custom PBE Static Energy is accepted only as the precursor
-    # of a PBE analysis, so the route-level cases end with a PBE density of
-    # states (v1.11.0: a lone PBE Static Energy). The DOS restarts from the
-    # static's charge density, so it carries the same DFT+U / spin modifiers.
+def _custom_with_base_dos(options, modifiers=frozenset()):
+    # Decision D1: a Custom PBEsol Static Energy is accepted only as the
+    # precursor of a PBEsol analysis, so the route-level cases end with a
+    # PBEsol density of states (PBE until v3.0.0, r2SCAN spec section 13;
+    # v1.11.0: a lone PBE Static Energy). The DOS restarts from the static's
+    # charge density, so it carries the same DFT+U / spin modifiers.
     dos_modifiers = set(modifiers) & {Modifier.DFT_U, Modifier.SPIN_POLARIZED}
     return WorkflowSpec(
         [
-            StageSpec(StageType.STATIC, Theory.PBE, set(modifiers), options=options),
-            StageSpec(StageType.DOS, Theory.PBE, dos_modifiers),
+            StageSpec(StageType.STATIC, Theory.PBESOL, set(modifiers), options=options),
+            StageSpec(StageType.DOS, Theory.PBESOL, dos_modifiers),
         ],
         recipe="custom",
     )
@@ -225,11 +226,11 @@ def _identity(workflow: str = "custom", workflow_spec: WorkflowSpec | None = Non
 
 @pytest.mark.parametrize("case", ["incar", "kpoints", "unknown"])
 def test_prepare_and_submit_routes_reject_injection_without_touching_the_cluster(monkeypatch, case):
-    # D1: identity and injected workflows are PBE static -> PBE DOS (v1.11.0: a lone PBE static).
-    identity = _identity(workflow_spec=_custom_with_pbe_dos({}))
+    # D1: identity and injected workflows are PBEsol static -> PBEsol DOS (v2.0.0: PBE; v1.11.0: a lone PBE static).
+    identity = _identity(workflow_spec=_custom_with_base_dos({}))
     monkeypatch.setattr(main, "prepare_remote_submission", _unreachable)
     monkeypatch.setattr(main, "submit_remote_workflow", _unreachable)
-    injected = json.dumps(_custom_with_pbe_dos(INJECTIONS[case]).to_dict())
+    injected = json.dumps(_custom_with_base_dos(INJECTIONS[case]).to_dict())
 
     for response in (
         _prepare(injected, workflow="custom", identity=identity),
@@ -240,11 +241,11 @@ def test_prepare_and_submit_routes_reject_injection_without_touching_the_cluster
 
 
 def test_prepare_route_rejects_client_supplied_frozen_dft_u(monkeypatch):
-    # D1: identity and forged workflows are PBE static -> PBE DOS (v1.11.0: a lone PBE static).
-    identity = _identity(workflow_spec=_custom_with_pbe_dos({}))
+    # D1: identity and forged workflows are PBEsol static -> PBEsol DOS (v2.0.0: PBE; v1.11.0: a lone PBE static).
+    identity = _identity(workflow_spec=_custom_with_base_dos({}))
     monkeypatch.setattr(main, "prepare_remote_submission", _unreachable)
     parameters = evaluate_dft_u(NIO)["parameters"]
-    forged = _custom_with_pbe_dos({"dft_u": parameters}, {Modifier.DFT_U})
+    forged = _custom_with_base_dos({"dft_u": parameters}, {Modifier.DFT_U})
 
     response = _prepare(json.dumps(forged.to_dict()), workflow="custom", identity=identity)
 
@@ -285,13 +286,12 @@ def test_all_desired_outputs_still_build_with_automatic_treatments(desired_outpu
     assert response.context["generated_inputs"]["incar"]
 
 
-@pytest.mark.usefixtures("pbe_hse06_outputs")
 def test_desired_output_prepare_still_accepts_its_resolved_workflow(monkeypatch):
-    # Policy 9: energy_only (r2SCAN) carries no +U, nor from r2SCAN spec PR 5 the
-    # phase-diagram static, nor from spec PR 7 the electronic DOS, so the
-    # resolved workflow with an automatic dft_u option is the electronic DOS's
-    # last PBE shape (``pbe_hse06_outputs``), whose first PBE relaxation takes
-    # it (v1.11.0: energy_only; PR 4: phase_diagram_static).
+    # The resolved workflow carries BMD-generated options (the r2scan_standard
+    # markers), which the client may send back. Until v3.0.0 this case used the
+    # electronic DOS's last PBE shape (``pbe_hse06_outputs``), whose automatic
+    # dft_u option was the BMD-generated one; automatic +U placement is removed
+    # (r2SCAN spec section 13, A4).
     built = build_route(NIO, workflow="electronic_dos").context
     reached = {}
 
@@ -301,36 +301,34 @@ def test_desired_output_prepare_still_accepts_its_resolved_workflow(monkeypatch)
 
     monkeypatch.setattr(main, "prepare_remote_submission", fake_prepare)
     response = _prepare(
-        built["selected_workflow"]["json"],  # carries the automatic dft_u option
+        built["selected_workflow"]["json"],  # carries the r2scan_standard markers
         workflow="electronic_dos",
         identity=built["submission_spec"]["submission"],
     )
 
     assert response.status_code == 200
-    assert "dft_u" in reached["stages"][0]["options"]
+    assert "r2scan_standard" in reached["stages"][0]["options"]
 
 
 @pytest.mark.parametrize(
     "workflow",
     [
-        # D1: the PBE static cases end with a PBE DOS (v1.11.0: a lone PBE static).
-        _custom_with_pbe_dos({}, {Modifier.DFT_U}),
-        _custom_with_pbe_dos(dispersion_option_payload("dftd3"), {Modifier.DISPERSION}),
-        _custom_with_pbe_dos(
-            dispersion_option_payload("dftd3-bj"), {Modifier.DISPERSION, Modifier.DFT_U, Modifier.SPIN_POLARIZED}
-        ),
+        # D1: the PBEsol static case ends with a PBEsol DOS. Until v3.0.0 these
+        # were PBE statics with DFT+U, with D3 and with both (plus spin);
+        # r2SCAN spec section 13 (A4) offers neither on a new calculation.
+        _custom_with_base_dos({}, {Modifier.SPIN_POLARIZED}),
         # A PBE DOS cannot take SOC, so the SOC static is the r2SCAN static
         # (v1.11.0: a PBE static with SOC).
         WorkflowSpec([StageSpec(StageType.STATIC, Theory.R2SCAN, {Modifier.SOC})], recipe="custom"),
-        # D1: a PBE relaxation with dispersion must precede a PBE analysis, so the
-        # multistage case is PBE relax -> PBE static -> PBE band structure, with
-        # the same D3 on both connected PBE stages (v1.11.0: PBE relax + D3 ->
+        # D1: a PBEsol relaxation must precede a PBEsol analysis: PBEsol relax ->
+        # PBEsol static -> PBEsol band structure (v2.0.0: the same chain in PBE
+        # with D3 on both connected PBE stages; v1.11.0: PBE relax + D3 ->
         # HSE06 static -> HSE06 band structure).
         WorkflowSpec(
             [
-                StageSpec(StageType.RELAX, Theory.PBE, {Modifier.DISPERSION}, options=dispersion_option_payload("dftd3")),
-                StageSpec(StageType.STATIC, Theory.PBE, {Modifier.DISPERSION}, options=dispersion_option_payload("dftd3")),
-                StageSpec(StageType.BAND_STRUCTURE, Theory.PBE),
+                StageSpec(StageType.RELAX, Theory.PBESOL),
+                StageSpec(StageType.STATIC, Theory.PBESOL),
+                StageSpec(StageType.BAND_STRUCTURE, Theory.PBESOL),
             ],
             recipe="custom",
         ),
@@ -357,12 +355,19 @@ def test_supported_custom_choices_still_build(workflow):
     # resolved plane-wave cutoff record, ``plane_wave_cutoff``).
     # BMD standard 3: r2SCAN / PBEsol stages are MP24's and carry no record
     # (v1.11.0: every relax/static stage was PBE or HSE06).
+    # r2SCAN spec section 13.5: a Custom PBEsol relaxation directly before an
+    # r2SCAN relaxation is marked as the standard's pre-relax (r2scan_standard).
+    added = {"potcar_identity", "r2scan_standard"}
     assert [
-        {key: value for key, value in stage["options"].items() if key != "potcar_identity"}
+        {key: value for key, value in stage["options"].items() if key not in added}
         for stage in submitted
-    ] == [dict(stage.options) for stage in workflow.stages]
+    ] == [{key: value for key, value in stage.options.items() if key not in added} for stage in workflow.stages]
+    # The PBEsol exception stages (section 13) carry it; the standard's own
+    # jobs (r2SCAN, and the marked PBEsol pre-relax) do not (v2.0.0: no PBEsol
+    # stage carried it, since PBEsol was only the standard's pre-relax).
     assert [("potcar_identity" in stage["options"]) for stage in submitted] == [
         stage.stage_type in (StageType.RELAX, StageType.STATIC)
-        and stage.theory not in (Theory.R2SCAN, Theory.PBESOL)
-        for stage in workflow.stages
+        and stage.theory is not Theory.R2SCAN
+        and "r2scan_standard" not in stage_record["options"]
+        for stage, stage_record in zip(workflow.stages, submitted)
     ]

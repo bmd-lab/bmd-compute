@@ -5,7 +5,7 @@ working structure, the provisional planning policy and an explicit supercell
 matrix into a ``DisplacementPlan``: Phonopy's displacement dataset plus one
 task instance per displacement, canonically serialized and hashed.
 
-Each task is an instance of a single future scientific stage, the PBE phonon
+Each task is an instance of a single future scientific stage, the PBEsol phonon
 force-calculation stage, whose INCAR/KPOINTS methodology will be common to all
 of its tasks. Tasks are deliberately not ``StageSpec`` objects, carry no stage
 type, theory or modifiers, and say nothing about scheduling: the task order is

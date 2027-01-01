@@ -163,26 +163,26 @@ def srtio3_structure() -> Structure:
     )
 
 
-def pbe_relax_workflow(*, dispersion: bool = False) -> WorkflowSpec:
-    modifiers = {Modifier.DISPERSION} if dispersion else set()
-    return WorkflowSpec([StageSpec(StageType.RELAX, Theory.PBE, modifiers)])
+# r2SCAN spec section 13: new Custom plans are PBEsol (PBE is closed to new
+# calculations and read only in records; v2.0.0 used PBE here).
+def pbesol_relax_workflow() -> WorkflowSpec:
+    return WorkflowSpec([StageSpec(StageType.RELAX, Theory.PBESOL)])
 
 
-def pbe_static_workflow(*, soc: bool = False) -> WorkflowSpec:
+def pbesol_static_workflow(*, soc: bool = False) -> WorkflowSpec:
     modifiers = {Modifier.SOC} if soc else set()
-    return WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE, modifiers)])
+    return WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBESOL, modifiers)])
 
 
-def pbe_static_dispersion_workflow() -> WorkflowSpec:
+def pbesol_static_spin_workflow() -> WorkflowSpec:
     return WorkflowSpec(
-        [StageSpec(StageType.STATIC, Theory.PBE, {Modifier.DISPERSION})]
+        [StageSpec(StageType.STATIC, Theory.PBESOL, {Modifier.SPIN_POLARIZED})]
     )
 
 
-def pbe_static_spin_workflow() -> WorkflowSpec:
-    return WorkflowSpec(
-        [StageSpec(StageType.STATIC, Theory.PBE, {Modifier.SPIN_POLARIZED})]
-    )
+def pbe_d3_relax_record_workflow() -> WorkflowSpec:
+    """A v2.0.0 PBE+D3(BJ) relaxation, as read back from a record."""
+    return WorkflowSpec([StageSpec(StageType.RELAX, Theory.PBE, {Modifier.DISPERSION})])
 
 
 def screened_considerations(structure, *, workflow=None):
@@ -222,7 +222,9 @@ def test_policy_v8_membership_is_explicit_and_centralized():
     # v8: spin polarisation is always on; the spin screen below is evidence.
     # v9 (r2SCAN spec PR 4): DFT+U only on plans with a PBE Geometry
     # Optimisation or Static Energy stage; trigger classes unchanged.
-    assert POLICY_VERSION == 9
+    # v10 (r2SCAN spec section 13, A5): DFT+U advisory on plans with a Custom PBEsol
+    # Geometry Optimisation or Static Energy (never the standard's pre-relaxation); PBE in records.
+    assert POLICY_VERSION == 10
     assert SOC_TRIGGER_CLASSES == {
         "4d_transition_metals": ("Y", "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd"),
         "5d_transition_metals": ("Hf", "Ta", "W", "Re", "Os", "Ir", "Pt", "Au", "Hg"),
@@ -412,12 +414,13 @@ def test_heavy_element_detection_produces_single_conservative_soc_consideration(
     assert consideration.applicable_stage_types == ("static",)
     # From v2.0.0 the r2SCAN standard's Static Energy also takes SOC (r2SCAN
     # spec PR 4, section 4.3).
+    # PBEsol from r2SCAN spec section 13 (v2.0.0: PBE, now closed to new calculations).
     assert consideration.bmd_compute_support["supported_stage_capabilities"] == [
         {
             "stage_type": "static",
             "stage_label": "Static Energy",
-            "theory": "pbe",
-            "theory_label": "PBE",
+            "theory": "pbesol",
+            "theory_label": "PBEsol",
         },
         {
             "stage_type": "static",
@@ -438,7 +441,7 @@ def test_heavy_element_detection_produces_single_conservative_soc_consideration(
     assert "may be important" in reason
     for forbidden in ("required", "necessary", "mandatory", "invalid"):
         assert forbidden not in reason
-    assert consideration.policy_source["policy_version"] == 9  # v9: r2SCAN spec PR 4
+    assert consideration.policy_source["policy_version"] == 10  # v10: r2SCAN spec section 13 (v9: PR 4)
     assert consideration.policy_source["rule_id"] == SOC_HEAVY_ELEMENTS_CONSIDERATION_ID
     assert "composition-based screening" in consideration.limitations[0]
 
@@ -475,10 +478,10 @@ def test_spin_screen_detection_produces_single_conservative_spin_consideration()
         for capability in consideration.bmd_compute_support["supported_stage_capabilities"]
     }
     assert {
-        ("relax", "pbe"),
-        ("static", "pbe"),
-        ("dos", "pbe"),
-        ("band_structure", "pbe"),
+        ("relax", "pbesol"),
+        ("static", "pbesol"),
+        ("dos", "pbesol"),
+        ("band_structure", "pbesol"),
         ("relax", "hse06"),
         ("static", "hse06"),
         ("dos", "hse06"),
@@ -489,7 +492,7 @@ def test_spin_screen_detection_produces_single_conservative_spin_consideration()
     assert "ferromagnetic" in reason
     for forbidden in ("is magnetic", "required", "necessary", "mandatory"):
         assert forbidden not in reason
-    assert consideration.policy_source["policy_version"] == 9  # v9: r2SCAN spec PR 4
+    assert consideration.policy_source["policy_version"] == 10  # v10: r2SCAN spec section 13 (v9: PR 4)
     assert consideration.policy_source["rule_id"] == SPIN_ALWAYS_ON_CONSIDERATION_ID
     references = consideration.policy_source["references"]
     assert references[0]["url"] == (
@@ -514,27 +517,11 @@ def test_sns2_dimensionality_observation_produces_dispersion_consideration():
     assert consideration.trigger_elements == ()
     assert consideration.trigger_classes == ("two_dimensional_bonded_connectivity",)
     assert consideration.selection_state == WORKFLOW_NOT_PROVIDED
-    assert consideration.applicable_stage_types == ("phonon_forces", "relax", "static")
-    assert consideration.bmd_compute_support["supported_stage_capabilities"] == [
-        {
-            "stage_type": "phonon_forces",
-            "stage_label": "Phonon Force Calculations",
-            "theory": "pbe",
-            "theory_label": "PBE",
-        },
-        {
-            "stage_type": "relax",
-            "stage_label": "Geometry Optimisation",
-            "theory": "pbe",
-            "theory_label": "PBE",
-        },
-        {
-            "stage_type": "static",
-            "stage_label": "Static Energy",
-            "theory": "pbe",
-            "theory_label": "PBE",
-        },
-    ]
+    # r2SCAN spec section 13 (A4): D3 is closed to new calculations, so no stage
+    # of a new plan supports dispersion and the consideration is shown as the
+    # stated limitation (v2.0.0: PBE phonon forces, relax and static).
+    assert consideration.applicable_stage_types == ()
+    assert consideration.bmd_compute_support["supported_stage_capabilities"] == []
     trigger = consideration.observed_evidence["triggers"][0]
     assert trigger["type"] == "structure_dimensionality"
     assert trigger["label"] == "Two-dimensional bonded connectivity"
@@ -550,7 +537,7 @@ def test_sns2_dimensionality_observation_produces_dispersion_consideration():
     assert "Consider enabling a dispersion correction" in consideration.reason
     for forbidden in ("definitely", "required", "D3(BJ) is scientifically correct", "vdW material"):
         assert forbidden.lower() not in consideration.reason.lower()
-    assert consideration.policy_source["policy_version"] == 9  # v9: r2SCAN spec PR 4
+    assert consideration.policy_source["policy_version"] == 10  # v10: r2SCAN spec section 13 (v9: PR 4)
     assert consideration.policy_source["rule_id"] == (
         DISPERSION_TWO_DIMENSIONAL_CONNECTIVITY_CONSIDERATION_ID
     )
@@ -631,54 +618,14 @@ def test_dispersion_consideration_workflow_statuses_are_stage_local_and_non_muta
     no_workflow = only_consideration(sns2_structure())
     assert no_workflow.selection_state == WORKFLOW_NOT_PROVIDED
 
+    # r2SCAN spec section 13 (A4): no stage of a new plan supports dispersion.
     for workflow in (
-        pbe_relax_workflow(),
-        pbe_static_workflow(),
-    ):
-        before = workflow.to_dict()
-        not_selected = consideration_by_id(
-            sns2_structure(),
-            DISPERSION_TWO_DIMENSIONAL_CONNECTIVITY_CONSIDERATION_ID,
-            workflow=workflow,
-        )
-        assert not_selected.selection_state == NOT_SELECTED
-        assert not_selected.bmd_compute_support["workflow"]["supported_stage_indices"] == [1]
-        assert not_selected.bmd_compute_support["workflow"]["selected_stage_indices"] == []
-        assert workflow.to_dict() == before
-
-    for workflow in (
-        pbe_relax_workflow(dispersion=True),
-        pbe_static_dispersion_workflow(),
-    ):
-        before = workflow.to_dict()
-        already_selected = consideration_by_id(
-            sns2_structure(),
-            DISPERSION_TWO_DIMENSIONAL_CONNECTIVITY_CONSIDERATION_ID,
-            workflow=workflow,
-        )
-        assert already_selected.selection_state == ALREADY_SELECTED
-        assert already_selected.bmd_compute_support["workflow"]["supported_stage_indices"] == [1]
-        assert already_selected.bmd_compute_support["workflow"]["selected_stage_indices"] == [1]
-        assert workflow.to_dict() == before
-
-    # SOC + D3 is an allowed combination on PBE Static, so an SOC-only PBE
-    # Static stage is a supported, not-yet-selected dispersion candidate.
-    soc_static = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE, {Modifier.SOC})])
-    soc_static_before = soc_static.to_dict()
-    soc_candidate = consideration_by_id(
-        sns2_structure(),
-        DISPERSION_TWO_DIMENSIONAL_CONNECTIVITY_CONSIDERATION_ID,
-        workflow=soc_static,
-    )
-    assert soc_candidate.selection_state == NOT_SELECTED
-    assert soc_candidate.bmd_compute_support["workflow"]["supported_stage_indices"] == [1]
-    assert soc_candidate.bmd_compute_support["workflow"]["selected_stage_indices"] == []
-    assert soc_static.to_dict() == soc_static_before
-
-    for workflow in (
+        pbesol_relax_workflow(),
+        pbesol_static_workflow(),
+        pbesol_static_workflow(soc=True),
         WorkflowSpec([StageSpec(StageType.STATIC, Theory.HSE06)]),
         WorkflowSpec([StageSpec(StageType.STATIC, Theory.HSE06, {Modifier.SOC})]),
-        WorkflowSpec([StageSpec(StageType.DOS, Theory.PBE)]),
+        WorkflowSpec([StageSpec(StageType.DOS, Theory.PBESOL)]),
     ):
         before = workflow.to_dict()
         unsupported = consideration_by_id(
@@ -692,12 +639,27 @@ def test_dispersion_consideration_workflow_statuses_are_stage_local_and_non_muta
         }
         if unsupported.selection_state == UNSUPPORTED_FOR_WORKFLOW:
             assert unsupported.bmd_compute_support["workflow"]["supported_stage_indices"] == []
+            assert unsupported.bmd_compute_support["workflow"]["selected_stage_indices"] == []
         assert workflow.to_dict() == before
+
+    # A v2.0.0 PBE+D3 record: its D3 stage is reported, not offered again.
+    record = pbe_d3_relax_record_workflow()
+    before = record.to_dict()
+    from_record = consideration_by_id(
+        sns2_structure(),
+        DISPERSION_TWO_DIMENSIONAL_CONNECTIVITY_CONSIDERATION_ID,
+        workflow=record,
+    )
+    assert from_record.selection_state == UNSUPPORTED_FOR_WORKFLOW
+    support = from_record.bmd_compute_support["workflow"]
+    assert support["supported_stage_indices"] == []
+    assert support["unsupported_selected_stage_indices"] == [1]
+    assert record.to_dict() == before
 
 
 def test_dispersion_consideration_does_not_select_modifier_or_change_generated_inputs():
     structure = sns2_structure()
-    workflow = pbe_static_workflow()
+    workflow = pbesol_static_workflow()
     workflow_before = workflow.to_dict()
     structure_before = structure.as_dict()
     preview_before = preview_generated_inputs(
@@ -718,7 +680,7 @@ def test_dispersion_consideration_does_not_select_modifier_or_change_generated_i
     assert payload["considerations"][0]["id"] == (
         DISPERSION_TWO_DIMENSIONAL_CONNECTIVITY_CONSIDERATION_ID
     )
-    assert payload["considerations"][0]["selection_state"] == NOT_SELECTED
+    assert payload["considerations"][0]["selection_state"] == UNSUPPORTED_FOR_WORKFLOW
     assert workflow.to_dict() == workflow_before
     assert structure.as_dict() == structure_before
     assert preview_after == preview_before
@@ -827,7 +789,7 @@ def test_spin_consideration_workflow_statuses_are_stage_local_and_non_mutating()
     )
     assert no_workflow.selection_state == WORKFLOW_NOT_PROVIDED
 
-    workflow = pbe_static_workflow()
+    workflow = pbesol_static_workflow()
     before = workflow.to_dict()
     not_selected = consideration_by_id(
         structure_for_symbols(["Fe"]),
@@ -839,7 +801,7 @@ def test_spin_consideration_workflow_statuses_are_stage_local_and_non_mutating()
     assert not_selected.bmd_compute_support["workflow"]["selected_stage_indices"] == []
     assert workflow.to_dict() == before
 
-    spin_workflow = pbe_static_spin_workflow()
+    spin_workflow = pbesol_static_spin_workflow()
     spin_before = spin_workflow.to_dict()
     already_selected = consideration_by_id(
         structure_for_symbols(["Fe"]),
@@ -869,7 +831,7 @@ def test_spin_consideration_workflow_statuses_are_stage_local_and_non_mutating()
 def test_heavy_element_compatible_workflow_without_soc_is_not_selected():
     consideration = only_consideration(
         bi2se3_structure(),
-        workflow=pbe_static_workflow(),
+        workflow=pbesol_static_workflow(),
     )
 
     assert consideration.selection_state == NOT_SELECTED
@@ -908,7 +870,7 @@ def test_heavy_element_hse06_soc_selection_is_reported_unsupported_not_selected(
 
 @pytest.mark.usefixtures("toy_cells_are_three_dimensional")
 def test_heavy_element_compatible_workflow_with_soc_is_already_selected():
-    workflow = pbe_static_workflow(soc=True)
+    workflow = pbesol_static_workflow(soc=True)
     before = workflow.to_dict()
 
     consideration = only_consideration(
@@ -942,7 +904,7 @@ def test_incompatible_workflow_support_is_represented_without_workflow_changes()
 
 def test_consideration_analysis_leaves_workflow_and_structure_unchanged():
     structure = bi2se3_structure()
-    workflow = pbe_static_workflow()
+    workflow = pbesol_static_workflow()
     structure_before = structure.as_dict()
     workflow_before = workflow.to_dict()
 
@@ -954,7 +916,7 @@ def test_consideration_analysis_leaves_workflow_and_structure_unchanged():
 
 
 def test_consideration_analysis_does_not_change_generated_vasp_reference():
-    workflow = pbe_static_workflow()
+    workflow = pbesol_static_workflow()
     request = {
         "structure": {
             "type": "pasted_text",
@@ -987,10 +949,17 @@ def test_consideration_analysis_does_not_touch_io_network_or_execution(monkeypat
 
     payload = method_consideration_payload(
         bi2se3_structure(),
-        workflow=pbe_static_workflow(),
+        workflow=pbesol_static_workflow(),
     )
 
-    assert payload["considerations"][0]["selection_state"] == NOT_SELECTED
+    # Dispersion (first, from the connectivity screen) has no supported stage
+    # on a new plan (r2SCAN spec section 13, A4); spin and SOC are offered.
+    states = {item["method"]: item["selection_state"] for item in payload["considerations"]}
+    assert states == {
+        "dispersion": UNSUPPORTED_FOR_WORKFLOW,
+        "spin_polarisation": NOT_SELECTED,
+        "soc": NOT_SELECTED,
+    }
 
 
 def test_consideration_generation_does_not_import_runtime_machinery():
@@ -1031,7 +1000,7 @@ print(json.dumps({name: name in sys.modules for name in blocked}, sort_keys=True
 
 
 def test_consideration_payload_is_json_safe_and_deterministic():
-    workflow = pbe_static_workflow()
+    workflow = pbesol_static_workflow()
     first = method_consideration_payload(
         structure_for_symbols(["Bi", "Pt", "Se"]),
         workflow=workflow,

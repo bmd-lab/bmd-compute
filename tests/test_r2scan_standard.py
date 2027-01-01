@@ -160,13 +160,15 @@ def test_the_plan_record_carries_no_bmd_cutoff_record_on_the_standards_stages():
         assert set(stage["options"]) == {r2scan_standard.OPTION_KEY}
 
 
-def test_the_pbe_phonon_exception_still_gets_bmds_potcar_record():
+def test_the_pbesol_phonon_exception_still_gets_bmds_potcar_record():
     # History: up to v1.11.0 (feb3628) this was
-    # test_the_pbe_phonon_exception_still_gets_bmds_cutoff_record (plane_wave_cutoff key).
+    # test_the_pbe_phonon_exception_still_gets_bmds_cutoff_record (plane_wave_cutoff key);
+    # v2.0.0 ran it in PBE (spec section 13: PBEsol).
     plan = main.plan_calculation_request(structure_text=SI_POSCAR, fmt="poscar", desired_output="phonons")
     stages = plan.submission_spec["flow_spec"]["workflow_spec"]["stages"]
-    assert [stage["theory"] for stage in stages] == ["pbe", "pbe", "pbe"]
+    assert [stage["theory"] for stage in stages] == ["pbesol", "pbesol", "pbesol"]
     assert all(POTCAR_RECORD_OPTION_KEY in stage["options"] for stage in stages)
+    assert not any(r2scan_standard.OPTION_KEY in stage["options"] for stage in stages)
 
 
 @pytest.mark.parametrize(
@@ -195,36 +197,92 @@ def test_a_marker_on_the_wrong_stage_or_malformed_is_refused():
     assert raised.value.diagnostic["code"] == "r2scan_standard_option_invalid"
 
 
+PS = Theory.PBESOL
+
+
 @pytest.mark.parametrize(
     "stages",
     [
-        [StageSpec(StageType.RELAX, Theory.PBE), StageSpec(StageType.STATIC, Theory.PBE), StageSpec(StageType.DOS, Theory.PBE)],
-        [StageSpec(StageType.RELAX, Theory.PBE), StageSpec(StageType.STATIC, Theory.PBE), StageSpec(StageType.BAND_STRUCTURE, Theory.PBE)],
-        [StageSpec(StageType.RELAX, Theory.PBE), StageSpec(StageType.PHONON_FORCES, Theory.PBE)],
+        [StageSpec(StageType.RELAX, PS), StageSpec(StageType.STATIC, PS), StageSpec(StageType.DOS, PS)],
+        [StageSpec(StageType.RELAX, PS), StageSpec(StageType.STATIC, PS), StageSpec(StageType.BAND_STRUCTURE, PS)],
+        [StageSpec(StageType.RELAX, PS), StageSpec(StageType.PHONON_FORCES, PS)],
         [StageSpec(StageType.RELAX, Theory.R2SCAN), StageSpec(StageType.STATIC, Theory.R2SCAN)],
+        # The standard's pre-relaxation, built by hand: marked by its position.
+        [StageSpec(StageType.RELAX, PS), StageSpec(StageType.RELAX, Theory.R2SCAN)],
     ],
-    ids=["pbe_dos", "pbe_band_structure", "pbe_phonons", "r2scan"],
+    ids=["pbesol_dos", "pbesol_band_structure", "pbesol_phonons", "r2scan", "hand_built_pre_relax"],
 )
-def test_d1_allows_pbe_stages_only_as_precursors_of_a_pbe_analysis(stages):
+def test_d1_allows_pbesol_stages_only_as_precursors_of_a_pbesol_analysis(stages):
+    # v2.0.0 applied D1 to PBE stages; spec section 13.2 moves it to PBEsol.
     validate_user_workflow_spec(WorkflowSpec(stages))
 
 
 @pytest.mark.parametrize(
     "stages",
     [
-        [StageSpec(StageType.RELAX, Theory.PBE)],
-        [StageSpec(StageType.STATIC, Theory.PBE)],
-        [StageSpec(StageType.RELAX, Theory.PBE), StageSpec(StageType.STATIC, Theory.PBE)],
-        [StageSpec(StageType.RELAX, Theory.PBE), StageSpec(StageType.RELAX, Theory.PBE)],
-        [StageSpec(StageType.RELAX, Theory.PBE), StageSpec(StageType.STATIC, Theory.R2SCAN)],
+        [StageSpec(StageType.RELAX, PS)],
+        [StageSpec(StageType.STATIC, PS)],
+        [StageSpec(StageType.RELAX, PS), StageSpec(StageType.STATIC, PS)],
+        [StageSpec(StageType.RELAX, PS), StageSpec(StageType.RELAX, PS)],
+        [StageSpec(StageType.RELAX, PS), StageSpec(StageType.STATIC, Theory.R2SCAN)],
     ],
-    ids=["relax", "static", "relax_static", "double_relax", "pbe_relax_then_r2scan"],
+    ids=["relax", "static", "relax_static", "double_relax", "pbesol_relax_then_r2scan_static"],
 )
-def test_d1_refuses_a_pbe_relaxation_or_static_with_no_pbe_analysis_after_it(stages):
+def test_d1_refuses_a_pbesol_relaxation_or_static_with_no_pbesol_analysis_after_it(stages):
     with pytest.raises(CalculationValidationError) as raised:
         validate_user_workflow_spec(WorkflowSpec(stages))
     assert raised.value.diagnostic["code"] == CUSTOM_PBE_PRECURSOR_CODE
     assert raised.value.diagnostic["decision"] == "D1"
+
+
+def test_a_custom_pre_relaxation_gets_the_standards_job_identity():
+    # Spec section 13.5: a PBEsol relaxation directly before an r2SCAN relaxation is the
+    # standard's MP24 pre-relax; any other PBEsol relaxation is never built as one.
+    marked = r2scan_standard.mark_custom_pre_relaxations(
+        [StageSpec(StageType.RELAX, PS, SPIN), StageSpec(StageType.RELAX, Theory.R2SCAN, SPIN)])
+    assert [r2scan_standard.implicit_job(stage) for stage in marked] == ["pre_relax", "relax"]
+    unmarked = r2scan_standard.mark_custom_pre_relaxations(
+        [StageSpec(StageType.RELAX, PS), StageSpec(StageType.STATIC, PS), StageSpec(StageType.DOS, PS)])
+    assert [r2scan_standard.implicit_job(stage) for stage in unmarked] == [None, None, None]
+    assert r2scan_standard.implicit_job(StageSpec(StageType.RELAX, PS)) is None
+
+
+def test_the_standards_marked_relaxation_is_accepted_in_custom():
+    # v2.0.0 refused the recipe's marked stages in Custom ("unsupported stage option(s)
+    # 'r2scan_standard'"); the client's marker is now dropped and re-derived from position.
+    from backend.calculations.registry import canonical_custom_workflow_spec
+
+    workflow = canonical_custom_workflow_spec(desired_output_workflow_spec("relaxed_structure"))
+    assert [r2scan_standard.implicit_job(stage) for stage in workflow.stages] == ["pre_relax", "relax"]
+
+
+# sha256 of canonical_json(stage_input_material(...)) for Si with no overrides, at v2.0.0
+# (tag 73614995) and unchanged by the PBEsol base (spec section 13.5: standard plans must not move).
+V200_STANDARD_STAGE_INPUTS = {
+    "relaxed_energy": "77c8f65412e1a2eff1033b00bfa4f309751db4a2194fd8148d8e0774e104ecb7",
+    "relaxed_structure": "8325e1f62bcbefcd6051243e81d342daa97066b4a9daeb243c9ed89079abebd2",
+    "energy_only": "6facf5785b887ce071453f65aa873c5a57dedb2eeae18124536dcb0f8f126755",
+    "phase_diagram_static": "6facf5785b887ce071453f65aa873c5a57dedb2eeae18124536dcb0f8f126755",
+    "electronic_dos": "d61464738908f44c51bcbb52a19c1edca1a97386031a3ba421e23330c958afe8",
+    "electronic_band_structure": "b28fcc4b8aeaa6fa60d783870903e391006295ea8bf767c83942de15c308185d",
+}
+
+
+@pytest.mark.parametrize("desired_output", sorted(V200_STANDARD_STAGE_INPUTS))
+def test_the_standard_plans_stage_inputs_are_v200s(desired_output):
+    import hashlib
+
+    from backend.generated_inputs import generated_input_stage_previews
+    from backend.parser import parse_structure
+    from compute_api.canonical import canonical_json
+    from compute_api.plan_digest import stage_input_material
+    from test_input_reference_contract import SI_POSCAR as REFERENCE_SI
+
+    previews = generated_input_stage_previews(
+        parse_structure(REFERENCE_SI, "poscar"), desired_output_workflow_spec(desired_output),
+        incar=None, kpoints=None, resources=None, potcar_functional="PBE_64")
+    digest = hashlib.sha256(canonical_json(stage_input_material(previews)).encode()).hexdigest()
+    assert digest == V200_STANDARD_STAGE_INPUTS[desired_output]
 
 
 @pytest.mark.parametrize(
@@ -272,8 +330,17 @@ def test_an_r2scan_only_plan_shows_the_dispersion_limitation_once():
     assert "underbound" in cards[0]["browser_summary"]
 
 
-def test_a_plan_with_pbe_stages_keeps_the_dispersion_consideration():
+def test_a_pbesol_phonon_plan_shows_the_dispersion_limitation():
+    # v2.0.0 kept the actionable consideration on its PBE phonon plan (automatic D3(BJ));
+    # no PBEsol stage receives a dispersion correction (spec section 13).
     cards = _rendered_dispersion(desired_output_workflow_spec("phonons"))
     assert len(cards) == 1
+    assert cards[0]["presentation"] == "limitation"
+    assert "neither to its r2SCAN standard nor to PBEsol" in cards[0]["browser_summary"]
+
+
+def test_a_plan_read_from_a_pbe_record_keeps_the_dispersion_consideration():
+    workflow = WorkflowSpec([StageSpec(StageType.RELAX, Theory.PBE), StageSpec(StageType.PHONON_FORCES, Theory.PBE)])
+    cards = _rendered_dispersion(workflow)
+    assert len(cards) == 1
     assert cards[0]["presentation"] != "limitation"
-    assert cards[0]["browser_display_name"] != main.R2SCAN_DISPERSION_LIMITATION_TITLE

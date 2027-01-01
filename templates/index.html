@@ -2182,7 +2182,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                                         </option>
                                         {% endif %}
                                     </select>
-                                    <div class="summary-line" data-bmd-standard-statement>BMD standard: {{ bmd_standard_statement.wording }} The declared exceptions are phonons (PBE) and Custom PBE density of states and band structure; HSE06 runs on the r2SCAN geometry with the same PAW datasets.</div>
+                                    <div class="summary-line" data-bmd-standard-statement>BMD standard: {{ bmd_standard_statement.wording }} The declared exceptions are phonons (PBEsol) and Custom PBEsol density of states and band structure; HSE06 runs on the r2SCAN geometry with the same PAW datasets.</div>
                                     <div class="summary-line" data-bmd-standard-limitations>Limitations, not corrected: {% for limitation in bmd_standard_statement.limitations %}{{ limitation }}{% if not loop.last %} {% endif %}{% endfor %}</div>
                                 </div>
 
@@ -3915,14 +3915,15 @@ document.addEventListener("DOMContentLoaded", function () {
         return option && option.pass ? option.pass : null;
     }
 
-    // A Custom PBE relaxation's pass markers (the PBE BMD Standard Geometry
-    // Relaxation of the declared PBE exceptions); since BMD standard 3 the
-    // "geometry_relaxation" recipe above is the r2SCAN standard's pair.
-    var pbePassOptions = options.pbe_relaxation_pass_options || [];
+    // A Custom PBEsol relaxation's pass markers (the two-pass relaxation of
+    // the declared PBEsol exceptions, r2SCAN spec section 13); since BMD
+    // standard 3 the "geometry_relaxation" recipe above is the r2SCAN
+    // standard's pair.
+    var basePassOptions = options.base_relaxation_pass_options || [];
 
     function protocolOption(pass) {
-        for (var index = 0; index < pbePassOptions.length; index += 1) {
-            var option = pbePassOptions[index];
+        for (var index = 0; index < basePassOptions.length; index += 1) {
+            var option = basePassOptions[index];
             if (option && option.pass === pass) {
                 return JSON.parse(JSON.stringify(option));
             }
@@ -4050,7 +4051,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     function stageMarkup(stage, index) {
         var stageType = stage.stage_type || "static";
-        var theory = stage.theory || "pbe";
+        var theory = stage.theory || "r2scan";
         var selectedModifiers = stage.modifiers || [];
         var editableWorkflow = isCustomWorkflow();
         var stageControlDisabled = editableWorkflow ? "" : " disabled";
@@ -4113,7 +4114,7 @@ document.addEventListener("DOMContentLoaded", function () {
                 var protocol = protocolPass ? protocolOption(protocolPass) : null;
                 return {
                     stage_type: protocol ? "relax" : (stageType ? stageType.value : "static"),
-                    theory: theory ? theory.value : "pbe",
+                    theory: theory ? theory.value : "r2scan",
                     modifiers: selectedModifiers,
                     label: null,
                     options: protocol ? { geometry_relaxation: protocol } : {}
@@ -4146,7 +4147,7 @@ document.addEventListener("DOMContentLoaded", function () {
             stageList.querySelectorAll("[data-workflow-stage]"),
             function (card) {
                 var theorySelect = card.querySelector("[data-stage-theory]");
-                var theory = theorySelect ? theorySelect.value : "pbe";
+                var theory = theorySelect ? theorySelect.value : "r2scan";
                 Array.prototype.forEach.call(
                     card.querySelectorAll("[data-stage-modifier]"),
                     function (input) {
@@ -4248,7 +4249,7 @@ document.addEventListener("DOMContentLoaded", function () {
             }
             card.remove();
             if (!stageList.querySelector("[data-workflow-stage]")) {
-                renderStages([{ stage_type: "static", theory: "pbe", modifiers: [], label: null, options: {} }]);
+                renderStages([{ stage_type: "static", theory: "r2scan", modifiers: [], label: null, options: {} }]);
             } else {
                 updateHiddenWorkflow();
             }
@@ -4281,7 +4282,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (addStageButton) {
         addStageButton.addEventListener("click", function () {
             var stages = readStages();
-            stages.push({ stage_type: "static", theory: "pbe", modifiers: [], label: null, options: {} });
+            stages.push({ stage_type: "static", theory: "r2scan", modifiers: [], label: null, options: {} });
             renderStages(stages);
         });
     }

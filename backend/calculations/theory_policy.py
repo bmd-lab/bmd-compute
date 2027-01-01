@@ -31,11 +31,18 @@ HSE06_SUPPORTED_STAGES = frozenset(
     }
 )
 
-# The r2SCAN standard's jobs (MP24, r2SCAN spec section 2.3): an r2SCAN
-# relaxation and static, and the PBEsol pre-relaxation. Nothing else is
-# offered at these theories.
+# The r2SCAN standard's r2SCAN jobs (MP24, r2SCAN spec section 2.3): an
+# r2SCAN relaxation and static. Nothing else is offered at r2SCAN.
 R2SCAN_SUPPORTED_STAGES = frozenset({CalculationStage.RELAX, CalculationStage.STATIC})
-PBESOL_SUPPORTED_STAGES = frozenset({CalculationStage.RELAX})
+# PBEsol is the semi-local base (r2SCAN spec section 13): every stage type,
+# as PBE was until v2.0.0. The standard's PBEsol pre-relaxation is the
+# marked MP24 job (``r2scan_standard``); an unmarked PBEsol stage is a
+# declared exception stage (phonons, Custom).
+PBESOL_SUPPORTED_STAGES = frozenset(CalculationStage)
+
+# PBEsol: VASP's GGA = PS. BMD's semi-local stage defaults remove atomate2's
+# own GGA tag (``vasp_stage_definitions``), so the functional is set here.
+PBESOL_GGA = "PS"
 
 _THEORY_DEFAULT_POTCAR_FUNCTIONAL = {
     Theory.PBE: "PBE_64",
@@ -97,8 +104,11 @@ def theory_default_potcar_functional(theory: Theory | str) -> str:
 
 
 def theory_supported_purposes(theory: Theory | str) -> frozenset[Purpose]:
+    # PBE stays structurally valid so that records of earlier runs still
+    # validate when read; new calculations refuse it at admission
+    # (``admission.RETIRED_THEORY_CODE``, r2SCAN spec section 13.3).
     normalized = Theory.from_value(theory)
-    if normalized is Theory.PBE:
+    if normalized in (Theory.PBE, Theory.PBESOL):
         return frozenset(
             {
                 Purpose.RELAX,
@@ -179,6 +189,9 @@ def theory_incar_settings(
         settings = dict(_HSE06_BASE_INCAR)
         settings.update(_HSE06_STAGE_INCAR.get(normalized_stage, {}))
         return settings
+
+    if normalized_theory is Theory.PBESOL:
+        return {"GGA": PBESOL_GGA}
 
     return {}
 

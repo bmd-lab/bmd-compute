@@ -11,8 +11,8 @@ under "Results" below (Milestone B).
 `phonons` Desired Output (browser and machine API, `--desired-output phonons`):
 
 1. **Stages 1–2 — BMD Standard Geometry Relaxation** (`stage_01`, `stage_02`;
-   `bmd_compute.geometry_relaxation/1`, `methodology.md` section 3): two PBE
-   Geometry Optimisation passes at the BMD standard's common settings
+   `bmd_compute.geometry_relaxation/2`, `methodology.md` section 3): two PBEsol
+   (`GGA = PS`; PBE until phonon workflow 4, v3.0.0) Geometry Optimisation passes at the BMD standard's common settings
    (`ENCUT = 680` eV, `ENAUG = 1360` eV, `LORBIT = 11`; v1.11.0 used the
    species-dependent cutoff `ceil(1.3 × max ENMAX / 50) × 50` eV), pass 1 `EDIFF = 1e-6`,
    `EDIFFG = -0.01`, pass 2 `EDIFF = 1e-7`, `EDIFFG = -1e-3`, no `ADDGRID`, no
@@ -36,14 +36,15 @@ under "Results" below (Milestone B).
 Force calculations use atomate2's `PhononDisplacementMaker` input set
 (EDIFF 1e-7, reciprocal density 100, LREAL False, ALGO Normal) at the
 common settings (`ENCUT = 680`, `ENAUG = 1360`, `LORBIT = 11`; `methodology.md`,
-phonon workflow v3; v2, in v1.11.0, used the relaxation's species-dependent
+phonon workflow v3 and v4; v2, in v1.11.0, used the relaxation's species-dependent
 cutoff, v1 atomate2's ENCUT 700, and the adaptive geometry convergence's probe
-cutoff, removed in v2.0.0, was used before), with BMD amendments: `GGA`, `LMIXTAU` removed (PBE, as in every BMD stage;
-atomate2's base set is PBEsol), `ISPIN = 1` with `auto_ispin` off, single-point
+cutoff, removed in v2.0.0, was used before), with BMD amendments: `GGA = PS` (PBEsol, BMD's single semi-local level of
+theory, r2SCAN spec section 13, signed 1 Jan 2027; phonon workflow 4, v3.0.0;
+workflows 1-3 removed `GGA` and ran PBE), `LMIXTAU` removed, `ISPIN = 1` with `auto_ispin` off, single-point
 Gaussian-smeared forces (`ISMEAR = 0`, `SIGMA = 0.2`, `IBRION = -1`, `NSW = 0`,
 `ISIF` unset — overriding atomate2 0.1.5's `IBRION = 2`/`ISIF = 3` and the
 static set's `ISMEAR = -5`), no Hubbard U (pymatgen's chemistry-based `LDAU*`
-and `LMAXMIX` tags removed, as for plain PBE relaxations; phonon stages never
+and `LMAXMIX` tags removed, as for plain PBEsol relaxations; phonon stages never
 select DFT+U), and NCORE never set. No WAVECAR/CHGCAR is carried from the relax.
 Displacement calculations run every BMD Custodian handler except
 `LargeSigmaHandler`, so `SIGMA = 0.2` is the same in every displacement of the
@@ -59,8 +60,9 @@ from `backend/phonons/policy.py`.
 
 ## Scope and admission
 
-- PBE only; the phonon stage must be last and directly follow a full
-  (cell + ions) PBE Geometry Optimisation.
+- PBEsol only (PBE, refused for new calculations from v3.0.0, stays readable
+  in records); the phonon stage must be last and directly follow a full
+  (cell + ions) PBEsol Geometry Optimisation.
 - Excluded: spin polarisation, SOC, DFT+U, HSE06, Gamma-only. Phonons are
   non-magnetic: BMD's always-on spin (method considerations policy v8) is
   recorded as not applied (`spin_not_applied_phonons_non_magnetic`). A
@@ -69,8 +71,9 @@ from `backend/phonons/policy.py`.
   or DFT+U (`phonons_structure_requires_unsupported_treatment`); Custom
   workflows are refused by the registry and admission
   (`phonon_forces_unsupported_modifier`, `phonons_require_nonmagnetic_pbe`).
-- DFT-D3 / D3(BJ) is supported and must match on the relax and the force stage;
-  automatic dispersion applies to both.
+- No van der Waals correction: DFT-D3(BJ) is not applied to PBEsol phonons
+  (r2SCAN spec section 13; until v3.0.0 the PBE relaxation and forces took
+  automatic D3(BJ) on layered and molecular solids, matched on both stages).
 - POTCARs: MP24's choices (`potcar_enmax_PBE_64_mp24.json`) on the
   relaxation and the forces alike, one dataset per element as in every other
   BMD calculation (r2SCAN spec sections 2.6 and 3, PR 7; v1.11.0 used
@@ -79,7 +82,7 @@ from `backend/phonons/policy.py`.
 - Refused: a structure whose MP24 POTCARs include a `_h` lanthanide (Dy, Er,
   Ho, Nd, Pm, Pr, Sm, Tb, Tm, Yb: 4f electrons in the valence), in Custom
   workflows too (`phonons_h_lanthanide_unsupported`; signed exception, r2SCAN
-  spec section 3, Lee Burton, 27 Dec 2026). PBE without U with the 4f shell
+  spec section 3, Lee Burton, 27 Dec 2026). A semi-local functional without U with the 4f shell
   in the valence is likely to give metallic 4f bands and unreliable
   frequencies. It refuses an input before any VASP run and judges no result.
 

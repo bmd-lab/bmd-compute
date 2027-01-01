@@ -190,8 +190,8 @@ PENDING_REFERENCES = {  # docs/methods-gaps-spec.md section 8: candidates not ye
     "kingsbury2022_r2scan_workflow", "kingsbury2022_mixing", "fu2018_scan_magnetism",
     "mejiarodriguez2020_metagga_solids", "swathilakshmi2023_r2scan_tmo", "saigautam2018_scan_tmo",
     "kothakonda2023_r2scan_stability",
-    # the PBEsol pre-relaxation of the r2SCAN standard (r2SCAN spec PR 7)
-    "perdew2008_pbesol",
+    # perdew2008_pbesol (pending since r2SCAN spec PR 7) was verified against the APS page
+    # on 1 Jan 2027 with the PBEsol base (spec section 13), and is cited.
 }
 
 
@@ -917,19 +917,48 @@ def test_hse06_on_the_r2scan_geometry_names_the_standard_and_the_shared_paw_data
     assert "applied consistently to every calculation." not in general
 
 
-def test_the_pbesol_pre_relaxation_is_named_with_its_reference_pending(tmp_path):
-    incar = {"ENCUT": 680.0, "EDIFF": 1e-05, "EDIFFG": -0.02, "ISMEAR": 0, "SIGMA": 0.05, "NSW": 99,
-             "IBRION": 2, "ISIF": 3, "ISPIN": 2, "GGA": "Ps"}
-    (tmp_path / "s1").mkdir()
-    (tmp_path / "s1" / "vasprun.xml").write_text(vasprun_header_xml(incar), encoding="utf-8")
-    evidence = ev.collect_methods_evidence({"run_dir": str(tmp_path), "stages": [
-        {"index": 1, "stage_type": "relax", "theory": "pbesol", "modifiers": [], "dir": str(tmp_path / "s1")}]})
-    methods = build_methods(evidence, result={"status": "success"}, submission_spec=STANDARD_3)
-    # PRs 4-6 could not identify GGA = PS and said so in a note.
-    assert "the PBEsol generalised-gradient approximation." in methods["paragraphs"][0]
+PBESOL_RELAX = {"ENCUT": 680.0, "EDIFF": 1e-05, "EDIFFG": -0.02, "ISMEAR": 0, "SIGMA": 0.05, "NSW": 99,
+                "IBRION": 2, "ISIF": 3, "ISPIN": 2, "GGA": "Ps"}
+R2SCAN_RELAX = {"ENCUT": 680.0, "EDIFF": 1e-05, "EDIFFG": -0.02, "ISMEAR": 0, "SIGMA": 0.05, "NSW": 99,
+                "IBRION": 2, "ISIF": 3, "ISPIN": 2, "METAGGA": "R2scan"}
+
+
+def _methods_of(tmp_path, stages, submission_spec=STANDARD_3):
+    recorded = []
+    for index, (stage_type, theory, incar) in enumerate(stages, start=1):
+        (tmp_path / f"s{index}").mkdir()
+        (tmp_path / f"s{index}" / "vasprun.xml").write_text(vasprun_header_xml(incar), encoding="utf-8")
+        recorded.append({"index": index, "stage_type": stage_type, "theory": theory, "modifiers": [],
+                         "dir": str(tmp_path / f"s{index}")})
+    evidence = ev.collect_methods_evidence({"run_dir": str(tmp_path), "stages": recorded})
+    return build_methods(evidence, result={"status": "success"}, submission_spec=submission_spec)
+
+
+def test_pbesol_is_named_and_cited(tmp_path):
+    methods = _methods_of(tmp_path, [("relax", "pbesol", PBESOL_RELAX)])
+    # PRs 4-6 could not identify GGA = PS; PR 7 to v2.0.0 named it with its reference pending.
+    assert "the PBEsol generalised-gradient approximation [" in methods["paragraphs"][0]
     assert not any("could not be identified" in n for n in methods["notes"])
-    assert any("PBEsol (Perdew, Ruzsinszky" in n and "pending" in n for n in methods["notes"])
-    assert "perdew2008_pbesol" not in {r["key"] for r in methods["references"]}
+    assert not any("PBEsol (Perdew, Ruzsinszky" in n for n in methods["notes"])
+    assert "perdew2008_pbesol" in {r["key"] for r in methods["references"]}
+
+
+def test_the_standards_pbesol_pre_relaxation_is_part_of_the_standard(tmp_path):
+    static = {"ENCUT": 680.0, "EDIFF": 1e-06, "ISMEAR": -5, "SIGMA": 0.05, "NSW": 0, "ISPIN": 2, "METAGGA": "R2scan"}
+    methods = _methods_of(tmp_path, [("relax", "pbesol", PBESOL_RELAX), ("relax", "r2scan", R2SCAN_RELAX),
+                                     ("static", "r2scan", static)])
+    assert "unmodified, applied consistently to every calculation." in methods["paragraphs"][0]
+
+
+def test_a_pbesol_stage_outside_the_pre_relaxation_is_named_as_performed_on_the_standards_geometry(tmp_path):
+    # Spec section 13.6: PBEsol counts as the standard only as its pre-relaxation
+    # (v2.0.0 counted every PBEsol stage as the standard's).
+    static = {"ENCUT": 680.0, "EDIFF": 1e-06, "ISMEAR": 0, "SIGMA": 0.05, "NSW": 0, "ISPIN": 2, "GGA": "Ps"}
+    methods = _methods_of(tmp_path, [("relax", "pbesol", PBESOL_RELAX), ("relax", "r2scan", R2SCAN_RELAX),
+                                     ("static", "pbesol", static)])
+    general = methods["paragraphs"][0]
+    assert "applied consistently to every calculation." not in general
+    assert "the PBEsol static calculations were performed on that geometry with the same PAW datasets" in general
 
 
 def test_a_pbe_run_under_standard_3_does_not_claim_the_r2scan_input_set(tmp_path):

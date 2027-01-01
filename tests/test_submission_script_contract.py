@@ -88,7 +88,7 @@ def _uploaded_script(submission_spec: dict) -> str:
     return group["files"][0]["text"]
 
 
-@pytest.mark.parametrize("theory", [Theory.PBE, Theory.HSE06])
+@pytest.mark.parametrize("theory", [Theory.PBESOL, Theory.HSE06])
 def test_single_stage_pedagogical_script_uses_resolved_vasp_std(theory):
     workflow = WorkflowSpec([StageSpec(StageType.STATIC, theory)])
     _, _, generated_inputs, submission_spec = _submission_state(workflow)
@@ -114,7 +114,7 @@ def test_single_stage_pedagogical_script_uses_resolved_vasp_std(theory):
 
 
 def test_pedagogical_script_omits_bmd_execution_plumbing():
-    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)])
+    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBESOL)])
     _, _, generated_inputs, submission_spec = _submission_state(workflow)
     script = generated_inputs["slurm_script"]
 
@@ -132,7 +132,7 @@ def test_pedagogical_script_omits_bmd_execution_plumbing():
 
 
 def test_submission_script_digest_covers_exact_displayed_and_uploaded_bytes():
-    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)])
+    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBESOL)])
     _, _, generated_inputs, submission_spec = _submission_state(workflow)
     displayed = generated_inputs["exact_slurm_script"]
     uploaded = _uploaded_script(submission_spec)
@@ -155,8 +155,8 @@ def test_submission_script_digest_covers_exact_displayed_and_uploaded_bytes():
 
 def test_mixed_workflow_keeps_stage_local_executable_provenance():
     workflow = WorkflowSpec([
-        StageSpec(StageType.STATIC, Theory.PBE),
-        StageSpec(StageType.STATIC, Theory.PBE, {Modifier.SOC}),
+        StageSpec(StageType.STATIC, Theory.PBESOL),
+        StageSpec(StageType.STATIC, Theory.PBESOL, {Modifier.SOC}),
     ])
     _, _, generated_inputs, submission_spec = _submission_state(workflow)
 
@@ -173,8 +173,8 @@ def test_mixed_workflow_keeps_stage_local_executable_provenance():
     pedagogical = generated_inputs["slurm_script"]
     assert generated_inputs["slurm_script_kind"] == "illustrative_workflow"
     assert "not a standalone runnable multi-stage workflow" in pedagogical
-    assert "# Stage 1 - PBE Static Energy" in pedagogical
-    assert "# Stage 2 - PBE Static Energy + Spin-Orbit Coupling (SOC)" in pedagogical
+    assert "# Stage 1 - PBEsol Static Energy" in pedagogical
+    assert "# Stage 2 - PBEsol Static Energy + Spin-Orbit Coupling (SOC)" in pedagogical
     assert "mpirun -n $SLURM_NTASKS vasp_std" in pedagogical
     assert "mpirun -n $SLURM_NTASKS vasp_ncl" in pedagogical
     assert "manages structure and result transfer between stages" in pedagogical
@@ -182,7 +182,7 @@ def test_mixed_workflow_keeps_stage_local_executable_provenance():
 
 
 def test_submission_summary_is_structured_from_submission_and_provenance():
-    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)])
+    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBESOL)])
     _, _, generated_inputs, submission_spec = _submission_state(workflow)
     summary = generated_inputs["submission_summary"]
 
@@ -202,9 +202,9 @@ def test_submission_summary_is_structured_from_submission_and_provenance():
     assert summary["environment"]["modules"] == submission_spec["modules"]["load"]
     assert summary["execution"]["stages"] == [{
         "index": 1,
-        "display_name": "PBE Static Energy",
+        "display_name": "PBEsol Static Energy",
         "stage_type": "static",
-        "theory": "pbe",
+        "theory": "pbesol",
         "modifiers": [],
         "executable": "vasp_std",
     }]
@@ -217,12 +217,12 @@ def test_submission_summary_is_structured_from_submission_and_provenance():
 
 def test_soc_submission_summary_reports_vasp_ncl():
     workflow = WorkflowSpec([
-        StageSpec(StageType.STATIC, Theory.PBE, {Modifier.SOC}),
+        StageSpec(StageType.STATIC, Theory.PBESOL, {Modifier.SOC}),
     ])
     _, _, generated_inputs, _ = _submission_state(workflow)
     stage = generated_inputs["submission_summary"]["execution"]["stages"][0]
 
-    assert stage["display_name"] == "PBE Static Energy + Spin-Orbit Coupling (SOC)"
+    assert stage["display_name"] == "PBEsol Static Energy + Spin-Orbit Coupling (SOC)"
     assert stage["executable"] == "vasp_ncl"
 
 
@@ -241,9 +241,9 @@ def test_hse06_soc_submission_summary_uses_authoritative_stage_provenance():
 @pytest.mark.parametrize(
     ("theory", "modifiers", "expected_executable"),
     [
-        (Theory.PBE, set(), "vasp_std"),
+        (Theory.PBESOL, set(), "vasp_std"),
         (Theory.HSE06, set(), "vasp_std"),
-        (Theory.PBE, {Modifier.SOC}, "vasp_ncl"),
+        (Theory.PBESOL, {Modifier.SOC}, "vasp_ncl"),
         (Theory.HSE06, {Modifier.SOC}, "vasp_ncl"),
     ],
 )
@@ -265,7 +265,7 @@ def test_pedagogical_script_uses_authoritative_stage_executable(
 
 
 def test_exact_script_emits_each_environment_export_once():
-    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)])
+    workflow = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBESOL)])
     _, _, generated_inputs, _ = _submission_state(workflow)
     script = generated_inputs["exact_slurm_script"]
 
@@ -296,7 +296,7 @@ def test_template_distinguishes_summary_from_exact_script_artifact():
     assert "{{ generated_inputs.exact_slurm_script }}" in TEMPLATE_SOURCE
 
 
-@pytest.mark.parametrize("theory", [Theory.PBE, Theory.HSE06])
+@pytest.mark.parametrize("theory", [Theory.PBESOL, Theory.HSE06])
 def test_soc_stage_executable_routing_remains_vasp_ncl(theory):
     stage = StageSpec(StageType.STATIC, theory, {Modifier.SOC})
 

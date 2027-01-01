@@ -4,10 +4,12 @@ Since BMD standard 3 (v2.0.0) every calculation uses the MP24 POTCAR table
 (pymatgen's ``MP24RelaxSet``/``MP24StaticSet``, ``PBE64Base.yaml``; metadata
 ``potcar_enmax_PBE_64_mp24.json``): the r2SCAN standard's jobs, the HSE06
 stages on its geometry, the phonon workflow and the structure search
-(``docs/r2scan-standard-spec.md`` section 2.6; Lee Burton, 27 Dec 2026). The
-one exception is a Custom PBE density of states or band structure with its
-PBE precursors (decision D1), which stays on atomate2's table
-(``potcar_enmax_PBE_64.json``).
+(``docs/r2scan-standard-spec.md`` section 2.6; Lee Burton, 27 Dec 2026). In
+v2.0.0 the one exception was a Custom PBE density of states or band structure
+with its PBE precursors (decision D1), on atomate2's table
+(``potcar_enmax_PBE_64.json``). Since the PBEsol amendment (spec section
+13.2, decision A1, Lee Burton 1 Jan 2027) those chains are PBEsol on the MP24
+table too; atomate2's table is read only to rebuild a PBE chain of a record.
 
 A DOS, band structure or phonon stage is always the last stage of a workflow
 (``registry._TERMINAL_ANALYSIS_STAGES``), so the last stage alone decides the
@@ -31,7 +33,13 @@ _PBE_ANALYSIS_STAGES = frozenset({StageType.DOS, StageType.BAND_STRUCTURE})
 
 
 def workflow_potcar_symbol_set(workflow: WorkflowSpec) -> str:
-    """``"atomate2"`` for a Custom PBE DOS or band structure chain, otherwise ``"mp24"``."""
+    """``"atomate2"`` for a PBE DOS or band structure chain (records of earlier runs), otherwise ``"mp24"``.
+
+    Since the PBEsol amendment (r2SCAN spec section 13.2, decision A1) the
+    Custom chains are PBEsol and read the MP24 table like every new
+    calculation; only a PBE chain, which no new calculation contains, is
+    rebuilt on atomate2's table.
+    """
 
     stages = list(workflow.stages)
     last = stages[-1] if stages else None
@@ -82,7 +90,8 @@ def reject_phonons_with_h_lanthanides(structure, workflow: WorkflowSpec) -> None
     """Refuse a phonon workflow whose MP24 POTCARs include an ``_h`` lanthanide.
 
     A declared exception signed by Lee Burton on 27 Dec 2026 (r2SCAN spec
-    section 3): phonons stay wholly PBE without U, and PBE without U with the
+    section 3): phonons are wholly semi-local without U (PBEsol since spec
+    section 13.1), and a semi-local functional without U with the
     4f electrons in the valence is likely to give metallic 4f bands, so such
     phonons are declared unsupported, as +U structures already are. It refuses
     an input before any VASP run; it judges no result.
@@ -100,7 +109,7 @@ def reject_phonons_with_h_lanthanides(structure, workflow: WorkflowSpec) -> None
         (
             "Phonons are not available for this structure: its lanthanide POTCARs ("
             + ", ".join(symbols)
-            + ") treat the 4f electrons as valence, and BMD's phonon workflow is PBE "
+            + ") treat the 4f electrons as valence, and BMD's phonon workflow is PBEsol "
             "without +U, which is likely to give metallic 4f bands and unreliable "
             "frequencies."
         ),

@@ -28,8 +28,6 @@ import backend.remote_runtime as remote_runtime
 import main
 import test_automatic_soc as soc_cases
 import test_input_reference_contract as reference_cases
-from test_automatic_dft_u import pbe_hse06_outputs  # noqa: F401
-from backend.calculations.dispersion import dispersion_option_payload
 from backend.calculations.registry import desired_output_workflow_spec
 from backend.monitoring import RESUMED_SUBMISSION_SPEC_KEY, monitor_job
 from backend.parser import parse_structure
@@ -181,24 +179,14 @@ def test_custom_build_drops_client_recipe_and_labels(shape, metadata):
 
 
 def test_custom_settings_selected_by_the_user_are_preserved():
+    # D1: a Custom PBEsol relaxation and static only precede a PBEsol
+    # analysis. The user's choice is spin (v2.0.0: the same
+    # chain in PBE with D3 and spin on relax and static; v3.0.0 offers no D3,
+    # r2SCAN spec section 13; v1.11.0: relax -> static with D3 and SOC).
     stages = [
-        _stage(
-            "relax",
-            modifiers=["dispersion", "spin_polarized"],
-            options=dispersion_option_payload("dftd3"),
-            label="Relaxed structure",
-        ),
-        _stage(
-            "static",
-            modifiers=["dispersion", "spin_polarized"],
-            options=dispersion_option_payload("dftd3"),
-            label="Energy only",
-        ),
-        # D1: a Custom PBE relaxation and static only precede a PBE analysis,
-        # and a PBE DOS takes no SOC, so the static's user choice is
-        # dispersion and spin here (v1.11.0: a two-stage relax -> static
-        # with dispersion and SOC on the static).
-        _stage("dos", modifiers=["spin_polarized"]),
+        _stage("relax", "pbesol", modifiers=["spin_polarized"], label="Relaxed structure"),
+        _stage("static", "pbesol", modifiers=["spin_polarized"], label="Energy only"),
+        _stage("dos", "pbesol", modifiers=["spin_polarized"]),
     ]
     response = _build(
         BI2SE3_POSCAR,
@@ -208,13 +196,13 @@ def test_custom_settings_selected_by_the_user_are_preserved():
     workflow = _workflow(response.context["submission_spec"])
 
     _assert_no_client_metadata(response.context["submission_spec"])
-    assert workflow["stages"][0]["modifiers"] == ["dispersion", "spin_polarized"]
-    # The client's option is kept; BMD adds only the POTCAR identity record
-    # (v1.11.0: the resolved cutoff record, ``plane_wave_cutoff``).
+    assert workflow["stages"][0]["modifiers"] == ["spin_polarized"]
+    # BMD adds only the POTCAR identity record (v1.11.0: the resolved cutoff
+    # record, ``plane_wave_cutoff``).
     options = dict(workflow["stages"][0]["options"])
     assert options.pop("potcar_identity")["schema"] == "bmd_compute.potcar_identity"
-    assert options == dispersion_option_payload("dftd3")
-    assert workflow["stages"][1]["modifiers"] == ["dispersion", "spin_polarized"]
+    assert options == {}
+    assert workflow["stages"][1]["modifiers"] == ["spin_polarized"]
 
 
 def test_canonical_custom_spec_matches_the_clean_browser_and_api_plans():
@@ -632,18 +620,18 @@ def test_monitor_without_a_recorded_structure_keeps_the_field_and_shows_no_carri
     assert "Xe999" not in html and "# Stage 1 - Client" not in html and "client · 9 jobs" not in html
 
 
-@pytest.mark.usefixtures("pbe_hse06_outputs")
 def test_monitor_treatment_display_comes_from_the_record(remote):
-    # A plan that applies DFT+U: the PBE relaxations of the HSE06 DOS as it was
-    # until r2SCAN spec PR 7 (``pbe_hse06_outputs``; no Desired Output reaches
-    # automatic +U since; policy 9; v1.11.0 used Relaxed Energy, U on all three stages).
+    # The electronic DOS of NiO: spin on its four stages and no +U (v2.0.0: the
+    # PBE relaxations of the HSE06 DOS as it was until r2SCAN spec PR 7, with
+    # automatic DFT+U on two stages, "DFT+U" shown twice; automatic +U
+    # placement is removed in v3.0.0, r2SCAN spec section 13, A4).
     spec = _plan_spec(NIO_POSCAR, desired_output="electronic_dos")
     remote(BoundaryRunner(_record(spec)))
     html = _render(_monitor(spec))
     panel = html[html.index("data-submitted-workflow"):]
     panel = panel[:panel.index("</table>")]
 
-    assert panel.count("DFT+U") == 2
+    assert panel.count("DFT+U") == 0
     assert panel.count("Spin Polarised") == 4
     assert "Applied Treatments" in html
 

@@ -67,7 +67,7 @@ def without_incar_key(incar_text, key):
     return [line for line in incar_text.splitlines() if not line.startswith(f"{key} = ")]
 
 
-def workflow_spec_json(stage_type, *, theory="pbe", modifiers=None, recipe=None, then=()):
+def workflow_spec_json(stage_type, *, theory="pbesol", modifiers=None, recipe=None, then=()):
     """A Custom workflow JSON: one stage, followed by the ``then`` stage types
     with the same theory and modifiers."""
 
@@ -174,7 +174,7 @@ def _runtime_stage_incar(submission_spec, stage_index):
 
 static_preview = preview_generated_inputs(
     structure,
-    CalculationSpec(Purpose.STATIC, Theory.PBE),
+    CalculationSpec(Purpose.STATIC, Theory.PBESOL),
     potcar_functional="PBE_64",
 )
 # History: up to v1.11.0 (feb3628) the static preview showed 620 eV; since the common settings (28 Dec 2026)
@@ -194,7 +194,7 @@ assert "0.2500000000000000    0.2500000000000000    0.2500000000000000 Si" in st
 
 spin_static_preview = preview_generated_inputs(
     structure,
-    CalculationSpec(Purpose.STATIC, Theory.PBE, {Modifier.SPIN_POLARIZED}),
+    CalculationSpec(Purpose.STATIC, Theory.PBESOL, {Modifier.SPIN_POLARIZED}),
     potcar_functional="PBE_64",
 )
 assert "ISPIN = 2" in spin_static_preview["incar"]
@@ -217,12 +217,12 @@ direct
 sns2_structure = parse_structure(sns2_poscar)
 sns2_static_preview = preview_generated_inputs(
     sns2_structure,
-    CalculationSpec(Purpose.STATIC, Theory.PBE),
+    CalculationSpec(Purpose.STATIC, Theory.PBESOL),
     potcar_functional="PBE_64",
 )
 sns2_spin_static_preview = preview_generated_inputs(
     sns2_structure,
-    CalculationSpec(Purpose.STATIC, Theory.PBE, {Modifier.SPIN_POLARIZED}),
+    CalculationSpec(Purpose.STATIC, Theory.PBESOL, {Modifier.SPIN_POLARIZED}),
     potcar_functional="PBE_64",
 )
 assert "ISPIN = 1" in sns2_static_preview["incar"]
@@ -232,7 +232,7 @@ assert "MAGMOM = 3*0.6" in sns2_spin_static_preview["incar"]
 
 high_cpu_preview = preview_generated_inputs(
     structure,
-    CalculationSpec(Purpose.STATIC, Theory.PBE),
+    CalculationSpec(Purpose.STATIC, Theory.PBESOL),
     resources=ExecutionResources(cpus=48),
     potcar_functional="PBE_64",
 )
@@ -240,7 +240,7 @@ assert high_cpu_preview["incar"] == static_preview["incar"]
 
 soc_static_preview = preview_generated_inputs(
     structure,
-    CalculationSpec(Purpose.STATIC, Theory.PBE, {Modifier.SOC}),
+    CalculationSpec(Purpose.STATIC, Theory.PBESOL, {Modifier.SOC}),
     potcar_functional="PBE_64",
 )
 assert soc_static_preview["vasp_executable"] == "vasp_ncl"
@@ -326,8 +326,8 @@ assert "LELF =" not in hse_soc_runtime_incar
 
 static_to_soc_workflow = WorkflowSpec(
     [
-        StageSpec(StageType.STATIC, Theory.PBE),
-        StageSpec(StageType.STATIC, Theory.PBE, {Modifier.SOC}),
+        StageSpec(StageType.STATIC, Theory.PBESOL),
+        StageSpec(StageType.STATIC, Theory.PBESOL, {Modifier.SOC}),
     ],
     recipe="custom",
 )
@@ -337,12 +337,12 @@ static_to_soc_preview = preview_generated_inputs(
     potcar_functional="PBE_64",
 )
 static_precursor_section, static_soc_section = static_to_soc_preview["incar"].split("\n\n", 1)
-assert "# Stage 1 - Static Energy (PBE)" in static_precursor_section
+assert "# Stage 1 - Static Energy (PBEsol)" in static_precursor_section
 assert "# VASP executable - vasp_std" in static_precursor_section
 assert "ISPIN = 1" in static_precursor_section
 assert "MAGMOM =" not in static_precursor_section
 assert "LWAVE = False" in static_precursor_section
-assert "# Stage 2 - Static Energy (PBE)" in static_soc_section
+assert "# Stage 2 - Static Energy (PBEsol)" in static_soc_section
 assert "# VASP executable - vasp_ncl" in static_soc_section
 assert "LWAVE = False" in static_soc_section
 assert "LSORBIT = True" in static_soc_section
@@ -370,7 +370,7 @@ assert "LELF =" not in static_soc_runtime_incar
 
 gamma_static_preview = preview_generated_inputs(
     structure,
-    CalculationSpec(Purpose.STATIC, Theory.PBE, {Modifier.GAMMA_ONLY}),
+    CalculationSpec(Purpose.STATIC, Theory.PBESOL, {Modifier.GAMMA_ONLY}),
     potcar_functional="PBE_64",
 )
 assert "Gamma" in gamma_static_preview["kpoints"]
@@ -380,6 +380,8 @@ assert any(
 )
 assert gamma_static_preview["poscar"] == static_preview["poscar"]
 
+# r2SCAN spec section 13 (A4): no PBEsol stage takes +U, so the missing-U
+# check of the CalculationSpec builder is reached only by PBE+U (records).
 try:
     preview_generated_inputs(
         structure,
@@ -405,11 +407,13 @@ direct
 nio_structure = parse_structure(nio_poscar)
 non_dft_u_nio_preview = preview_generated_inputs(
     nio_structure,
-    CalculationSpec(Purpose.STATIC, Theory.PBE),
+    CalculationSpec(Purpose.STATIC, Theory.PBESOL),
     potcar_functional="PBE_64",
 )
 for dft_u_key in ("LDAU", "LDAUTYPE", "LDAUL", "LDAUU", "LDAUJ", "LDAUPRINT", "LMAXMIX"):
     assert f"{dft_u_key} =" not in non_dft_u_nio_preview["incar"]
+# The +U branch of the CalculationSpec builder serves PBE+U only (records;
+# r2SCAN spec section 13, A4: no PBEsol stage takes +U).
 dft_u_preview = preview_generated_inputs(
     nio_structure,
     CalculationSpec(Purpose.STATIC, Theory.PBE, {Modifier.DFT_U}),
@@ -435,7 +439,7 @@ direct
 fe2o3_structure = parse_structure(fe2o3_poscar)
 fe2o3_plain_preview = preview_generated_inputs(
     fe2o3_structure,
-    CalculationSpec(Purpose.STATIC, Theory.PBE),
+    CalculationSpec(Purpose.STATIC, Theory.PBESOL),
     potcar_functional="PBE_64",
 )
 assert "ISPIN = 1" in fe2o3_plain_preview["incar"]
@@ -462,7 +466,7 @@ assert "LDAU = True" in fe2o3_spin_dft_u_preview["incar"]
 assert "LDAUU = 5.3 0" in fe2o3_spin_dft_u_preview["incar"]
 fe2o3_soc_preview = preview_generated_inputs(
     fe2o3_structure,
-    CalculationSpec(Purpose.STATIC, Theory.PBE, {Modifier.SOC}),
+    CalculationSpec(Purpose.STATIC, Theory.PBESOL, {Modifier.SOC}),
     potcar_functional="PBE_64",
 )
 assert fe2o3_soc_preview["vasp_executable"] == "vasp_ncl"
@@ -478,7 +482,7 @@ for dft_u_key in ("LDAU", "LDAUTYPE", "LDAUL", "LDAUU", "LDAUJ", "LDAUPRINT", "L
     assert f"{dft_u_key} =" not in fe2o3_soc_preview["incar"]
 fe2o3_spin_soc_preview = preview_generated_inputs(
     fe2o3_structure,
-    CalculationSpec(Purpose.STATIC, Theory.PBE, {Modifier.SPIN_POLARIZED, Modifier.SOC}),
+    CalculationSpec(Purpose.STATIC, Theory.PBESOL, {Modifier.SPIN_POLARIZED, Modifier.SOC}),
     potcar_functional="PBE_64",
 )
 assert fe2o3_spin_soc_preview["incar"] == fe2o3_soc_preview["incar"]
@@ -523,7 +527,7 @@ assert magmom_component_count(fe12o18_runtime_incar) == 90
 
 relax_preview = preview_generated_inputs(
     structure,
-    CalculationSpec(Purpose.RELAX, Theory.PBE),
+    CalculationSpec(Purpose.RELAX, Theory.PBESOL),
     potcar_functional="PBE_64",
 )
 assert "ENCUT = 680.0" in relax_preview["incar"]  # v1.11.0: 580
@@ -533,7 +537,7 @@ assert "MAGMOM =" not in relax_preview["incar"]
 
 band_preview = preview_generated_inputs(
     structure,
-    CalculationSpec(Purpose.BAND_STRUCTURE, Theory.PBE),
+    CalculationSpec(Purpose.BAND_STRUCTURE, Theory.PBESOL),
     resources=ExecutionResources(cpus=24),
     potcar_functional="PBE_64",
 )
@@ -552,7 +556,7 @@ assert "NCORE" not in band_section
 summary, calculation, generated_inputs, submission_spec = build_submission_state(
     structure_text=poscar,
     fmt="poscar",
-    calculation_spec=CalculationSpec(Purpose.STATIC, Theory.PBE),
+    calculation_spec=CalculationSpec(Purpose.STATIC, Theory.PBESOL),
     timestamp="20260728-120000",
 )
 assert summary["formula"] == "Si2"
@@ -597,7 +601,7 @@ response = build_workflow(
     structure=poscar,
     fmt="poscar",
     purpose="static",
-    theory="pbe",
+    theory="pbesol",
     modifiers=None,
     cpus=None,
     memory_gb=None,
@@ -623,11 +627,11 @@ assert "mpirun -n $SLURM_NTASKS vasp_std" in response.context["generated_inputs"
 # [static, dos] has no legacy calculation (calculation_spec_from_workflow_spec
 # maps only relax, static, relax+static, relax+relax, relax+static+dos and
 # relax+static+band), so the flow spec records the workflow alone (v1.11.0:
-# calculation_spec {"purpose": "static", "theory": "pbe", ...}).
+# calculation_spec {"purpose": "static", "theory": "pbesol", ...}).
 assert "calculation_spec" not in response.context["submission_spec"]["flow_spec"]
 assert workflow_stage_shape(response.context["submission_spec"]) == [
-    ("static", "pbe", []),
-    ("dos", "pbe", []),
+    ("static", "pbesol", []),
+    ("dos", "pbesol", []),
 ]
 assert response.context["selected_resources"]["cpus"] == 24
 
@@ -636,7 +640,7 @@ resource_response = build_workflow(
     structure=poscar,
     fmt="poscar",
     purpose="static",
-    theory="pbe",
+    theory="pbesol",
     modifiers=None,
     cpus="48",
     memory_gb="256",
@@ -702,7 +706,7 @@ invalid_memory_response = build_workflow(
     structure=poscar,
     fmt="poscar",
     purpose="static",
-    theory="pbe",
+    theory="pbesol",
     modifiers=None,
     cpus="48",
     memory_gb="100",
@@ -722,7 +726,7 @@ invalid_queue_response = build_workflow(
     structure=poscar,
     fmt="poscar",
     purpose="static",
-    theory="pbe",
+    theory="pbesol",
     modifiers=None,
     cpus="48",
     memory_gb="256",
@@ -742,7 +746,7 @@ spin_response = build_workflow(
     structure=poscar,
     fmt="poscar",
     purpose="static",
-    theory="pbe",
+    theory="pbesol",
     modifiers=["spin_polarized"],
     cpus=None,
     memory_gb=None,
@@ -791,7 +795,7 @@ gamma_response = build_workflow(
     structure=poscar,
     fmt="poscar",
     purpose="static",
-    theory="pbe",
+    theory="pbesol",
     modifiers=["gamma_only"],
     cpus=None,
     memory_gb=None,
@@ -814,27 +818,31 @@ dft_u_error_response = build_workflow(
     structure=poscar,
     fmt="poscar",
     purpose="static",
-    theory="pbe",
+    theory="pbesol",
     modifiers=["dft_u"],
     cpus=None,
     memory_gb=None,
     walltime=None,
     queue=None,
-    # Decision D1: a workflow D1 accepts, so the missing-U check is what
-    # refuses (v1.11.0: PBE static alone).
+    # r2SCAN spec section 13 (A4): PBEsol takes no +U, so the stage is refused
+    # (v2.0.0: a PBE static then DOS, refused by the missing-U check; v1.11.0:
+    # PBE static alone).
     workflow_spec_json=workflow_spec_json("static", modifiers=["dft_u"], then=("dos",)),
     workflow=None,
     method=None,
 )
 assert dft_u_error_response.status_code == 400
-assert "DFT+U was requested" in dft_u_error_response.context["calculation_error"]["message"]
+assert (
+    "Static Energy with PBEsol is not available with DFT+U"
+    in dft_u_error_response.context["calculation_error"]["message"]
+)
 
 relax_response = build_workflow(
     request,
     structure=poscar,
     fmt="poscar",
     purpose="relax",
-    theory="pbe",
+    theory="pbesol",
     modifiers=None,
     cpus=None,
     memory_gb=None,
@@ -860,7 +868,7 @@ assert "ISIF = 3" in stage_section(relax_response.context["generated_inputs"]["i
 # no modifiers) to the legacy "dos" purpose (v1.11.0: "relax").
 assert relax_response.context["submission_spec"]["flow_spec"]["calculation_spec"] == {
     "purpose": "dos",
-    "theory": "pbe",
+    "theory": "pbesol",
     "modifiers": [],
     "label": None,
 }
