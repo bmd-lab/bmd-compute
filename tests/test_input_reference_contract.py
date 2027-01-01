@@ -371,9 +371,13 @@ def test_symbolic_potcar_only_no_raw_contents_or_deployment_details():
     assert "potcar_identity" in stage["options"]
     text = json.dumps(without_cutoff_records(payload), sort_keys=True)
 
+    # A Static Energy is not a Custom PBE DOS or band structure, so it uses the
+    # MP24 POTCAR table (PBE64Base.yaml, r2SCAN spec section 2.6, PR 7): Ni is
+    # Ni_pv. History: up to v1.11.0 (feb3628) every PBE stage used atomate2's
+    # table and this record was "Ni\nO".
     assert stage["potcar"] == {
-        "spec_text": "Ni\nO",
-        "symbols": ["Ni", "O"],
+        "spec_text": "Ni_pv\nO",
+        "symbols": ["Ni_pv", "O"],
         "contains_potcar_contents": False,
         "source": "pymatgen get_input_set(..., potcar_spec=True)",
     }
