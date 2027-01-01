@@ -217,6 +217,10 @@ HSE06 workflows' PBE relaxations received +U until then (v1.11.0
 included), and the phase-diagram static until spec PR 5. A Custom PBEsol
 relaxation or static shows the DFT+U advisory: semi-local PBEsol gets
 transition-metal oxides such as NiO qualitatively wrong just as PBE does.
+The advisory is a warning only: from v3.0.0 no new calculation takes +U,
+automatic or Custom (section 13, A4), and the automatic placement code was
+removed; the rule still runs, is recorded with each plan and refuses phonons
+for structures it triggers.
 The dispersion considerations are raised on every plan; on a plan with no PBE
 stage (every new plan: no PBEsol stage receives a correction) the website and the Methods output show them as a limitation, and no
 correction is applied (decision C, 27 Dec 2026): r2SCAN has no long-range

@@ -13,7 +13,6 @@ from pymatgen.io.vasp.inputs import Kpoints
 from pymatgen.symmetry.bandstructure import HighSymmKpath
 
 from backend.calculations.default_treatments import (
-    DFT_U_STAGE_TYPES,
     SOC_EXCLUDED_STAGE_TYPES,
     resolve_default_treatments,
 )
@@ -146,19 +145,18 @@ def test_automatic_treatment_screens_and_placement():
     assert {element for elements in SPIN_TRIGGER_CLASSES.values() for element in elements} == DECLARED_SPIN_SCREEN
     assert {element for elements in SOC_TRIGGER_CLASSES.values() for element in elements} == DECLARED_SOC_SCREEN
     assert SOC_EXCLUDED_STAGE_TYPES == {StageType.RELAX}
-    assert DFT_U_STAGE_TYPES == {StageType.RELAX, StageType.STATIC}
-
-    # r2SCAN spec PR 7: the electronic DOS has no PBE stage, so no +U (until
-    # then its two PBE relaxations took it); the rule still places +U on the two
-    # PBE relaxations.
+    # r2SCAN spec section 13 (A4, PBE refused): automatic +U placement was
+    # removed, so no stage takes +U, not even a PBE relaxation (v2.0.0: the
+    # rule placed +U on PBE relax/static stages, DFT_U_STAGE_TYPES; r2SCAN
+    # spec PR 7 took the electronic DOS's PBE relaxations away).
     resolved = resolve_default_treatments(
         NIO, desired_output_workflow_spec("electronic_dos"), desired_output="electronic_dos"
     ).resolved_workflow
     assert [sorted(m.value for m in stage.modifiers) for stage in resolved.stages] == [["spin_polarized"]] * 4
     pbe_shape = resolve_default_treatments(NIO, WorkflowSpec(list(pbe_dos_chain().stages[:2]))).resolved_workflow
     assert [sorted(m.value for m in stage.modifiers) for stage in pbe_shape.stages] == [
-        ["dft_u", "spin_polarized"],
-        ["dft_u", "spin_polarized"],
+        ["spin_polarized"],
+        ["spin_polarized"],
     ]
 
 

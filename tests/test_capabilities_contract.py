@@ -270,10 +270,14 @@ def test_automatic_default_treatment_policy_survives_contract():
     assert dft_u["modifier"] == "dft_u"
     assert dft_u["policy_id"] == "bmd_compute.dft_u"
     assert dft_u["policy_version"] == 1
-    assert dft_u["application"] == [
+    # r2SCAN spec section 13 (A4, PBE refused): no stage of a new calculation
+    # takes +U; the PBE rows describe records (v2.0.0: the application itself).
+    assert dft_u["application"] == []
+    assert dft_u["records_only_application"] == [
         {"stage_type": "relax", "theory": "pbe"},
         {"stage_type": "static", "theory": "pbe"},
     ]
+    assert dft_u["records_only_until"] == "v3.0.0"
     assert dft_u["excluded_theories"] == ["hse06"]
     assert policy["advisory_only"] == []
 

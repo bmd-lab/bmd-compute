@@ -17,7 +17,7 @@ from pymatgen.core import Composition, Lattice, Structure
 from starlette.requests import Request
 
 import main
-from backend.calculations import dft_u_policy
+from backend.calculations import default_treatments, dft_u_policy
 from backend.calculations.default_treatments import (
     AUTOMATIC_APPLICATION_ADVISORY,
     AUTOMATIC_APPLICATION_APPLIED,
@@ -145,9 +145,9 @@ def pbe_hse06_outputs(monkeypatch):
     """The v1.11.0 Electronic DOS and band structure shapes (the PBE relaxations).
 
     r2SCAN spec PR 7 moved both onto the r2SCAN standard's geometry, so no
-    Desired Output reaches automatic +U any more (spec section 8.1 keeps the
-    policy; phonons refuse such structures). Its route-level record, text and
-    preview/runtime parity are tested on the shapes that last reached it.
+    Desired Output reached automatic +U after it, and v3.0.0 removed the
+    placement (section 13, A4). The rule's route-level record and text are
+    tested on the shapes that last reached it.
     """
 
     from backend.calculations import admission, registry
@@ -360,11 +360,8 @@ def test_gate_never_removes_u_from_one_species():
     assert record["decision"] == DECISION_APPLY
     assert record["parameters"]["species"]["Fe"]["U"] == MP_U["Fe"]
     assert record["parameters"]["species"]["W"]["U"] == MP_U["W"]
-
-    preview = preview_generated_inputs(FEWO4, resolve(PBE_STATIC_ENERGY, FEWO4).resolved_workflow)
-    symbols = preview["poscar"].splitlines()[5].split()
-    u_values = dict(zip(symbols, numbers(incar_value(preview["incar"], "LDAUU"))))
-    assert u_values == {"Fe": MP_U["Fe"], "W": MP_U["W"], "O": 0.0}
+    # Until v3.0.0 the PBE static's generated LDAUU was also checked here
+    # (Fe and W at MP values, O 0); automatic +U placement is removed.
 
 
 def test_gate_only_suppresses_and_never_introduces_u():
@@ -424,54 +421,26 @@ def test_r2scan_standard_plans_raise_no_u_consideration(desired_output):
     assert "LDAU" not in response.context["generated_inputs"]["incar"]
 
 
-def test_static_energy_places_u_on_the_pbe_static():
-    resolution = resolve(PBE_STATIC_ENERGY, NIO)
-    assert signature(resolution.resolved_workflow) == [
-        ("static", "pbe", ("dft_u", "spin_polarized")),
+# r2SCAN spec section 13 (A4, PBE refused): automatic +U placement was removed
+# in v3.0.0. The rule still decides and is recorded; a triggered rule is "not
+# applicable" and no stage takes +U, even on the PBE shapes that last reached
+# it (v2.0.0: U on the PBE static and on both PBE relaxations, stage option
+# "dft_u" with MP's values, e.g. Ni U = 6.2 eV).
+@pytest.mark.parametrize("shape", ["static", "relaxations"])
+@pytest.mark.parametrize("structure", [NIO, FE2O3, WO2], ids=["NiO", "Fe2O3", "WO2"])
+def test_no_stage_takes_automatic_u_even_on_a_pbe_shape(shape, structure):
+    resolution = resolve(PBE_STATIC_ENERGY if shape == "static" else PBE_RELAXATIONS, structure)
+    stages = resolution.resolved_workflow.stages
+    assert all(Modifier.DFT_U not in stage.modifiers for stage in stages)
+    assert all("dft_u" not in (stage.options or {}) for stage in stages)
+    assert all(Modifier.SPIN_POLARIZED in stage.modifiers for stage in stages)
+    assert DFT_U_CONSIDERATION_ID not in [t.consideration_id for t in resolution.applied_treatments]
+    assert resolution.dft_u["decision"] == "apply"
+    (not_applicable,) = [
+        item for item in resolution.not_applicable_considerations
+        if item["consideration_id"] == DFT_U_CONSIDERATION_ID
     ]
-    stage = resolution.resolved_workflow.stages[0]
-    assert stage.options["dft_u"]["species"]["Ni"]["U"] == 6.2
-    treatment = next(t for t in resolution.applied_treatments if t.consideration_id == DFT_U_CONSIDERATION_ID)
-    assert treatment.stage_indices == (1,)
-
-
-def test_relaxed_structure_places_u_on_both_pbe_relaxations():
-    resolution = resolve(PBE_RELAXATIONS, FE2O3)
-    assert signature(resolution.resolved_workflow) == [
-        ("relax", "pbe", ("dft_u", "spin_polarized")),
-        ("relax", "pbe", ("dft_u", "spin_polarized")),
-    ]
-    assert all("dft_u" in stage.options for stage in resolution.resolved_workflow.stages)
-
-
-@pytest.mark.parametrize(
-    ("desired_output", "terminal"),
-    [("electronic_dos", "dos"), ("electronic_band_structure", "band_structure")],
-)
-@pytest.mark.usefixtures("pbe_hse06_outputs")
-def test_dos_and_band_place_u_on_the_pbe_relaxation_only(desired_output, terminal):
-    resolution = resolve(desired_output, NIO)
-    assert signature(resolution.resolved_workflow) == [
-        ("relax", "pbe", ("dft_u", "spin_polarized")),
-        ("relax", "pbe", ("dft_u", "spin_polarized")),
-        ("static", "hse06", ("spin_polarized",)),
-        (terminal, "hse06", ("spin_polarized",)),
-    ]
-    first_pass, final_pass, static, analysis = resolution.resolved_workflow.stages
-    assert "dft_u" in first_pass.options and "dft_u" in final_pass.options
-    assert "dft_u" not in (static.options or {})
-    assert "dft_u" not in (analysis.options or {})
-    treatment = next(t for t in resolution.applied_treatments if t.consideration_id == DFT_U_CONSIDERATION_ID)
-    assert treatment.stage_indices == (1, 2)
-
-    response = build_route(NIO, workflow=desired_output)
-    assert response.status_code == 200
-    sections = stage_sections(response.context["generated_inputs"]["incar"])
-    assert incar_value(sections[0], "LDAU") == "True"
-    assert incar_value(sections[1], "LDAU") == "True"
-    for section in sections[2:]:
-        assert "LHFCALC = True" in section
-        assert "LDAU" not in section
+    assert not_applicable["reason"] == default_treatments.DFT_U_NO_STAGE_REASON
 
 
 @pytest.mark.usefixtures("pbe_hse06_outputs")
@@ -491,62 +460,21 @@ def test_d0_suppression_leaves_every_desired_output_without_u():
 # --- Spin, SOC and D3 interactions ----------------------------------------------
 
 
-@pytest.mark.usefixtures("pbe_hse06_outputs")
-def test_u_does_not_change_the_spin_decision():
-    # Spin is always on (method considerations policy v8), SOC stages included;
-    # it comes from spin.always_on, never from +U.
-    for desired_output in (PBE_STATIC_ENERGY, PBE_RELAXATIONS, "electronic_dos"):
-        resolution = resolve(desired_output, WO2)
-        assert any(Modifier.DFT_U in stage.modifiers for stage in resolution.resolved_workflow.stages)
-        assert all(
-            Modifier.SPIN_POLARIZED in stage.modifiers for stage in resolution.resolved_workflow.stages
-        )
-        assert [t.consideration_id for t in resolution.applied_treatments][0] == SPIN_CONSIDERATION_ID
-
-    preview = preview_generated_inputs(WO2, resolve(PBE_STATIC_ENERGY, WO2).resolved_workflow)
-    assert "ISPIN =" not in preview["incar"]  # SOC stage: non-collinear, no ISPIN
-
-
-def test_spin_is_decided_independently_and_composes_with_u():
-    resolution = resolve(PBE_STATIC_ENERGY, NIO)
-    applied = [t.consideration_id for t in resolution.applied_treatments]
-    assert applied == [SPIN_CONSIDERATION_ID, DFT_U_CONSIDERATION_ID]
-
-
-def test_soc_and_u_coexist_on_the_pbe_static():
+def test_soc_is_applied_without_u_on_a_pbe_static():
+    # v2.0.0: SOC and U on one PBE static (and with D3 for a 2D trigger), spin
+    # first; from v3.0.0 neither +U nor D3 is placed (section 13, A4; section
+    # 4.2), so the static carries spin and SOC only.
     resolution = resolve(PBE_STATIC_ENERGY, WO2)
-    assert signature(resolution.resolved_workflow) == [("static", "pbe", ("dft_u", "soc", "spin_polarized"))]
-    preview = preview_generated_inputs(WO2, resolution.resolved_workflow)
-    assert preview["vasp_executable"] == "vasp_ncl"
-    assert "LSORBIT = True" in preview["incar"]
-    assert incar_value(preview["incar"], "LDAU") == "True"
-
-
-def test_soc_and_u_coexist_on_one_pbe_static_without_automatic_d3(monkeypatch):
-    # Automatic D3 placement was removed in v3.0.0 (r2SCAN spec section 4.2,
-    # section 13.1 note): a 2D trigger leaves the stage without D3 (v2.0.0:
-    # "test_soc_u_and_d3_coexist_on_one_pbe_static", IVDW = 12 with SOC and U).
-    from backend.calculations import method_considerations
-
-    monkeypatch.setattr(
-        method_considerations,
-        "observe_structure_dimensionality",
-        lambda structure: StructureDimensionalityObservation(status=OBSERVED, dimensionality=2),
-    )
-    resolution = resolve(PBE_STATIC_ENERGY, WO2)
-    assert signature(resolution.resolved_workflow) == [
-        ("static", "pbe", ("dft_u", "soc", "spin_polarized")),
-    ]
+    assert signature(resolution.resolved_workflow) == [("static", "pbe", ("soc", "spin_polarized"))]
     assert [t.consideration_id for t in resolution.applied_treatments] == [
         SPIN_CONSIDERATION_ID,
         SOC_CONSIDERATION_ID,
-        DFT_U_CONSIDERATION_ID,
     ]
-    assert DISPERSION_CONSIDERATION_ID in resolution.advisory_consideration_ids
     preview = preview_generated_inputs(WO2, resolution.resolved_workflow)
-    assert "IVDW" not in preview["incar"]
+    assert preview["vasp_executable"] == "vasp_ncl"
     assert "LSORBIT = True" in preview["incar"]
-    assert incar_value(preview["incar"], "LDAU") == "True"
+    assert "LDAU" not in preview["incar"]
+    assert "ISPIN =" not in preview["incar"]  # SOC stage: non-collinear, no ISPIN
 
 
 @pytest.mark.usefixtures("pbe_hse06_outputs")
@@ -555,9 +483,9 @@ def test_hse_stages_never_receive_u_when_the_soc_policy_also_triggers():
     # calculations, so SOC is omitted from the HSE06 stages (and recorded).
     # Neither +U nor SOC reaches them.
     resolution = resolve("electronic_band_structure", WO2)
-    assert signature(resolution.resolved_workflow) == [
-        ("relax", "pbe", ("dft_u", "spin_polarized")),
-        ("relax", "pbe", ("dft_u", "spin_polarized")),
+    assert signature(resolution.resolved_workflow) == [  # v2.0.0: dft_u on both PBE relaxations
+        ("relax", "pbe", ("spin_polarized",)),
+        ("relax", "pbe", ("spin_polarized",)),
         ("static", "hse06", ("spin_polarized",)),
         ("band_structure", "hse06", ("spin_polarized",)),
     ]
@@ -588,7 +516,10 @@ def test_custom_workflow_is_never_altered_and_gets_an_advisory():
     dftu = considerations_by_id(response.context)[DFT_U_CONSIDERATION_ID]
     assert dftu["automatic_application_state"] == AUTOMATIC_APPLICATION_ADVISORY
     rendered = response.template.render(response.context)
-    assert "Suggested to activate the DFT+U Advanced Option" in rendered
+    # A4: no DFT+U option to activate (v2.0.0: "Suggested to activate the DFT+U
+    # Advanced Option"); the advisory is a warning (A5).
+    assert "Suggested to activate the DFT+U Advanced Option" not in rendered
+    assert "BMD applies no DFT+U to new calculations" in rendered
 
 
 def test_custom_dft_u_is_not_offered_for_new_calculations():
@@ -670,7 +601,14 @@ def test_frozen_option_requires_a_pbe_relax_or_static_with_the_dft_u_modifier():
 
 
 def _frozen_nio_generator():
-    stage = resolve(PBE_STATIC_ENERGY, NIO).resolved_workflow.stages[0]
+    # A recorded pre-v3.0.0 PBE + DFT+U static, as automatic placement froze it
+    # (the reader and the runtime check stay for records).
+    stage = StageSpec(
+        StageType.STATIC,
+        Theory.PBE,
+        frozenset({Modifier.DFT_U}),
+        options={dft_u_policy.FROZEN_OPTION_KEY: evaluate_dft_u(NIO)["parameters"]},
+    )
     return build_static_input_set_generator(
         NIO,
         modifiers=stage.modifiers,
@@ -728,16 +666,9 @@ def test_prepared_record_carries_full_provenance():
     assert set(source["packages"]) == {"atomate2", "pymatgen", "pymatgen-core"}
     assert all(source["packages"].values())
 
-    assert [stage["stage_index"] for stage in record["generated_stages"]] == [1, 2]
-    stage = record["generated_stages"][0]
-    assert stage["stage_type"] == "relax" and stage["theory"] == "pbe"
-    assert stage["LDAU"] is True
-    assert stage["LDAUTYPE"] == 2
-    assert dict(zip(stage["poscar_symbols"], stage["LDAUU"])) == {"Ni": 6.2, "O": 0.0}
-    assert dict(zip(stage["poscar_symbols"], stage["LDAUL"])) == {"Ni": 2, "O": 0}
-    assert set(stage["LDAUJ"]) == {0}
-    assert stage["LMAXMIX"] == 4
-    assert len(stage["potcar_symbols"]) == len(stage["poscar_symbols"])
+    # No stage takes +U (v3.0.0), so no stage's +U inputs are recorded
+    # (v2.0.0: stages 1 and 2, the PBE relaxations, with LDAUU Ni 6.2 eV).
+    assert record["generated_stages"] == []
 
     assert submission_spec["provenance"]["execution"]["automatic_treatments"] == flow_spec["automatic_treatments"]
 
@@ -758,49 +689,9 @@ def test_suppressed_record_is_preserved_without_generated_stages():
 # --- Preview / runtime / input-reference parity -----------------------------------
 
 
-@pytest.mark.parametrize("structure", [NIO, FE2O3], ids=["NiO", "Fe2O3"])
-# The last PBE plans to reach automatic +U: the electronic DOS and band structure
-# as they were until r2SCAN spec PR 7 (``pbe_hse06_outputs``), which took the
-# places of v1.11.0's Energy only and Relaxed structure. The phase-diagram static left this list in spec
-# PR 5: it is r2SCAN and carries no +U
-# (test_the_phase_diagram_static_carries_no_plus_u).
-@pytest.mark.parametrize("desired_output", ["electronic_dos", "electronic_band_structure"])
-@pytest.mark.usefixtures("pbe_hse06_outputs")
-def test_preview_runtime_and_reference_share_the_frozen_u(structure, desired_output):
-    response = build_route(structure, workflow=desired_output)
-    assert response.status_code == 200
-    submission_spec = response.context["submission_spec"]
-    record = submission_spec["flow_spec"]["automatic_treatments"]["dft_u"]
-    sections = stage_sections(response.context["generated_inputs"]["incar"])
-
-    reference = build_input_reference_payload(
-        {
-            "structure": {"type": "pasted_text", "format": "poscar", "text": poscar_text(structure)},
-            "workflow_spec": submission_spec["flow_spec"]["workflow_spec"],
-            "resources": submission_spec["resources"],
-            "potcar_functional": "PBE_64",
-        },
-        include_provenance=False,
-    )
-    reference_stages = reference["reference"]["stages"]
-
-    runtime_structure, jobs = runtime_jobs(submission_spec)
-    for generated in record["generated_stages"]:
-        index = generated["stage_index"] - 1
-        preview_u = numbers(incar_value(sections[index], "LDAUU"))
-        assert preview_u == generated["LDAUU"]
-        reference_settings = reference_stages[index]["incar"]["settings"]
-        assert reference_settings["LDAUU"] == generated["LDAUU"]
-        assert reference_settings["LDAUL"] == generated["LDAUL"]
-        assert reference_settings["LMAXMIX"] == generated["LMAXMIX"]
-        assert reference_stages[index]["options"]["dft_u"] == record["parameters"]
-        # The first stage's structure is known before the run; later stages
-        # regenerate from the relaxed structure, which keeps species order.
-        runtime = job_maker(jobs[index]).input_set_generator.get_input_set(
-            runtime_structure, potcar_spec=True
-        )
-        assert list(runtime.incar["LDAUU"]) == generated["LDAUU"]
-        assert runtime.incar["LMAXMIX"] == generated["LMAXMIX"]
+# test_preview_runtime_and_reference_share_the_frozen_u was removed with
+# automatic +U placement (v3.0.0): no plan freezes +U any more. The frozen
+# option's readers stay tested above (upstream drift, runtime refusal).
 
 
 @pytest.mark.parametrize("structure", [NIO, FE2O3], ids=["NiO", "Fe2O3"])
@@ -825,7 +716,8 @@ def test_the_phase_diagram_static_carries_no_plus_u(structure):
     for job in jobs:
         incar = job_maker(job).input_set_generator.get_input_set(runtime_structure, potcar_spec=True).incar
         assert not any(key.startswith("LDAU") for key in incar)
-    # The same structure's PBE relaxations still get +U (the treatment is not switched off).
+    # The rule still decides "apply" for the same structure (recorded; v2.0.0
+    # placed +U on the PBE relaxations).
     dos = build_route(structure, workflow="electronic_dos")
     assert dos.context["submission_spec"]["flow_spec"]["automatic_treatments"]["dft_u"]["decision"] == "apply"
 
@@ -834,30 +726,20 @@ def test_the_phase_diagram_static_carries_no_plus_u(structure):
 
 
 @pytest.mark.usefixtures("pbe_hse06_outputs")
-def test_applied_text_names_stages_values_and_source():
-    # The PBE relaxations of the electronic DOS from v2.0.0 (r2SCAN spec PR 4);
-    # its HSE06 sentence is test_dos_text_states_u_is_on_the_pbe_relaxation_only.
+def test_a_triggered_rule_is_shown_as_not_applied_and_warns():
+    # v2.0.0: "DFT+U applied" and "DFT+U has been included automatically in the
+    # ... stages (Ni U = 6.2 eV, J = 0 eV)", and on HSE06 plans "DFT+U applies
+    # to the PBE geometry optimisation only". From v3.0.0 no stage takes +U.
     response = build_route(NIO, workflow="electronic_dos")
     dftu = considerations_by_id(response.context)[DFT_U_CONSIDERATION_ID]
-    assert dftu["automatic_application_state"] == AUTOMATIC_APPLICATION_APPLIED
+    assert dftu["automatic_application_state"] == AUTOMATIC_APPLICATION_NOT_APPLICABLE
     rendered = response.template.render(response.context)
-    assert "DFT+U applied" in rendered
-    assert "DFT+U has been included automatically in the" in rendered
-    assert "Ni U = 6.2 eV, J = 0 eV" in rendered
-    assert "Materials Project/pymatgen GGA+U oxide/fluoride" in rendered
-    summary = main._dft_u_browser_summary(dftu, is_applied=True)
-    assert "Geometry Optimisation stages" in summary
-    assert "not values determined for this material" in summary
+    assert "DFT+U not applied automatically" in rendered
+    assert "DFT+U applied" not in rendered
+    assert "included automatically" not in main._dft_u_browser_summary(dftu)
+    assert "BMD applies no DFT+U to new calculations" in main._dft_u_browser_summary(dftu)
     for claim in ("required", "validated", "necessary"):
-        assert claim not in summary.lower()
-
-
-@pytest.mark.usefixtures("pbe_hse06_outputs")
-def test_dos_text_states_u_is_on_the_pbe_relaxation_only():
-    response = build_route(NIO, workflow="electronic_dos")
-    rendered = response.template.render(response.context)
-    assert "DFT+U applies to the PBE geometry optimisation only" in rendered
-    assert "the HSE06 electronic-structure stages do not use +U" in rendered
+        assert claim not in main._dft_u_browser_summary(dftu).lower()
 
 
 @pytest.mark.usefixtures("pbe_hse06_outputs")

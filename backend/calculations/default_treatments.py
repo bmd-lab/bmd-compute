@@ -7,7 +7,6 @@ from backend.calculations.dispersion import DEFAULT_DISPERSION_METHOD
 from backend.calculations.dft_u_policy import (
     CONSIDERATION_ID as DFT_U_CONSIDERATION_ID,
     DECISION_APPLY as DFT_U_DECISION_APPLY,
-    FROZEN_OPTION_KEY as DFT_U_OPTION_KEY,
     POLICY_ID as DFT_U_POLICY_ID,
     POLICY_VERSION as DFT_U_POLICY_VERSION,
     PARAMETER_SOURCE as DFT_U_PARAMETER_SOURCE,
@@ -80,7 +79,6 @@ DIMENSIONALITY_ANALYSIS_FAILED = "analysis_failed"
 DIMENSIONALITY_FAILURE_DIAGNOSTIC_CODE = (
     "automatic_dispersion_dimensionality_analysis_failed"
 )
-DFT_U_STAGE_TYPES = frozenset({StageType.RELAX, StageType.STATIC})
 DFT_U_NO_STAGE_REASON = (
     "Automatic DFT+U applies to no stage of a new calculation (the r2SCAN "
     "standard and its PBEsol exceptions run without U), so it has nowhere to apply."
@@ -308,17 +306,16 @@ def _resolve_from_payload(
     dft_u_evaluation = _dft_u_evaluation(payload)
     if dft_u_evaluation is not None:
         if dft_u_evaluation.get("decision") == DFT_U_DECISION_APPLY:
-            stages, treatment = _apply_dft_u(stages, dft_u_evaluation["parameters"])
-            if treatment is not None:
-                applied.append(treatment)
-            else:
-                not_applicable.append(
-                    {
-                        "consideration_id": DFT_U_CONSIDERATION_ID,
-                        "modifier": Modifier.DFT_U.value,
-                        "reason": DFT_U_NO_STAGE_REASON,
-                    }
-                )
+            # No stage of a new calculation takes +U (r2SCAN spec section 13, A4;
+            # automatic +U reached PBE relax/static stages only until v3.0.0),
+            # so a triggered rule is recorded as not applicable.
+            not_applicable.append(
+                {
+                    "consideration_id": DFT_U_CONSIDERATION_ID,
+                    "modifier": Modifier.DFT_U.value,
+                    "reason": DFT_U_NO_STAGE_REASON,
+                }
+            )
         else:
             not_applicable.append(
                 {
@@ -493,10 +490,14 @@ def automatic_default_treatment_policy() -> dict[str, Any]:
                     "no guess keeps the Materials Project rule"
                 ),
                 "parameters": DFT_U_PARAMETER_SOURCE + ", unchanged",
-                "application": [
+                # r2SCAN spec section 13 (A4, PBE refused): no stage of a new
+                # calculation takes +U; the PBE rows describe records.
+                "application": [],
+                "records_only_application": [
                     {"stage_type": StageType.RELAX.value, "theory": Theory.PBE.value},
                     {"stage_type": StageType.STATIC.value, "theory": Theory.PBE.value},
                 ],
+                "records_only_until": "v3.0.0",
                 "excluded_theories": [Theory.HSE06.value],
                 "frozen_parameters": "stage option 'dft_u', verified against the generated INCAR at run time",
                 "support_guard": "backend.calculations.registry.validate_stage_spec",
@@ -650,52 +651,6 @@ def _dft_u_evaluation(payload: Mapping[str, Any]) -> dict[str, Any] | None:
     return None
 
 
-def _stage_receives_default_dft_u(stage: StageSpec) -> bool:
-    return stage.theory is Theory.PBE and stage.stage_type in DFT_U_STAGE_TYPES
-
-
-def _apply_dft_u(
-    stages: Iterable[StageSpec],
-    parameters: Mapping[str, Any],
-) -> tuple[tuple[StageSpec, ...], AppliedDefaultTreatment | None]:
-    resolved_stages: list[StageSpec] = []
-    stage_applications: list[dict[str, Any]] = []
-    for index, stage in enumerate(stages, start=1):
-        if not _stage_receives_default_dft_u(stage):
-            resolved_stages.append(stage)
-            continue
-        options = dict(stage.options or {})
-        options[DFT_U_OPTION_KEY] = _json_safe_mapping(parameters)
-        resolved = StageSpec(
-            stage_type=stage.stage_type,
-            theory=stage.theory,
-            modifiers=frozenset({*stage.modifiers, Modifier.DFT_U}),
-            label=stage.label,
-            options=options,
-        )
-        _validate_automatic_stage(
-            resolved,
-            modifier=Modifier.DFT_U,
-            consideration_id=DFT_U_CONSIDERATION_ID,
-        )
-        resolved_stages.append(resolved)
-        stage_applications.append(_stage_application(index, resolved))
-
-    treatment = None
-    if stage_applications:
-        treatment = AppliedDefaultTreatment(
-            consideration_id=DFT_U_CONSIDERATION_ID,
-            modifier=Modifier.DFT_U,
-            display_name=modifier_display_name(Modifier.DFT_U),
-            stage_indices=tuple(
-                application["stage_index"]
-                for application in stage_applications
-            ),
-            stage_applications=tuple(stage_applications),
-        )
-    return tuple(resolved_stages), treatment
-
-
 PHONONS_EXCLUDED_TREATMENT_CODE = "phonons_structure_requires_unsupported_treatment"
 
 
@@ -821,7 +776,6 @@ __all__ = [
     "AppliedDefaultTreatment",
     "DFT_U_CONSIDERATION_ID",
     "DFT_U_NO_STAGE_REASON",
-    "DFT_U_STAGE_TYPES",
     "DIMENSIONALITY_FAILURE_DIAGNOSTIC_CODE",
     "DISPERSION_CONSIDERATION_ID",
     "DISPERSION_CONSIDERATION_IDS",

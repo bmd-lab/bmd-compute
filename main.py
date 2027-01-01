@@ -29,10 +29,7 @@ from backend.calculations.default_treatments import (
     ResolvedDefaultWorkflow,
     resolve_default_treatments,
 )
-from backend.calculations.dft_u_policy import (
-    GATE_UNAVAILABLE as DFT_U_GATE_UNAVAILABLE,
-    prepared_dft_u_record,
-)
+from backend.calculations.dft_u_policy import prepared_dft_u_record
 from backend.calculations.method_considerations import (
     DFT_U_CONSIDERATION_ID,
     DFT_U_SUPPRESSED_STATUS,
@@ -1120,7 +1117,6 @@ def method_considerations_context(
         consideration["automatic_not_applicable"] = not_applicable_by_id.get(
             consideration.get("id")
         )
-        consideration["workflow_has_hse06_stages"] = Theory.HSE06 in workflow_theories
         support = consideration.get("bmd_compute_support") or {}
         consideration["display_name"] = (
             consideration.get("display_name")
@@ -1232,8 +1228,8 @@ def _method_consideration_browser_name(consideration: dict) -> str:
             return "Spin Polarisation applied"
         if consideration.get("id") == SOC_HEAVY_ELEMENTS_CONSIDERATION_ID:
             return "Spin-Orbit Coupling (SOC) applied"
-        if consideration.get("id") == DFT_U_CONSIDERATION_ID:
-            return "DFT+U applied"
+        # No automatic +U since v3.0.0 (r2SCAN spec section 13, A4), so no
+        # "DFT+U applied" card.
     if consideration.get("automatic_application_state") == AUTOMATIC_APPLICATION_NOT_APPLICABLE:
         if consideration.get("id") == SPIN_ALWAYS_ON_CONSIDERATION_ID:
             return "Spin Polarisation not applied"
@@ -1329,13 +1325,13 @@ def _method_consideration_browser_summary(consideration: dict) -> str:
         )
 
     if consideration_id == DFT_U_CONSIDERATION_ID:
-        return _dft_u_browser_summary(consideration, is_applied=is_applied)
+        return _dft_u_browser_summary(consideration)
 
     reason = str(consideration.get("reason") or "").strip()
     return reason or f"{subject}."
 
 
-def _dft_u_browser_summary(consideration: dict, *, is_applied: bool) -> str:
+def _dft_u_browser_summary(consideration: dict) -> str:
     evidence = consideration.get("observed_evidence") or {}
     evaluation = evidence.get("dft_u_evaluation") or {}
     anion = evaluation.get("deciding_anion")
@@ -1343,46 +1339,20 @@ def _dft_u_browser_summary(consideration: dict, *, is_applied: bool) -> str:
     elements = _human_join(consideration.get("trigger_elements") or ())
     subject = f"{elements} in an {compound} detected" if elements else "Relevant composition detected"
 
+    # r2SCAN spec section 13 (A4, A5): no new calculation takes +U, automatic
+    # or Custom; the advisory is a warning only. v2.0.0 offered "Choose Custom
+    # workflow to add it manually" / "Suggested to activate the DFT+U Advanced
+    # Option", and automatic +U ("DFT+U has been included automatically")
+    # until r2SCAN spec PR 7.
     if consideration.get("status") == DFT_U_SUPPRESSED_STATUS:
         return (
             f"{subject}. Every charge-balanced oxidation state pymatgen finds puts "
-            f"{elements} at d0, so BMD Compute does not apply DFT+U automatically. "
-            "Choose Custom workflow to add it manually."
-        )
-
-    species = ((evaluation.get("parameters") or {}).get("species")) or {}
-    values = _human_join(
-        f"{symbol} U = {parameters.get('U'):g} eV, J = {parameters.get('J'):g} eV"
-        for symbol, parameters in sorted(species.items())
-        if float(parameters.get("U") or 0) > 0
-    )
-    value_text = f" ({values})" if values else ""
-    if is_applied:
-        stage_phrase, _ = _automatic_application_stage_phrase(consideration)
-        stage_text = f" in the {stage_phrase}" if stage_phrase else ""
-        hse_text = (
-            " DFT+U applies to the PBE geometry optimisation only; the HSE06 "
-            "electronic-structure stages do not use +U."
-            if consideration.get("workflow_has_hse06_stages")
-            else ""
-        )
-        gate_text = (
-            " pymatgen found no charge-balanced oxidation state, so the Materials "
-            "Project rule was applied without the d0 check."
-            if evaluation.get("gate") == DFT_U_GATE_UNAVAILABLE
-            else ""
-        )
-        return (
-            f"{subject}. DFT+U has been included automatically{stage_text}{value_text}, "
-            "following the Materials Project/pymatgen GGA+U oxide/fluoride "
-            "parameterisation. These are standard empirical values, not values "
-            f"determined for this material.{hse_text}{gate_text} Choose Custom "
-            "workflow to configure this manually."
+            f"{elements} at d0, so the Materials Project rule would not apply DFT+U here."
         )
     return (
-        f"{subject}. Suggested to activate the DFT+U Advanced Option"
-        f"{value_text}, which uses the Materials Project/pymatgen oxide/fluoride "
-        "parameterisation."
+        f"{subject}. Semi-local functionals (PBEsol, like PBE) can describe such "
+        "compounds qualitatively wrongly, for example as metals. BMD applies no "
+        "DFT+U to new calculations."
     )
 
 
