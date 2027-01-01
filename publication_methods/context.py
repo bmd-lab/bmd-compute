@@ -208,6 +208,14 @@ def with_methods(
     monitoring, used only for stage directories and prepared package versions.
     """
 
+    if isinstance(result, dict) and "validation" not in result:
+        from backend.calculations import validation_plans
+
+        validation = validation_plans.spec_record(submission_spec or recorded_spec)
+        # bmd-criterion: none - provenance label ("not the BMD standard") on a validation run's results; every result is still returned
+        if validation is not None:
+            # r2SCAN spec PR 8: the results of a validation plan say so.
+            result = {**result, "validation": validation}
     if not isinstance(result, dict) or result.get("status") not in RETURNED_STATUSES or "methods" in result \
             or result.get("not_parsed"):
         return result
@@ -225,6 +233,7 @@ def with_methods(
         if evidence is None:
             return result
         methods = build_methods(evidence, result=result, submission_spec=submission_spec or recorded_spec)
+        methods = _labelled_validation_methods(methods, result.get("validation"))
     except Exception:
         LOGGER.exception("The Methods section could not be built; the result is shown without it.")
         return result
@@ -234,6 +243,23 @@ def with_methods(
             while len(_CACHE) > CACHE_MAX_ENTRIES:
                 _CACHE.popitem(last=False)
     return {**result, "methods": methods}
+
+
+def _labelled_validation_methods(methods: dict, validation: dict | None) -> dict:
+    """A validation run's Methods open by saying it is not the BMD standard (r2SCAN spec PR 8)."""
+
+    if not validation or methods.get("status") not in ("complete", "review"):
+        return methods
+    sentence = (
+        f"Validation run, {validation.get('label', 'not the BMD standard')}: every job's KSPACING was the "
+        f"Materials Project r2SCAN workflow's value multiplied by {validation.get('kspacing_factor')} "
+        f"({validation.get('policy')} v{validation.get('version')}); it checks the standard and is not a BMD result."
+    )
+    return {
+        **methods,
+        "paragraphs": [sentence, *list(methods.get("paragraphs") or [])],
+        "text": f"{sentence}\n\n{methods.get('text') or ''}",
+    }
 
 
 def clear_methods_cache() -> None:

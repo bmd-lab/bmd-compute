@@ -19,6 +19,7 @@ from backend.calculations.dispersion import (
 from backend.calculations.dft_u_policy import FROZEN_OPTION_KEY as DFT_U_OPTION_KEY
 from backend.calculations import geometry_relaxation
 from backend.calculations import r2scan_standard
+from backend.calculations import validation_plans
 from backend.calculations.geometry_relaxation import (
     POTCAR_RECORD_OPTION_KEY,
     PROTOCOL_OPTION_KEY as GEOMETRY_RELAXATION_OPTION_KEY,
@@ -968,6 +969,8 @@ SUPPORTED_STAGE_OPTION_KEYS = frozenset(
         V111_CUTOFF_OPTION_KEY,
         GEOMETRY_CONVERGENCE_OPTION_KEY,
         r2scan_standard.OPTION_KEY,
+        # r2SCAN spec PR 8: BMD-generated for Machine API validation plans only.
+        validation_plans.OPTION_KEY,
     }
 )
 # The POTCAR record keys: BMD Compute's own records, never client input.
@@ -1166,6 +1169,7 @@ def _validate_stage_support(stage: StageSpec) -> None:
     _validate_frozen_dft_u_option(stage)
     geometry_relaxation.validate_stage_options(stage)
     r2scan_standard.validate_stage_option(stage)
+    validation_plans.validate_stage_option(stage)
 
 
 def _validate_frozen_dft_u_option(stage: StageSpec) -> None:

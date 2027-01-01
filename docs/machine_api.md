@@ -134,6 +134,29 @@ returned.
   (`docs/automatic_resources.md`). Explicit values are kept exactly and
   validated by the existing `ExecutionResources` allowlists. Nodes, account,
   partition and QOS are not accepted.
+- `structure.starting_magnetic_moments` (optional; r2SCAN spec PR 8): one
+  starting moment per site, in Bohr magnetons, in the structure's site order
+  (for example `[2, -2, 0, 0]` for AFM-II NiO in its four-site cell). They
+  become the structure's `magmom` site property: the first stage's MAGMOM, as
+  the input set takes it; later stages start from the previous stage's
+  moments as usual. A count that differs from the site count is refused with
+  422 `structure_invalid`; non-numbers, booleans, an empty list or
+  non-finite values with 422 `invalid_request`. Omitted, the plan is exactly
+  the one without the field (same request hash, same default moments,
+  `methodology.md` section 6). The browser offers the same field.
+- `validation` (optional; r2SCAN spec PR 8): `{"kspacing_factor": 0.9}` asks
+  for a validation plan, the Relaxed Energy workflow with every job's
+  KSPACING multiplied by the factor (the V0 k-point check; policy
+  `bmd_compute.validation_kspacing` v1). It is not the BMD standard: it is
+  offered only here, never in the browser, its plan response, results and
+  Methods say "not the BMD standard", and it cannot be the source run of a
+  phase diagram. Only `0.9` is offered (`calculation_invalid`,
+  `validation_factor_unsupported` otherwise). No coarser factor is offered:
+  the standard's Custodian `KspacingMetalHandler` stays on, validation plans
+  included, and reruns a metal coarser than 0.22 1/A at 0.22, so the check is
+  −10 % against the standard's 0.22 (Lee Burton, 1 Jan 2027). Insulators keep
+  MP24's gap-dependent KSPACING. Other Desired Outputs and Custom workflows are refused
+  (`validation_requires_relaxed_energy`).
 - Every object is closed: unknown fields (for example `cluster`, `paths`, SSH
   settings, scripts, commands) are rejected with 422 `invalid_request`, naming
   the field but never echoing its value.
@@ -167,7 +190,9 @@ returned.
 - `software`: loaded modules and the parity-critical package versions;
 - `policies`: admission, automatic DFT+U, method considerations, Custodian,
   runtime parity, automatic resources and plan-digest versions;
-- `capability_schema_version`.
+- `capability_schema_version`;
+- `validation` (validation plans only): policy, version, KSPACING factor and
+  the label `not the BMD standard`.
 
 The response never contains submission identity tokens, attempt IDs or
 fingerprints, SSH profiles, remote or environment paths, runner settings,

@@ -116,17 +116,20 @@ def _ledger() -> AttemptLedger:
 
 def request_sha256(request: ExecutionRequest) -> str:
     plan = request.plan
-    return sha256_hex(
-        canonical_json(
-            {
-                "structure": {"format": plan.structure_format, "text": plan.structure_text},
-                "desired_output": plan.desired_output,
-                "custom_workflow": plan.custom_workflow,
-                "resources": plan.resources,
-                "labels": request.labels,
-            }
-        )
-    )
+    structure = {"format": plan.structure_format, "text": plan.structure_text}
+    if plan.starting_magnetic_moments is not None:
+        # r2SCAN spec PR 8; absent otherwise, so earlier requests keep their hash.
+        structure["starting_magnetic_moments"] = list(plan.starting_magnetic_moments)
+    payload = {
+        "structure": structure,
+        "desired_output": plan.desired_output,
+        "custom_workflow": plan.custom_workflow,
+        "resources": plan.resources,
+        "labels": request.labels,
+    }
+    if plan.validation_kspacing_factor is not None:
+        payload["validation"] = {"kspacing_factor": plan.validation_kspacing_factor}
+    return sha256_hex(canonical_json(payload))
 
 
 def current_runtime_digest() -> str:
@@ -520,6 +523,8 @@ def _plan_attempt(planner, request, attempt_id, timestamp, record):
     plan = planner(
         structure_text=request.plan.structure_text,
         fmt=request.plan.structure_format,
+        starting_magnetic_moments=request.plan.starting_magnetic_moments,
+        validation_kspacing_factor=request.plan.validation_kspacing_factor,
         desired_output=request.plan.desired_output,
         custom_workflow=request.plan.custom_workflow,
         resources=request.plan.resources,

@@ -270,6 +270,13 @@ def input_set_generator(stage: StageSpec, *, ncore: int | None, magmom_structure
     user_incar = dict(generator.user_incar_settings or {})
     user_incar.update(bmd_incar_overlay(stage, ncore=ncore, magmom_structure=magmom_structure))
     generator.user_incar_settings = user_incar
+    from backend.calculations import validation_plans
+
+    factor = validation_plans.stage_factor(stage)
+    # bmd-criterion: none - builds a Machine API validation plan's input (KSPACING scaled, "not the BMD standard") before any VASP run; judges no result
+    if factor is not None:
+        # r2SCAN spec PR 8: a validation plan only; every BMD-standard plan keeps MP24's set.
+        generator = validation_plans.scaled_generator(generator, factor)
     return generator
 
 

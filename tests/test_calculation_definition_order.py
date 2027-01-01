@@ -249,8 +249,11 @@ def test_form_fields_identifiers_and_request_contract_are_unchanged():
 
     assert 'action="/build-calculation"' in form
     assert 'method="post"' in form
+    # r2SCAN spec PR 8 adds the hidden per-site starting magnetic moments
+    # (v1.11.0: no such field).
     assert sorted(set(parsed.names)) == sorted(
-        {"structure", "fmt", "workflow_spec_json", "workflow", "cpus", "memory_gb", "walltime", "queue", "nodes"}
+        {"structure", "fmt", "starting_magnetic_moments", "workflow_spec_json", "workflow", "cpus", "memory_gb",
+         "walltime", "queue", "nodes"}
     )
     for identifier in (
         "calculation-review-form",

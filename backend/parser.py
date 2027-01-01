@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import os
 from typing import TYPE_CHECKING
 
@@ -62,6 +63,79 @@ def parse_structure(text: str, fmt: str = "poscar") -> "Structure":
             raise StructureValidationError(INVALID_POSCAR_ERROR) from exc
 
     return Structure.from_str(text, fmt=fmt)
+
+
+# Per-site starting magnetic moments (r2SCAN spec PR 8, a V0 tool for NiO and
+# MnO AFM-II): an optional plain structure-input field, one number (Bohr
+# magnetons) per site in input order. It becomes the pymatgen site property
+# ``magmom``, which the input sets already turn into the first stage's MAGMOM
+# in place of the default ferromagnetic moments; later stages start, as
+# before, from the previous stage's moments. The plan records it beside the
+# structure text (``flow_spec.structure``), so the plan digest covers it.
+STARTING_MOMENTS_KEY = "starting_magnetic_moments"
+STARTING_MOMENTS_SUGGESTION = (
+    "Give one starting magnetic moment per site, in Bohr magnetons, in the order of "
+    "the structure's sites, separated by spaces or commas (for example 2 -2 0 0), or "
+    "leave the field empty for BMD's default moments."
+)
+
+
+def parse_starting_moments(value) -> tuple[float, ...] | None:
+    """The starting moments as given (text or a list of numbers); ``None`` when empty."""
+
+    if value is None:
+        return None
+    if isinstance(value, str):
+        tokens = value.replace(",", " ").split()
+        try:
+            numbers = [float(token) for token in tokens]
+        except ValueError as exc:
+            raise StructureValidationError(
+                "The starting magnetic moments must be numbers.", suggestion=STARTING_MOMENTS_SUGGESTION
+            ) from exc
+    elif isinstance(value, (list, tuple)):
+        # bmd-criterion: none - input validation before any VASP run; judges no result
+        if any(isinstance(item, bool) or not isinstance(item, (int, float)) for item in value):
+            raise StructureValidationError(
+                "The starting magnetic moments must be numbers.", suggestion=STARTING_MOMENTS_SUGGESTION
+            )
+        numbers = [float(item) for item in value]
+    else:
+        raise StructureValidationError(
+            "The starting magnetic moments must be a list of numbers.", suggestion=STARTING_MOMENTS_SUGGESTION
+        )
+    if not numbers:
+        return None
+    # bmd-criterion: none - input validation before any VASP run; judges no result
+    if not all(math.isfinite(number) for number in numbers):
+        raise StructureValidationError(
+            "The starting magnetic moments must be finite numbers.", suggestion=STARTING_MOMENTS_SUGGESTION
+        )
+    return tuple(numbers)
+
+
+def with_starting_moments(structure: "Structure", moments) -> "Structure":
+    """``structure`` with per-site starting moments as its ``magmom`` site property."""
+
+    moments = parse_starting_moments(moments)
+    if moments is None:
+        return structure
+    # bmd-criterion: none - input validation before any VASP run; judges no result
+    if len(moments) != len(structure):
+        raise StructureValidationError(
+            f"{len(moments)} starting magnetic moments were given for a structure of {len(structure)} sites.",
+            suggestion=STARTING_MOMENTS_SUGGESTION,
+        )
+    structure = structure.copy()
+    structure.add_site_property("magmom", list(moments))
+    return structure
+
+
+def starting_moments_text(moments) -> str:
+    """The form text of recorded moments (empty when none)."""
+
+    parsed = parse_starting_moments(moments)
+    return " ".join(f"{value:g}" for value in parsed) if parsed else ""
 
 
 def validate_poscar_element_symbols(text: str) -> None:
@@ -171,7 +245,9 @@ def structure_from_spec(structure_spec: dict) -> "Structure":
 
     if kind == "pasted_text":
         fmt = structure_spec.get("format") or "poscar"
-        return parse_structure(structure_spec["text"], fmt=fmt)
+        return with_starting_moments(
+            parse_structure(structure_spec["text"], fmt=fmt), structure_spec.get(STARTING_MOMENTS_KEY)
+        )
 
     if kind == "builder":
         import numpy as np
@@ -224,7 +300,11 @@ __all__ = [
     "INVALID_POSCAR_ERROR",
     "POSCAR_ELEMENT_ERROR",
     "POSCAR_ELEMENT_SUGGESTION",
+    "STARTING_MOMENTS_KEY",
+    "parse_starting_moments",
     "parse_structure",
+    "starting_moments_text",
+    "with_starting_moments",
     "structure_from_spec",
     "StructureValidationError",
     "validate_poscar_element_symbols",

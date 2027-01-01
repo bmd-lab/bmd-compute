@@ -226,6 +226,8 @@ def build_machine_api_router(*, planner: Planner, search_planner: Planner | None
             plan = planner(
                 structure_text=plan_request.structure_text,
                 fmt=plan_request.structure_format,
+                starting_magnetic_moments=plan_request.starting_magnetic_moments,
+                validation_kspacing_factor=plan_request.validation_kspacing_factor,
                 desired_output=plan_request.desired_output,
                 custom_workflow=plan_request.custom_workflow,
                 resources=plan_request.resources,

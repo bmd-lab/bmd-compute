@@ -655,7 +655,7 @@ experiment are used for comparison only.
 | Step | Systems | What it shows | Pass criterion (proposed) |
 | --- | --- | --- | --- |
 | V0 smoke | Si static; Au static with SOC (*amended:* the 2D/0D D3 run is dropped) | VASP 6.4.1 accepts the unmodified MP24 jobs (`METAGGA = R2SCAN`, `LMIXTAU`, `ENAUG`, `KSPACING`) and `LSORBIT`; measured cost per SCF step vs PBE, and the cost of `KPAR = 1` in the static (4.5) | OUTCAR shows r2SCAN and the MP24 values, converged SCF; SOC run converges |
-| V0 Au/Cu mesh check (amended) | Au (fcc), Cu (fcc) | the Au scatter diagnosis (Gaussian smearing on a coarse mesh) under MP24: relaxed lattice parameter and static energy across a ±10 % change in `KSPACING` | lattice parameter moves by at most about 0.002 Å and energy by at most about 1 meV/atom; any scatter is reported as a finding about MP24, not fixed by an override |
+| V0 Au/Cu mesh check (amended) | Au (fcc), Cu (fcc) | the Au scatter diagnosis (Gaussian smearing on a coarse mesh) under MP24: relaxed lattice parameter and static energy at −10 % `KSPACING` and at the standard 0.22 Å⁻¹. *Amended 1 Jan 2027 (Lee Burton): MP24's Custodian `KspacingMetalHandler` reruns a metal coarser than 0.22 at 0.22 and stays on everywhere ("so dont let it be coarser than that ever then, not just for validation", for metals), which rules out the +10 % side; insulators keep MP24's gap-dependent `KSPACING`.* | lattice parameter moves by at most about 0.002 Å and energy by at most about 1 meV/atom; any scatter is reported as a finding about MP24, not fixed by an override |
 | V0 small-mesh tetrahedron (amended) | one large cell whose gap gives `KSPACING` 0.44–0.5 and fewer than 4 k-points | section 2.7: VASP stops under `ISMEAR = -5`, and Custodian's `tet` correction reruns with Gaussian 0.05; a `DENTET` warning instead gets a denser mesh first (section 2.7) | what happens is recorded and the run record shows the correction; the outcome comes back to Lee |
 | V0 correlated oxide (amended) | NiO (AFM-II) and/or MnO | limitation (i) of 4.4: residual self-interaction error without U | band gap, moment and lattice parameter reported vs experiment; documented, not "passed" |
 | V1 references | Au (fcc), Si (diamond), MgO (rock salt) | full Relaxed Energy at the new standard; 1- vs 2-atom cell energy agreement (the 16 Dec static criterion) | cell agreement ≤ 0.5 meV/atom as for PBE; lattice constants vs experiment and MP r2SCAN reported |
@@ -877,7 +877,7 @@ supervisor before coding; only Lee merges, tags and deploys.
 8. **V0 tools**, kept out of the reader's way: per-site starting magnetic
    moments as a plain structure-input field (Machine API and website),
    recorded in the plan, for NiO and MnO AFM-II; and validation-only plans
-   for the Au/Cu ±10 % `KSPACING` check, recorded as "not the BMD standard",
+   for the Au/Cu `KSPACING` check (−10 % and the standard 0.22; Lee Burton, 1 Jan 2027), recorded as "not the BMD standard",
    never offered on the website and never shown as BMD results.
 
 Then Lee tags **v2.0.0** and deploys it, and V0 runs straight after, each
@@ -930,7 +930,8 @@ recommendations:
   structure stay on `potcar_enmax_PBE_64.json`; the screening cost is
   measured in a validation search (section 2.6).
 - **V0** also includes the Au/Cu `KSPACING` check (about 0.002 Å and
-  1 meV/atom across ±10 %); any scatter is reported as a finding about
+  1 meV/atom between −10 % and the standard 0.22; the +10 % side is ruled out
+  by MP24's `KspacingMetalHandler`, Lee Burton, 1 Jan 2027); any scatter is reported as a finding about
   MP24, not fixed by an override (section 7).
 - **Corrections:** §2.4 (Γ-centred `KSPACING` meshes), the §2.3 table
   (MP24 values), the §2.5 (a) wording.
