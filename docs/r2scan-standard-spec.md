@@ -38,8 +38,9 @@ and 4.5 (Custodian and `KPAR`), and supersedes questions 1 and 4–8 of
 section 11. Where earlier text in this spec says BMD keeps a stricter value,
 the amendment replaces it. It is docs only; PR 4 implements it.
 
-**Amendment, 1 Jan 2027: PBEsol as the single semi-local base (proposed,
-awaiting Lee Burton's signature).** Lee Burton, 1 Jan 2027: "if pbesol is
+**Amendment, 1 Jan 2027: PBEsol as the single semi-local base (signed 1 Jan
+2027).** Lee Burton signed it on 1 Jan 2027: "Signed, accept all",
+accepting questions A1–A9 of section 13.7 as recommended. Lee Burton, 1 Jan 2027: "if pbesol is
 being used for uspex and normal relaxations for pre-stage i want it to be
 consistently pbesol for the phonon workflow. i dont want pbe AND pbesol
 being used alongside r2scan and hse06" and "lets unify the base level of
@@ -47,7 +48,7 @@ theory to be consistent. if we need pbesol then that." Section 13 replaces
 every remaining PBE exchange-correlation stage (phonons, the Custom PBE
 chains of decision D1) with PBEsol and removes PBE as a level of theory for
 new calculations. It amends sections 0, 2.6, 3, 4.1, 4.5, 8.1 and 12 where
-marked. It is docs only; a code PR follows after signature.
+marked. It is docs only; the code PR implements it.
 
 **Why this can be done in one place.** Lee Burton: "this is precisely why i
 wanted methods centrally called under bmd-compute so updates like this are
@@ -97,7 +98,7 @@ MP24 unmodified, and BMD's own runs of it are what is definitive.
 | --- | --- | --- |
 | 1 | Why | PBE+U as BMD runs it cannot be made both consistent and citable; r2SCAN without U can |
 | 2 | Numbers | *Amended 27 Dec 2026:* atomate2 0.1.5 `MP24DoubleRelaxStaticMaker` unmodified (PBEsol pre-relax, r2SCAN relax, r2SCAN static; `MP24RelaxSet`/`MP24StaticSet`, PBE_64 with the MP24 POTCARs). BMD's stricter static mesh, EDIFF/EDIFFG, two-pass relaxation and convergence controller are dropped (section 2.7) |
-| 3 | Scope | r2SCAN for relaxations, statics, phase-diagram statics and the USPEX step 4/5 and finalists; USPEX steps 1–3 PBEsol; HSE06 stays HSE06 on r2SCAN geometries; phonons stay PBE (whole workflow), lanthanide `_h` phonons unsupported. *Amended 1 Jan 2027 (proposed, section 13):* phonons and the Custom DOS/band chains become PBEsol; PBE is no longer a level of theory for new calculations |
+| 3 | Scope | r2SCAN for relaxations, statics, phase-diagram statics and the USPEX step 4/5 and finalists; USPEX steps 1–3 PBEsol; HSE06 stays HSE06 on r2SCAN geometries; phonons stay PBE (whole workflow), lanthanide `_h` phonons unsupported. *Amended 1 Jan 2027 (signed, section 13):* phonons and the Custom DOS/band chains become PBEsol; PBE is no longer a level of theory for new calculations |
 | 4 | Treatments | +U removed; *amended:* no dispersion correction of any kind (one flat method); SOC and spin unchanged |
 | 5 | Phase diagrams | r2SCAN for every member, raw energies, no mixing; +U anywhere is a refusal |
 | 6 | Citations | Furness 2020 (verified), Kingsbury 2022 x2, plus limitation references: all new ones pending; *amended:* the Ehlert 2021 entry is removed and `d3_bj_r2scan` retired |
@@ -375,7 +376,7 @@ are two metadata files: `potcar_enmax_PBE_64.json` (the atomate2 set) and
   which has the same `PBE64Base` POTCARs. A search stages one POTCAR per
   element for all its steps, so steps 1–3 must match steps 4 and 5.
 - **PBE DOS and band structure** (Custom only, part of the PBE standard)
-  stay on `potcar_enmax_PBE_64.json`. *Amended 1 Jan 2027 (proposed,
+  stay on `potcar_enmax_PBE_64.json`. *Amended 1 Jan 2027 (signed,
   section 13.2, question A1):* the Custom chains become PBEsol and read
   `potcar_enmax_PBE_64_mp24.json`, so every new calculation reads the MP24
   table; `potcar_enmax_PBE_64.json` stays, byte-identical, for rebuilding
@@ -409,8 +410,8 @@ any reader of BMD data can see them.
 | PBE Static Energy (Relaxed Energy, Energy only, Custom) | PBE(+U), tetrahedron, 0.020 | **r2SCAN Static Energy**: *amended:* `MP24StaticMaker` | the energy is the standard |
 | Phase-diagram static | PBE, spin, no D3 | r2SCAN, spin, no dispersion: `MP24StaticMaker` (recipe v2) | section 5 |
 | HSE06 Static, DOS, Band Structure | HSE06 on a PBE(+U) geometry | **HSE06 unchanged, on the r2SCAN geometry** | HSE06 is the electronic-structure method; the geometry should be the standard's. HSE06 never had U, so nothing else changes |
-| PBE DOS / Band Structure (Custom) | PBE | unchanged, Custom only; *D1, 27 Dec 2026:* PBE relaxation and static stages are allowed in Custom only as their precursor, and a Custom workflow ending in a PBE relaxation or static is refused | user-managed; an r2SCAN DOS/band stage would be a new capability. *Amended 1 Jan 2027 (proposed, section 13.2):* **PBEsol** relaxation, static, DOS and band structure, MP24 POTCARs |
-| Phonons | PBE relaxation + PBE forces, non-magnetic, +U refused | **stay PBE for the whole workflow** (relaxation and forces), declared as an exception; MP24 POTCARs; *amended:* lanthanide compounds that use `_h` POTCARs are refused. *Amended 1 Jan 2027 (proposed, section 13.1):* **PBEsol for the whole workflow**, settings otherwise unchanged, phonon workflow 4 | below |
+| PBE DOS / Band Structure (Custom) | PBE | unchanged, Custom only; *D1, 27 Dec 2026:* PBE relaxation and static stages are allowed in Custom only as their precursor, and a Custom workflow ending in a PBE relaxation or static is refused | user-managed; an r2SCAN DOS/band stage would be a new capability. *Amended 1 Jan 2027 (signed, section 13.2):* **PBEsol** relaxation, static, DOS and band structure, MP24 POTCARs |
+| Phonons | PBE relaxation + PBE forces, non-magnetic, +U refused | **stay PBE for the whole workflow** (relaxation and forces), declared as an exception; MP24 POTCARs; *amended:* lanthanide compounds that use `_h` POTCARs are refused. *Amended 1 Jan 2027 (signed, section 13.1):* **PBEsol for the whole workflow**, settings otherwise unchanged, phonon workflow 4 | below |
 | USPEX steps 1–3 | USPEX manual INCARs, PBE (+U carried) | *amended:* **PBEsol, no +U** (`MP24RelaxSet` with `xc_functional = "PBEsol"`, as `MP24PreRelaxMaker`) | screening geometries at the pre-relax level |
 | USPEX step 4 | BMD pass-1 relax settings, PBE(+U), per-candidate D3 | *amended:* **`MP24RelaxMaker`** (r2SCAN), without the PBEsol pre-relax; no dispersion | the finalist geometry must be at the standard; steps 1–3 already relaxed it in PBEsol |
 | USPEX step 5 (ranking) | BMD static, PBE, `KresolStart` 0.020 | *amended:* **`MP24StaticMaker`**; the gap-dependent `KSPACING` replaces `KresolStart` 0.020 | ranking Hamiltonian = final Hamiltonian |
@@ -440,7 +441,7 @@ MP24's `EDIFFG` of -0.02 eV/Å would be too loose for phonons, so the phonon
 workflow keeps its own relaxation settings; this is part of the declared
 exception.
 
-*Amendment, 1 Jan 2027 (proposed, section 13.1).* The functional of the
+*Amendment, 1 Jan 2027 (signed, section 13.1).* The functional of the
 whole phonon workflow becomes PBEsol; every other phonon setting above
 stays.
 
@@ -492,7 +493,7 @@ dispersion correction. All five steps read the MP24 POTCAR file.
   `evaluate_dft_u` record) as an *observation* on TM oxides, so a reader can
   see which r2SCAN results fall in the class with known residual
   self-interaction error (4.4). No setting depends on it.
-- *Amendment, 1 Jan 2027 (proposed, section 13.3):* with PBE gone, the
+- *Amendment, 1 Jan 2027 (signed, section 13.3):* with PBE gone, the
   explicit Custom PBE+U stages go too (question A4), and the DFT+U
   advisory follows the Custom PBEsol relaxation and static instead
   (method considerations 9 → 10, question A5).
@@ -587,7 +588,7 @@ and on the website, and are **not corrected** by any setting:
   choice on POWER, not a setting of the method. BMD's present exclusion of
   `LargeSigmaHandler` from relaxations does not carry over to the r2SCAN
   standard; the phonon exclusion stays with the PBE phonon exception.
-  *Amended 1 Jan 2027 (proposed, section 13.1):* the exclusion stays with
+  *Amended 1 Jan 2027 (signed, section 13.1):* the exclusion stays with
   the phonon exception, which becomes PBEsol; today the code keys "no
   exclusion" on the theory `pbesol`, and that must change.
   Custodian's `tet` correction is the case described in section 2.7: the
@@ -748,7 +749,7 @@ over".
   reader-facing text calls it "standard 3".
 - **Nothing stays on the old method** except the signed exceptions: phonons
   (PBE, `_h` lanthanide compounds refused) and PBE DOS and band structure
-  (Custom only). *Amended 1 Jan 2027 (proposed, section 13):* both become
+  (Custom only). *Amended 1 Jan 2027 (signed, section 13):* both become
   PBEsol; no new calculation runs PBE.
 - **Release v2.0.0** (Lee Burton, 27 Dec 2026: "Use v2.0.0") carries
   PRs 4–8 together (section 10). The live
@@ -1132,8 +1133,9 @@ answering the PR 6 design note's questions. His choices, verbatim:
 
 ## 13. Amendment, 1 Jan 2027: PBEsol as the single semi-local base
 
-Status: **proposed, awaiting Lee Burton's signature.** Nothing is
-implemented. Prepared by Claude, an AI agent, from `main` at `7361499`
+Status: **signed by Lee Burton, 1 Jan 2027** ("Signed, accept all",
+answering PR #134). Questions A1–A9 (section 13.7) are accepted as
+recommended. The code PR implements it. Prepared by Claude, an AI agent, from `main` at `7361499`
 (the v2.0.0 tag, 73614995).
 
 **Decision (Lee Burton, 1 Jan 2027, verbatim).** "if pbesol is being used
@@ -1409,6 +1411,9 @@ front-page card text; the code PR adds one for each.
 ### 13.7 Questions for Lee
 
 Each has the agent's recommendation.
+
+**Decided (Lee Burton, 1 Jan 2027): "Signed, accept all".** Every
+recommendation A1–A9 below is accepted as it stands.
 
 - **A1. POTCAR table of the Custom PBEsol chains.** MP24's
   (`PBE64Base.yaml`) or atomate2's (today's for Custom PBE)?
