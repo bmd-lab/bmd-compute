@@ -106,6 +106,7 @@ from backend.workflow_summary import (
 )
 from backend.structure_search.planning import StructureSearchPlanRequest, plan_structure_search
 from publication_methods.context import with_methods, with_search_methods
+from publication_methods.render import standard_statement
 from compute_api.router import build_machine_api_router
 from compute_api import structure_search_browser
 from compute_api import structure_search_browser_finalists as finalists_browser
@@ -119,6 +120,9 @@ from phase_diagram.source_run import LockedError
 app = FastAPI()
 
 templates = Jinja2Templates(directory="templates")
+# The BMD standard as the website states it (r2SCAN spec sections 2.5 (a) and 4.4), the
+# same wording the Methods text renders.
+templates.env.globals["bmd_standard_statement"] = standard_statement()
 
 
 # The front page's "What would you like to calculate?" choices, in order.

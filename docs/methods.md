@@ -145,8 +145,11 @@ are never used.
   reference is still pending lists it in `pending_cite`, never in `cite`:
   the Methods text then says the reference is pending and cites nothing for
   it. Once verified (`tools/verify_citations.py accept`), the key moves to
-  `cite`. The two r2SCAN-only rules (`d3_bj_r2scan`, `mp_r2scan_input_set`;
-  `docs/r2scan-standard-spec.md` section 6) work this way.
+  `cite`. The r2SCAN rules `mp_r2scan_input_set` (the wording of
+  `docs/r2scan-standard-spec.md` section 2.5 (a)), `r2scan_limitations` (the
+  two limitations of section 4.4) and `pbesol` (the pre-relaxation's
+  functional) work this way. `d3_bj_r2scan` was retired and its pending
+  reference removed in r2SCAN spec PR 7 (no dispersion, section 4.2).
 
 Selection is offline and deterministic; numbering is by first mention and a
 reference shared by several stages or software has one number.

@@ -15,12 +15,14 @@ from typing import Any
 from publication_methods.registry import load_registry, method_references, software_guidance
 from publication_methods.render import (
     FUNCTIONAL_PHRASES,
+    FUNCTIONAL_SHORT,
     IBRION_ALGORITHMS,
     ISIF_DEGREES,
     Citations,
     _convergence_criteria,
     _electronic_settings,
     _join,
+    _note_pending_cite,
     _number,
     _treatments,
     finish_methods,
@@ -149,6 +151,8 @@ def _ladder_paragraph(plan: dict, evidence: dict | None, citations: Citations, n
     if any(name is None for name in names):
         notes.append("The exchange–correlation functional of a search step could not be identified from the plan.")
     known = [name for name in dict.fromkeys(names) if name]
+    for name in known:
+        _note_pending_cite(FUNCTIONAL_PHRASES[name][1], FUNCTIONAL_SHORT[name], notes)
     if len(known) == 1 and None not in names:
         phrase, rule = FUNCTIONAL_PHRASES[known[0]]
         lead.append(f"Every step used {phrase}{citations.cite(method_references(rule)['cite'])}.")

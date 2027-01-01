@@ -78,9 +78,10 @@ def test_relaxation_smearing_ignores_previous_stage_evidence(structure, kwargs):
 
 
 def test_every_relaxation_in_the_managed_workflows_is_fixed():
-    # The PBE relaxations (the DOS and band structure until PR 7, and the
-    # phonon exception) keep BMD's fixed relaxation smearing.
-    for output in ("electronic_dos", "electronic_band_structure", "phonons"):
+    # The PBE relaxations (the phonon exception's; the DOS and band structure's
+    # too until r2SCAN spec PR 7 moved them to the r2SCAN standard, checked
+    # below) keep BMD's fixed relaxation smearing.
+    for output in ("phonons",):
         flow = build_atomate2_flow_for_workflow_spec(
             SI, planned(SI, desired_output_workflow_spec(output)), resources={"ntasks": 24}
         )

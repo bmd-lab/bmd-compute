@@ -248,10 +248,15 @@ def test_hse06_dos_and_other_stages_are_unchanged():
     flow = build_atomate2_flow_for_workflow_spec(
         SI, planned(SI, desired_output_workflow_spec("electronic_dos")), resources={"ntasks": 24}
     )
-    for job in flow.jobs:
+    for index, job in enumerate(flow.jobs):
         maker = job.function.__self__
         assert not type(maker.input_set_generator).__name__.startswith("HseBandSigma")
-        assert "additional_vasp_files" not in (getattr(maker, "copy_vasp_kwargs", None) or {})
+        copied = (getattr(maker, "copy_vasp_kwargs", None) or {}).get("additional_vasp_files")
+        # r2SCAN spec PR 7: stage 2 is MP24's r2SCAN relaxation, which copies
+        # WAVECAR and CHGCAR from the PBEsol pre-relaxation as atomate2's own
+        # flow does (v1.11.0: a PBE pass copying nothing). No stage copies
+        # the band-structure SIGMA evidence (OSZICAR).
+        assert copied == (("WAVECAR", "CHGCAR") if index == 1 else None), index
 
 
 # ------------------------------------------------------- runtime parity

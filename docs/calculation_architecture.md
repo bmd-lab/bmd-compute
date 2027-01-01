@@ -71,7 +71,7 @@ Current theory enum values are:
 - `hse06`
 - `r2scan`
 
-PBE and HSE06 have implemented support. r2SCAN is represented as future intent but is not currently enabled.
+All three have implemented support. Since v2.0.0 (BMD standard version 3) r2SCAN is the BMD standard: atomate2 0.1.5 `MP24DoubleRelaxStaticMaker` unmodified, whose PBEsol pre-relaxation is recorded as a `pbesol` stage (`docs/r2scan-standard-spec.md`). PBE remains for the declared exceptions (phonons, Custom PBE DOS and band structure chains); until v1.11.0 r2SCAN was future intent only and PBE was the standard.
 
 HSE06 support is stage-specific:
 
@@ -239,16 +239,16 @@ Result parsing runs remotely where possible and returns JSON-safe compact payloa
 Supported now:
 
 - the browser Desired Outputs: Relaxed Energy, Relaxed structure, Electronic density of states, Electronic band structure and Phonons, plus the legacy Energy only identifier kept for the machine API, bmd-run and historical records (see `methodology.md`)
+- the r2SCAN standard (PBEsol pre-relaxation -> r2SCAN relaxation -> r2SCAN static), on MP24's POTCARs
 - Custom PBE relax/static/relax-static/double-relax/DOS/band-structure workflows
 - HSE06 relax/static/relax-static stages and workflows
-- HSE06 DOS after PBE or HSE06 Static Energy, and HSE06 band structure after HSE06 Static Energy
+- HSE06 DOS after PBE or HSE06 Static Energy, and HSE06 band structure after HSE06 Static Energy; the Desired Outputs run them on the r2SCAN geometry with MP24's POTCARs
 - Spin Polarised, DFT-D3/DFT-D3(BJ), SOC and DFT+U, applied automatically in Desired Output workflows and by selection in Custom workflows
 
 Not part of v1 (deliberately unsupported, or post-v1 candidates rather than commitments):
 
 - SOC relaxation and PBE DOS/Band Structure + SOC
 - HSE06 + SOC for new calculations (historical records remain readable)
-- r2SCAN
 - Dielectric/optics
 - GW
 - arbitrary user INCAR or KPOINTS editing (rejected at validation)

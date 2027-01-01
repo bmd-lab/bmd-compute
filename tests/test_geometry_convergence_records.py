@@ -51,10 +51,22 @@ OUTCOME_ACCEPTED_WITHOUT_REFINEMENT = "accepted_without_refinement"
 OUTCOME_ACCEPTED_AFTER_REFINEMENT = "accepted_after_refinement"
 
 
+# The Custom PBE DOS chain: the PBE two-pass relaxation followed by other
+# stages, as the Electronic DOS had until r2SCAN spec PR 7 moved it to the
+# r2SCAN geometry (v1.11.0: relaxed_energy).
+PBE_DOS = "custom_pbe_dos"
+
+
+def _source_plan(desired_output):
+    if desired_output == PBE_DOS:
+        return _plan(custom=protocol_cases._pbe_dos_chain())
+    return _plan(desired_output=desired_output)
+
+
 def _v111_workflow(desired_output):
     """A v2.0.0 plan's workflow with the record v1.11.0 froze onto it."""
 
-    workflow = copy.deepcopy(_plan(desired_output=desired_output).workflow_spec.to_dict())
+    workflow = copy.deepcopy(_source_plan(desired_output).workflow_spec.to_dict())
     stages = workflow["stages"]
     for index, stage in enumerate(stages):
         options = stage.setdefault("options", {})
@@ -70,7 +82,7 @@ def _v111_workflow(desired_output):
 
 
 def _v111_spec(desired_output):
-    spec = copy.deepcopy(dict(_plan(desired_output=desired_output).submission_spec))
+    spec = copy.deepcopy(dict(_source_plan(desired_output).submission_spec))
     spec["flow_spec"] = {**spec["flow_spec"], "workflow_spec": _v111_workflow(desired_output)}
     return spec
 
@@ -81,9 +93,10 @@ def test_results_report_the_accepted_geometry_and_the_record():
     location = results_location_from_submission_spec(spec)
     assert location["output_dir"] == "/runs/x/geometry_convergence/accepted"
     assert location["optional_result_file_paths"]["geometry_convergence_record"] == "/runs/x/geometry_convergence/geometry_convergence.json"
-    # BMD standard 3: a PBE two-pass relaxation followed by other stages is
-    # Electronic DOS's, read from its DOS stage (v1.11.0: relaxed_energy, stage_03).
-    energy = _v111_spec("electronic_dos")
+    # BMD standard 3: a PBE two-pass relaxation followed by other stages (the
+    # Custom PBE DOS chain; the Electronic DOS until spec PR 7), read from its
+    # DOS stage (v1.11.0: relaxed_energy, stage_03).
+    energy = _v111_spec(PBE_DOS)
     energy["paths"] = {**energy["paths"], "run_dir": "/runs/y"}
     location = results_location_from_submission_spec(energy)
     assert location["output_dir"].endswith("/stage_04")
@@ -110,7 +123,7 @@ def _adaptive_job_record(run_dir=None):
 
     spec = boundary.submission_spec()
     # BMD standard 3: the PBE two-pass relaxation (v1.11.0: relaxed_structure).
-    spec["flow_spec"]["workflow_spec"] = _v111_workflow("electronic_dos")
+    spec["flow_spec"]["workflow_spec"] = _v111_workflow(PBE_DOS)
     spec["flow_spec"]["workflow"] = "custom_workflow"
     if run_dir is not None:
         spec["paths"]["run_dir"] = str(run_dir)
@@ -476,7 +489,7 @@ def test_the_accepted_refinement_is_labelled_as_the_refinement_not_stage_2():
     # BMD standard 3: the PBE two-pass relaxation is Electronic DOS's, whose
     # accepted relaxation is read from its own vasprun.xml (v1.11.0:
     # relaxed_structure, whose result vasprun was the relaxation's).
-    workflow = _v111_workflow("electronic_dos")
+    workflow = _v111_workflow(PBE_DOS)
     vasprun = protocol_cases._relax_vasprun([[0.1, 0, 0], [0, 0.1, 0], [0, 0, 0.1]])
     accepted = {protocol_cases.GEOMETRY_RELAXATION_VASPRUN_KEY: "accepted/vasprun.xml"}
     relaxation = parser._geometry_relaxation_payload(
@@ -630,7 +643,7 @@ def test_the_supported_schema_version_is_still_read():
 def test_a_stored_v111_workflow_still_validates_when_its_results_are_read():
     from backend.calculations.registry import workflow_spec_from_flow_spec
 
-    for desired_output in ("phonons", "electronic_dos"):
+    for desired_output in ("phonons", PBE_DOS):
         workflow = workflow_spec_from_flow_spec({"workflow_spec": _v111_workflow(desired_output)})
         assert any(gc.stage_convergence_record(stage) == V111_POLICY for stage in workflow.stages)
 
@@ -639,7 +652,7 @@ def test_a_client_cannot_supply_the_record():
     from backend.calculations.registry import CalculationValidationError, validate_user_workflow_spec
     from backend.calculations.models import WorkflowSpec
 
-    workflow = _v111_workflow("electronic_dos")
+    workflow = _v111_workflow(PBE_DOS)
     for stage in workflow["stages"]:
         stage["options"].pop("plane_wave_cutoff", None)
     with pytest.raises(CalculationValidationError):

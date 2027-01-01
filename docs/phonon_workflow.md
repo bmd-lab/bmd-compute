@@ -71,6 +71,17 @@ from `backend/phonons/policy.py`.
   (`phonon_forces_unsupported_modifier`, `phonons_require_nonmagnetic_pbe`).
 - DFT-D3 / D3(BJ) is supported and must match on the relax and the force stage;
   automatic dispersion applies to both.
+- POTCARs: MP24's choices (`potcar_enmax_PBE_64_mp24.json`) on the
+  relaxation and the forces alike, one dataset per element as in every other
+  BMD calculation (r2SCAN spec sections 2.6 and 3, PR 7; v1.11.0 used
+  atomate2's choices). The forces must use the relaxation's datasets
+  (`phonon_potcar_mismatch`).
+- Refused: a structure whose MP24 POTCARs include a `_h` lanthanide (Dy, Er,
+  Ho, Nd, Pm, Pr, Sm, Tb, Tm, Yb: 4f electrons in the valence), in Custom
+  workflows too (`phonons_h_lanthanide_unsupported`; signed exception, r2SCAN
+  spec section 3, Lee Burton, 27 Dec 2026). PBE without U with the 4f shell
+  in the valence is likely to give metallic 4f bands and unreliable
+  frequencies. It refuses an input before any VASP run and judges no result.
 
 ## Execution directories
 

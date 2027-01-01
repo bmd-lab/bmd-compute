@@ -57,11 +57,11 @@ CUMN_POSCAR = Poscar(Structure(Lattice.cubic(2.95), ["Cu", "Mn"], [[0, 0, 0], [0
 # protocol (the declared PBE exceptions); Relaxed Structure and Relaxed Energy
 # relax with the r2SCAN standard (v1.11.0: all five were two-pass).
 MANAGED_RELAXING_OUTPUTS = (
-    "electronic_dos",
-    "electronic_band_structure",
+    # r2SCAN spec PR 7: Electronic DOS and band structure relax with the r2SCAN
+    # standard (v1.11.0 and PRs 4-6: this two-pass PBE protocol).
     "phonons",
 )
-R2SCAN_RELAXING_OUTPUTS = ("relaxed_structure", "relaxed_energy")
+R2SCAN_RELAXING_OUTPUTS = ("relaxed_structure", "relaxed_energy", "electronic_dos", "electronic_band_structure")
 
 
 def _plan(structure=SI_POSCAR, desired_output=None, custom=None):
@@ -83,6 +83,23 @@ def _previews(plan):
 
 def _stage(stage_type, theory="pbe", modifiers=(), options=None):
     return {"stage_type": stage_type, "theory": theory, "modifiers": list(modifiers), "options": options or {}}
+
+
+def _pbe_dos_chain(modifiers=()):
+    """The Custom PBE DOS chain of decision D1: the two-pass PBE relaxation, a PBE static and a PBE DOS.
+
+    r2SCAN spec PR 7: besides Phonons, this is the only plan that reaches the
+    two-pass PBE relaxation, and it keeps atomate2's POTCAR table
+    (``potcar_symbol_set``). v1.11.0 and PRs 4-6 reached it through the
+    Electronic DOS Desired Output.
+    """
+
+    return {"stages": [
+        _stage("relax", modifiers=modifiers, options=gr.protocol_option(1)),
+        _stage("relax", modifiers=modifiers, options=gr.protocol_option(2)),
+        _stage("static", modifiers=modifiers),
+        _stage("dos", modifiers=modifiers),
+    ]}
 
 
 def _record(plan, index):
@@ -195,8 +212,9 @@ _SELECTION_ENMAX = {"Si": 245.0, "Al": 240.0, "Ni": 270.0, "O": 400.0, "Li_sv": 
 def test_the_potcar_record_names_the_potcars_the_executable_generators_select(monkeypatch, tmp_path, poscar, symbols):
     use_enmax_metadata(monkeypatch, tmp_path / "enmax.json", synthetic_enmax_metadata(_SELECTION_ENMAX))
     # BMD standard 3: Relaxed Structure is r2SCAN with no POTCAR record; the
-    # PBE two-pass relaxation is Electronic DOS's (v1.11.0: relaxed_structure).
-    plan = _plan(poscar, desired_output="electronic_dos")
+    # PBE two-pass relaxation of the Custom PBE DOS chain keeps atomate2's
+    # POTCAR table (v1.11.0: relaxed_structure; PRs 4-6: electronic_dos).
+    plan = _plan(poscar, custom=_pbe_dos_chain())
     previews = _previews(plan)
     for index in (0, 1):
         record = _record(plan, index)
@@ -221,8 +239,8 @@ def test_the_potcar_record_names_the_potcars_the_executable_generators_select(mo
 def test_missing_metadata_fails_planning_clearly(monkeypatch, tmp_path):
     monkeypatch.setattr(gr, "metadata_path", lambda functional, symbol_set=None: tmp_path / "absent.json")
     with pytest.raises(CalculationValidationError) as excinfo:
-        # BMD standard 3: the PBE two-pass relaxation (v1.11.0: relaxed_structure).
-        _plan(desired_output="electronic_dos")
+        # The PBE two-pass relaxation of the Custom PBE DOS chain (v1.11.0: relaxed_structure; PRs 4-6: electronic_dos).
+        _plan(custom=_pbe_dos_chain())
     assert excinfo.value.diagnostic["code"] == "potcar_enmax_metadata_unavailable"
     # A PBE Static Energy with no relaxation before it records its POTCARs too.
     # D1: the Custom PBE static precedes a PBE DOS; from r2SCAN spec PR 5 no
@@ -238,8 +256,8 @@ def test_a_symbol_missing_from_the_metadata_fails_clearly(monkeypatch, tmp_path)
     del metadata["potcars"]["O"]
     use_enmax_metadata(monkeypatch, tmp_path / "enmax.json", metadata)
     with pytest.raises(CalculationValidationError) as excinfo:
-        # BMD standard 3: the PBE two-pass relaxation (v1.11.0: relaxed_structure).
-        _plan(NIO_POSCAR, desired_output="electronic_dos")
+        # The PBE two-pass relaxation of the Custom PBE DOS chain (v1.11.0: relaxed_structure; PRs 4-6: electronic_dos).
+        _plan(NIO_POSCAR, custom=_pbe_dos_chain())
     assert excinfo.value.diagnostic["code"] == "potcar_enmax_missing"
     assert excinfo.value.diagnostic["missing_symbols"] == ["O"]
 
@@ -260,15 +278,15 @@ def test_inconsistent_metadata_fails_clearly(monkeypatch, tmp_path, corrupt):
     corrupt(metadata)
     use_enmax_metadata(monkeypatch, tmp_path / "enmax.json", metadata)
     with pytest.raises(CalculationValidationError) as excinfo:
-        # BMD standard 3: the PBE two-pass relaxation (v1.11.0: relaxed_structure).
-        _plan(desired_output="electronic_dos")
+        # The PBE two-pass relaxation of the Custom PBE DOS chain (v1.11.0: relaxed_structure; PRs 4-6: electronic_dos).
+        _plan(custom=_pbe_dos_chain())
     assert excinfo.value.diagnostic["code"] == "potcar_enmax_metadata_invalid"
 
 
 def test_a_tampered_potcar_record_is_refused():
-    # BMD standard 3: the PBE two-pass relaxation (v1.11.0: relaxed_structure;
+    # The PBE two-pass relaxation of the Custom PBE DOS chain (v1.11.0: relaxed_structure; PRs 4-6: electronic_dos;
     # the tampered value was the record's ENCUT).
-    workflow = planned(parse_structure(SI_POSCAR), desired_output_workflow_spec("electronic_dos"))
+    workflow = planned(parse_structure(SI_POSCAR), WorkflowSpec.from_dict(_pbe_dos_chain()))
     stages = [stage.to_dict() for stage in workflow.stages]
     stages[1]["options"]["potcar_identity"]["max_enmax_ev"] += 1.0
     with pytest.raises(CalculationValidationError) as excinfo:
@@ -278,8 +296,8 @@ def test_a_tampered_potcar_record_is_refused():
 
 def test_a_protocol_stage_is_never_built_without_its_potcar_record():
     with pytest.raises(CalculationValidationError) as excinfo:
-        # BMD standard 3: the PBE two-pass relaxation (v1.11.0: relaxed_structure).
-        build_atomate2_flow_for_workflow_spec(parse_structure(SI_POSCAR), desired_output_workflow_spec("electronic_dos"))
+        # The PBE two-pass relaxation of the Custom PBE DOS chain (v1.11.0: relaxed_structure; PRs 4-6: electronic_dos).
+        build_atomate2_flow_for_workflow_spec(parse_structure(SI_POSCAR), WorkflowSpec.from_dict(_pbe_dos_chain()))
     assert excinfo.value.diagnostic["code"] == "potcar_record_missing"
 
 
@@ -460,9 +478,9 @@ def test_production_metadata_records_the_representative_potcars(monkeypatch, pos
     if not path.exists():
         pytest.skip("production POTCAR ENMAX metadata has not been generated from POWER yet")
     monkeypatch.setattr(gr, "metadata_path", potcar_enmax_metadata.metadata_path)
-    # BMD standard 3: the PBE two-pass relaxation and the static after it are
-    # Electronic DOS's, the static HSE06 (v1.11.0: relaxed_energy's PBE static).
-    plan = _plan(poscar, desired_output="electronic_dos")
+    # The PBE two-pass relaxation and the PBE static of the Custom PBE DOS
+    # chain (v1.11.0: relaxed_energy; PRs 4-6: electronic_dos).
+    plan = _plan(poscar, custom=_pbe_dos_chain())
     record = _record(plan, 1)
     assert record["metadata"]["synthetic"] is False
     assert record["metadata"]["digest"] == potcar_enmax_metadata.metadata_digest(json.loads(path.read_text()))
@@ -513,8 +531,8 @@ def test_r2scan_relaxing_outputs_carry_no_two_pass_protocol(desired_output):
 
 
 def test_second_pass_starts_from_the_first_pass_structure_with_a_new_basis():
-    # BMD standard 3: the PBE two-pass relaxation (v1.11.0: relaxed_structure).
-    plan = _plan(desired_output="electronic_dos")
+    # The PBE two-pass relaxation of the Custom PBE DOS chain (v1.11.0: relaxed_structure; PRs 4-6: electronic_dos).
+    plan = _plan(custom=_pbe_dos_chain())
     flow = build_atomate2_flow_for_workflow_spec(plan.structure, plan.workflow_spec, resources={"ntasks": 24})
     first, second, _static, _dos = flow.jobs
     reference = second.function_args[0]
@@ -525,39 +543,50 @@ def test_second_pass_starts_from_the_first_pass_structure_with_a_new_basis():
 
 
 def test_no_large_sigma_handler_in_any_relaxation():
-    # BMD standard 3: the PBE two-pass relaxation is Electronic DOS's (v1.11.0:
-    # relaxed_energy). The MP24 jobs keep atomate2's own handlers
-    # (Custodian policy 2), LargeSigmaHandler included.
-    plan = _plan(desired_output="electronic_dos")
+    # The PBE two-pass relaxation of the Custom PBE DOS chain (v1.11.0:
+    # relaxed_energy; PRs 4-6: electronic_dos). The MP24 jobs keep atomate2's
+    # own handlers (Custodian policy 2), LargeSigmaHandler included.
+    plan = _plan(custom=_pbe_dos_chain())
     flow = build_atomate2_flow_for_workflow_spec(plan.structure, plan.workflow_spec, resources={"ntasks": 24})
     vasp_jobs = list(flow.jobs)
     names = [[f"{type(h).__module__}.{type(h).__name__}" for h in job.maker.run_vasp_kwargs["handlers"]] for job in vasp_jobs]
     assert LARGE_SIGMA_HANDLER not in names[0] and LARGE_SIGMA_HANDLER not in names[1]
-    # The static stage is unchanged (HSE06 here; v1.11.0: the PBE static),
-    # as is the DOS stage after it.
+    # The PBE static and DOS after it keep LargeSigmaHandler.
     assert LARGE_SIGMA_HANDLER in names[2] and LARGE_SIGMA_HANDLER in names[3]
 
 
 def test_modifiers_are_carried_by_both_passes():
-    # BMD standard 3: the PBE two-pass relaxation is Electronic DOS's
-    # (v1.11.0: relaxed_energy / relaxed_structure). Policy 9: DFT+U and D3
-    # on its PBE passes; the HSE06 stages never had either.
-    nio = _plan(NIO_POSCAR, desired_output="electronic_dos")
-    first, final, static, dos = (preview["input_set"].incar for preview in _previews(nio))
-    for incar in (first, final):
-        assert incar["ISPIN"] == 2 and incar["LDAU"] is True
-    assert first["LDAUU"] == final["LDAUU"]
-    for incar in (static, dos):
-        assert incar["ISPIN"] == 2 and not incar.get("LDAU")
-    bi2se3 = _plan(BI2SE3_POSCAR, desired_output="electronic_dos")
-    assert [preview["input_set"].incar.get("IVDW") for preview in _previews(bi2se3)] == [12, 12, None, None]
+    # Modifiers of a Custom PBE relaxation are set on both passes and kept.
+    # (v1.11.0 and PRs 4-6: automatic DFT+U and D3 on Electronic DOS's PBE
+    # passes; r2SCAN spec PR 7 moved that relaxation to the r2SCAN standard,
+    # which carries neither: test_hse06_relaxes_with_the_r2scan_standard.)
+    plan = _plan(NIO_POSCAR, custom=_pbe_dos_chain(modifiers=["spin_polarized"]))
+    first, final, static, dos = (preview["input_set"].incar for preview in _previews(plan))
+    for incar in (first, final, static, dos):
+        assert incar["ISPIN"] == 2
+    assert first["MAGMOM"] == final["MAGMOM"]
+
+
+def test_hse06_relaxes_with_the_r2scan_standard():
+    # r2SCAN spec PR 7 ("HSE06 unchanged, on the r2SCAN geometry"): no PBE
+    # stage, so no automatic DFT+U or D3 (method considerations policy 9);
+    # v1.11.0 gave NiO U on both PBE passes and Bi2Se3 D3 on both.
+    for poscar in (NIO_POSCAR, BI2SE3_POSCAR):
+        for output in ("electronic_dos", "electronic_band_structure"):
+            plan = _plan(poscar, desired_output=output)
+            assert [(stage.stage_type, stage.theory) for stage in plan.workflow_spec.stages][:2] == [
+                (StageType.RELAX, Theory.PBESOL), (StageType.RELAX, Theory.R2SCAN)
+            ]
+            for preview in _previews(plan):
+                incar = preview["input_set"].incar
+                assert not incar.get("LDAU") and incar.get("IVDW") is None, (output, preview["label"])
 
 
 def test_the_final_pass_inherits_the_relaxed_magnetic_moments():
     # atomate2 hands the relaxed structure on; its magnetic moments (from the
     # first pass's OUTCAR) are site properties the generator uses for MAGMOM.
-    # BMD standard 3: the PBE two-pass relaxation (v1.11.0: relaxed_structure).
-    plan = _plan(NIO_POSCAR, desired_output="electronic_dos")
+    # The PBE two-pass relaxation of the Custom PBE DOS chain (v1.11.0: relaxed_structure; PRs 4-6: electronic_dos).
+    plan = _plan(NIO_POSCAR, custom=_pbe_dos_chain(modifiers=["spin_polarized"]))
     flow = build_atomate2_flow_for_workflow_spec(plan.structure, plan.workflow_spec, resources={"ntasks": 24})
     generator = flow.jobs[1].maker.input_set_generator
     relaxed = plan.structure.copy()
@@ -801,13 +830,13 @@ def test_downstream_stage_inputs_do_not_depend_on_the_relaxation_protocol():
 
 
 def test_plan_digest_follows_the_potcar_record_and_the_protocol(monkeypatch, tmp_path):
-    # BMD standard 3: the PBE two-pass relaxation (v1.11.0: relaxed_structure).
-    plan = _plan(desired_output="electronic_dos")
+    # The PBE two-pass relaxation of the Custom PBE DOS chain (v1.11.0: relaxed_structure; PRs 4-6: electronic_dos).
+    plan = _plan(custom=_pbe_dos_chain())
     digest = compute_plan_digest(structure=plan.structure, submission_spec=plan.submission_spec, stage_previews=_previews(plan))
-    again = _plan(desired_output="electronic_dos")
+    again = _plan(custom=_pbe_dos_chain())
     assert digest == compute_plan_digest(structure=again.structure, submission_spec=again.submission_spec, stage_previews=_previews(again))
     use_enmax_metadata(monkeypatch, tmp_path / "enmax.json", synthetic_enmax_metadata({"Si": 430.0}))
-    other = _plan(desired_output="electronic_dos")
+    other = _plan(custom=_pbe_dos_chain())
     assert _record(other, 0)["max_enmax_ev"] == 430.0
     assert digest != compute_plan_digest(structure=other.structure, submission_spec=other.submission_spec, stage_previews=_previews(other))
     monkeypatch.undo()
@@ -871,8 +900,8 @@ def test_runtime_check_compares_the_recorded_enmax_with_the_installed_potcars(tm
     from backend.runtime_environment import RuntimeParityError, enforce_runtime_environment
     from test_runtime_environment import Settings, lookup, prepared, spec_for, PRODUCTION
 
-    # BMD standard 3: the PBE two-pass relaxation (v1.11.0: relaxed_structure).
-    plan = _plan(desired_output="electronic_dos")
+    # The PBE two-pass relaxation of the Custom PBE DOS chain (v1.11.0: relaxed_structure; PRs 4-6: electronic_dos).
+    plan = _plan(custom=_pbe_dos_chain())
     flow_spec = plan.submission_spec["flow_spec"]
     assert gr.runtime_potcar_check(flow_spec, potcar_loader=synthetic_potcar_loader)["status"] == "passed"
 
@@ -955,9 +984,9 @@ def test_the_results_page_shows_the_plain_stress_and_volume_change():
 
 
 def test_the_final_relaxation_of_every_plan_gets_the_plain_values(tmp_path):
-    # BMD standard 3: the PBE two-pass relaxation followed by another stage is
-    # Electronic DOS's (v1.11.0: relaxed_energy).
-    plan = _plan(desired_output="electronic_dos")
+    # The PBE two-pass relaxation followed by other stages: the Custom PBE DOS
+    # chain (v1.11.0: relaxed_energy; PRs 4-6: electronic_dos).
+    plan = _plan(custom=_pbe_dos_chain())
     spec = json.loads(json.dumps(plan.submission_spec))
     spec["paths"]["run_dir"] = "/bmd-db/guest/flows/run"
     spec["paths"].pop("result_dir", None)

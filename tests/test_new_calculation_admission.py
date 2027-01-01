@@ -403,8 +403,9 @@ def test_non_heavy_hse06_desired_outputs_are_unchanged_and_carry_no_warning(desi
     stages = response.context["selected_workflow"]["stages"]
     # Only always-on spin (method considerations policy v8); no SOC, no omission.
     assert [(stage["stage_type"], stage["theory"], stage["modifiers"]) for stage in stages] == [
-        ("relax", "pbe", ["spin_polarized"]),
-        ("relax", "pbe", ["spin_polarized"]),
+        # r2SCAN spec PR 7: the r2SCAN standard's relaxations (until then PBE, PBE).
+        ("relax", "pbesol", ["spin_polarized"]),
+        ("relax", "r2scan", ["spin_polarized"]),
         ("static", "hse06", ["spin_polarized"]),
         (desired_output.replace("electronic_", ""), "hse06", ["spin_polarized"]),
     ]
@@ -432,7 +433,8 @@ def test_heavy_element_hse06_desired_output_prepares_with_the_warning_visible(de
     assert response.status_code == 200
     assert len(prepared) == 1
     workflow = prepared[0]["flow_spec"]["workflow_spec"]
-    assert [stage["theory"] for stage in workflow["stages"]] == ["pbe", "pbe", "hse06", "hse06"]
+    # r2SCAN spec PR 7 (until then "pbe", "pbe").
+    assert [stage["theory"] for stage in workflow["stages"]] == ["pbesol", "r2scan", "hse06", "hse06"]
     assert all("soc" not in stage["modifiers"] for stage in workflow["stages"])
     omitted = prepared[0]["flow_spec"]["automatic_treatments"]["omitted_treatments"]
     assert [item["stage_indices"] for item in omitted] == [[3, 4]]

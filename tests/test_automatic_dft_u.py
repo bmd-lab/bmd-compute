@@ -140,6 +140,33 @@ PBE_STATIC_ENERGY = WorkflowSpec([StageSpec(StageType.STATIC, Theory.PBE)])
 PBE_RELAXATIONS = WorkflowSpec(list(protocol_relaxation_stages()))
 
 
+@pytest.fixture
+def pbe_hse06_outputs(monkeypatch):
+    """The v1.11.0 Electronic DOS and band structure shapes (the PBE relaxations).
+
+    r2SCAN spec PR 7 moved both onto the r2SCAN standard's geometry, so no
+    Desired Output reaches automatic +U any more (spec section 8.1 keeps the
+    policy; phonons refuse such structures). Its route-level record, text and
+    preview/runtime parity are tested on the shapes that last reached it.
+    """
+
+    from backend.calculations import registry
+
+    original = registry._desired_output_workflows
+
+    def pinned():
+        rows = []
+        for value, label, description, workflow in original():
+            if value in ("electronic_dos", "electronic_band_structure"):
+                workflow = WorkflowSpec(
+                    [*protocol_relaxation_stages(Theory.PBE), *workflow.stages[2:]], recipe=workflow.recipe
+                )
+            rows.append((value, label, description, workflow))
+        return tuple(rows)
+
+    monkeypatch.setattr(registry, "_desired_output_workflows", pinned)
+
+
 def resolve(desired_output: str | WorkflowSpec, structure: Structure):
     if isinstance(desired_output, WorkflowSpec):
         return resolve_default_treatments(structure, desired_output)
@@ -376,7 +403,9 @@ def test_atomate2_generator_table_matches_mprelaxset():
 # --- Desired Output stage placement --------------------------------------------
 
 
-@pytest.mark.parametrize("desired_output", ["energy_only", "relaxed_structure", "relaxed_energy"])
+# The HSE06 outputs joined in r2SCAN spec PR 7 (their relaxation is now r2SCAN).
+@pytest.mark.parametrize("desired_output", ["energy_only", "relaxed_structure", "relaxed_energy",
+                                            "electronic_dos", "electronic_band_structure"])
 def test_r2scan_standard_plans_raise_no_u_consideration(desired_output):
     # Method considerations policy 9: the r2SCAN standard has no +U, so a plan
     # with no PBE Geometry Optimisation or Static Energy stage gets no DFT+U
@@ -416,6 +445,7 @@ def test_relaxed_structure_places_u_on_both_pbe_relaxations():
     ("desired_output", "terminal"),
     [("electronic_dos", "dos"), ("electronic_band_structure", "band_structure")],
 )
+@pytest.mark.usefixtures("pbe_hse06_outputs")
 def test_dos_and_band_place_u_on_the_pbe_relaxation_only(desired_output, terminal):
     resolution = resolve(desired_output, NIO)
     assert signature(resolution.resolved_workflow) == [
@@ -441,6 +471,7 @@ def test_dos_and_band_place_u_on_the_pbe_relaxation_only(desired_output, termina
         assert "LDAU" not in section
 
 
+@pytest.mark.usefixtures("pbe_hse06_outputs")
 def test_d0_suppression_leaves_every_desired_output_without_u():
     for desired_output in (PBE_STATIC_ENERGY, PBE_RELAXATIONS, "electronic_dos", "electronic_band_structure"):
         resolution = resolve(desired_output, WO3)
@@ -457,6 +488,7 @@ def test_d0_suppression_leaves_every_desired_output_without_u():
 # --- Spin, SOC and D3 interactions ----------------------------------------------
 
 
+@pytest.mark.usefixtures("pbe_hse06_outputs")
 def test_u_does_not_change_the_spin_decision():
     # Spin is always on (method considerations policy v8), SOC stages included;
     # it comes from spin.always_on, never from +U.
@@ -511,6 +543,7 @@ def test_soc_u_and_d3_coexist_on_one_pbe_static(monkeypatch):
     assert incar_value(preview["incar"], "LDAU") == "True"
 
 
+@pytest.mark.usefixtures("pbe_hse06_outputs")
 def test_hse_stages_never_receive_u_when_the_soc_policy_also_triggers():
     # W triggers the heavy-element SOC policy; HSE06 + SOC is closed to new
     # calculations, so SOC is omitted from the HSE06 stages (and recorded).
@@ -658,6 +691,7 @@ def test_runtime_refuses_generated_u_that_disagrees_with_the_frozen_values():
         _frozen_nio_generator().get_input_set(decorated, potcar_spec=True)
 
 
+@pytest.mark.usefixtures("pbe_hse06_outputs")
 def test_prepared_record_carries_full_provenance():
     response = build_route(NIO, workflow="electronic_dos")
     submission_spec = response.context["submission_spec"]
@@ -695,6 +729,7 @@ def test_prepared_record_carries_full_provenance():
     assert submission_spec["provenance"]["execution"]["automatic_treatments"] == flow_spec["automatic_treatments"]
 
 
+@pytest.mark.usefixtures("pbe_hse06_outputs")
 def test_suppressed_record_is_preserved_without_generated_stages():
     # The PBE relaxations of the electronic DOS from r2SCAN spec PR 5, when the
     # phase-diagram static became r2SCAN without +U (v1.11.0: Energy only; PR 4:
@@ -711,12 +746,13 @@ def test_suppressed_record_is_preserved_without_generated_stages():
 
 
 @pytest.mark.parametrize("structure", [NIO, FE2O3], ids=["NiO", "Fe2O3"])
-# The website's PBE plans from v2.0.0: the electronic DOS and band structure (the
-# PBE relaxations, until r2SCAN spec PR 7) take the places of v1.11.0's Energy
-# only and Relaxed structure. The phase-diagram static left this list in spec
+# The last PBE plans to reach automatic +U: the electronic DOS and band structure
+# as they were until r2SCAN spec PR 7 (``pbe_hse06_outputs``), which took the
+# places of v1.11.0's Energy only and Relaxed structure. The phase-diagram static left this list in spec
 # PR 5: it is r2SCAN and carries no +U
 # (test_the_phase_diagram_static_carries_no_plus_u).
 @pytest.mark.parametrize("desired_output", ["electronic_dos", "electronic_band_structure"])
+@pytest.mark.usefixtures("pbe_hse06_outputs")
 def test_preview_runtime_and_reference_share_the_frozen_u(structure, desired_output):
     response = build_route(structure, workflow=desired_output)
     assert response.status_code == 200
@@ -755,6 +791,7 @@ def test_preview_runtime_and_reference_share_the_frozen_u(structure, desired_out
 
 
 @pytest.mark.parametrize("structure", [NIO, FE2O3], ids=["NiO", "Fe2O3"])
+@pytest.mark.usefixtures("pbe_hse06_outputs")
 def test_the_phase_diagram_static_carries_no_plus_u(structure):
     """r2SCAN spec section 5: phase_diagram_static/2 is MP24's r2SCAN static, which
     never carries +U, even for the oxides whose PBE relaxations get MP's U values."""
@@ -783,6 +820,7 @@ def test_the_phase_diagram_static_carries_no_plus_u(structure):
 # --- Method Considerations text -----------------------------------------------------
 
 
+@pytest.mark.usefixtures("pbe_hse06_outputs")
 def test_applied_text_names_stages_values_and_source():
     # The PBE relaxations of the electronic DOS from v2.0.0 (r2SCAN spec PR 4);
     # its HSE06 sentence is test_dos_text_states_u_is_on_the_pbe_relaxation_only.
@@ -801,6 +839,7 @@ def test_applied_text_names_stages_values_and_source():
         assert claim not in summary.lower()
 
 
+@pytest.mark.usefixtures("pbe_hse06_outputs")
 def test_dos_text_states_u_is_on_the_pbe_relaxation_only():
     response = build_route(NIO, workflow="electronic_dos")
     rendered = response.template.render(response.context)
@@ -808,6 +847,7 @@ def test_dos_text_states_u_is_on_the_pbe_relaxation_only():
     assert "the HSE06 electronic-structure stages do not use +U" in rendered
 
 
+@pytest.mark.usefixtures("pbe_hse06_outputs")
 def test_suppressed_text_explains_the_d0_gate():
     # The PBE relaxations of the electronic DOS from r2SCAN spec PR 5 (v1.11.0:
     # Energy only; PR 4: the then-PBE phase-diagram static).

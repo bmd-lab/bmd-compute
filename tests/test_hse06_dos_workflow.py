@@ -384,10 +384,24 @@ def test_hse06_dos_execution_uses_hsebs_maker_and_uniform_generator():
     assert not any(isinstance(handler, FrozenJobErrorHandler) for handler in handlers)
 
 
-def test_electronic_dos_desired_output_uses_existing_hse_static_and_hse_dos_paths():
+def test_electronic_dos_desired_output_uses_existing_hse_static_and_hse_dos_paths(monkeypatch):
     from conftest import planned
 
+    from backend.calculations import r2scan_standard
+
     workflow = planned(_si_structure(), desired_output_workflow_spec("electronic_dos"))
+    # r2SCAN spec PR 7: the geometry is the r2SCAN standard's (PBEsol
+    # pre-relaxation, r2SCAN relaxation; v1.11.0: the two-pass PBE
+    # relaxation). Its MP24 makers are atomate2's own, faked here like the rest.
+    assert [(stage.stage_type, stage.theory) for stage in workflow.stages] == [
+        (StageType.RELAX, Theory.PBESOL), (StageType.RELAX, Theory.R2SCAN),
+        (StageType.STATIC, Theory.HSE06), (StageType.DOS, Theory.HSE06),
+    ]
+    monkeypatch.setattr(
+        r2scan_standard,
+        "build_maker",
+        lambda stage, *, name, **_kwargs: FakeMaker(input_set_generator=None, name=name),
+    )
 
     with fake_atomate2_and_jobflow():
         flow = build_atomate2_flow_for_workflow_spec(
@@ -400,6 +414,7 @@ def test_electronic_dos_desired_output_uses_existing_hse_static_and_hse_dos_path
     assert [job.name for job in flow.jobs] == ["stage_01", "stage_02", "stage_03", "stage_04"]
     first_pass_job, relax_job, static_job, dos_job = flow.jobs
     assert relax_job.structure == first_pass_job.output.structure
+    assert relax_job.prev_dir == first_pass_job.output.dir_name
     assert static_job.structure == relax_job.output.structure
     assert static_job.prev_dir == relax_job.output.dir_name
     assert dos_job.structure == static_job.output.structure

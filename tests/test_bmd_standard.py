@@ -14,6 +14,11 @@
   the Energy only static minus DFT-D3 (both MP24's r2SCAN static from r2SCAN
   spec PR 5), (v) no consumer module repeats a literal the standard owns.
 
+Golden history: r2SCAN spec PR 7 regenerated it after the density of states
+and band structure Desired Outputs moved their geometry from the PBE double
+relaxation to the r2SCAN standard (MP24 pre-relax and relax, MP24 POTCARs);
+their HSE06 stages are unchanged. v1.11.0 pins the PBE relaxations.
+
 Regenerate the golden file (only after reviewing why it changed) with
 ``BMD_REGENERATE_STANDARD_GOLDEN=1 python -m pytest tests/test_bmd_standard.py``.
 """

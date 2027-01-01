@@ -28,6 +28,7 @@ import backend.remote_runtime as remote_runtime
 import main
 import test_automatic_soc as soc_cases
 import test_input_reference_contract as reference_cases
+from test_automatic_dft_u import pbe_hse06_outputs  # noqa: F401
 from backend.calculations.dispersion import dispersion_option_payload
 from backend.calculations.registry import desired_output_workflow_spec
 from backend.monitoring import RESUMED_SUBMISSION_SPEC_KEY, monitor_job
@@ -631,9 +632,11 @@ def test_monitor_without_a_recorded_structure_keeps_the_field_and_shows_no_carri
     assert "Xe999" not in html and "# Stage 1 - Client" not in html and "client · 9 jobs" not in html
 
 
+@pytest.mark.usefixtures("pbe_hse06_outputs")
 def test_monitor_treatment_display_comes_from_the_record(remote):
-    # A plan that still applies DFT+U: the PBE relaxations of the HSE06 DOS
-    # (policy 9; v1.11.0 used Relaxed Energy, U on all three stages).
+    # A plan that applies DFT+U: the PBE relaxations of the HSE06 DOS as it was
+    # until r2SCAN spec PR 7 (``pbe_hse06_outputs``; no Desired Output reaches
+    # automatic +U since; policy 9; v1.11.0 used Relaxed Energy, U on all three stages).
     spec = _plan_spec(NIO_POSCAR, desired_output="electronic_dos")
     remote(BoundaryRunner(_record(spec)))
     html = _render(_monitor(spec))

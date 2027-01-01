@@ -319,9 +319,10 @@ def test_two_dimensional_consideration_is_unchanged_apart_from_the_policy_versio
 # --- automatic D3 in BMD-managed Desired Outputs ----------------------------
 
 # BMD standard 3: D3 is applied only to PBE relax/static stages, so the
-# r2SCAN Relaxed Energy never takes it; the default is the electronic DOS,
-# whose two PBE relaxations still do (v1.11.0: relaxed_energy).
-def _resolve(structure, desired_output="electronic_dos"):
+# r2SCAN Relaxed Energy never takes it; the default is Phonons, whose two PBE
+# relaxations still do (the electronic DOS until r2SCAN spec PR 7 put it on
+# the r2SCAN geometry; v1.11.0: relaxed_energy).
+def _resolve(structure, desired_output="phonons"):
     return resolve_default_treatments(
         structure,
         desired_output_workflow_spec(desired_output),
@@ -338,16 +339,18 @@ def _pbe_d3_stages(workflow):
     ]
 
 
-# BMD standard 3: the PBE relaxations of the DOS and band structure outputs
-# (v1.11.0: relaxed_structure, relaxed_energy, now r2SCAN without D3).
-@pytest.mark.parametrize("desired_output", ["electronic_dos", "electronic_band_structure"])
+# BMD standard 3: the PBE relaxations of Phonons (the DOS and band structure
+# outputs until r2SCAN spec PR 7, now without D3: test_hse06_outputs_take_no_d3;
+# v1.11.0: relaxed_structure, relaxed_energy).
+@pytest.mark.parametrize("desired_output", ["phonons"])
 @pytest.mark.parametrize(
     ("factory", "consideration_id"),
     [(alpha_n2, DISPERSION_ZERO_DIMENSIONAL_CONSIDERATION_ID),
      (solid_cl2, DISPERSION_ZERO_DIMENSIONAL_CONSIDERATION_ID),
-     (graphite, DISPERSION_CONSIDERATION_ID),
-     (mos2, DISPERSION_CONSIDERATION_ID)],
-    ids=["alpha_n2", "solid_cl2", "graphite", "mos2"],
+     (graphite, DISPERSION_CONSIDERATION_ID)],
+    # MoS2 left in spec PR 7: Phonons refuse it (SOC), so no Desired Output
+    # gives it D3; its 2D detection is still tested through LAYERED.
+    ids=["alpha_n2", "solid_cl2", "graphite"],
 )
 def test_d3_is_applied_to_zero_and_two_dimensional_structures(factory, consideration_id, desired_output):
     result = _resolve(factory(), desired_output)
@@ -362,6 +365,15 @@ def test_d3_is_applied_to_zero_and_two_dimensional_structures(factory, considera
     for stage in stages:
         assert Modifier.DISPERSION in stage.modifiers
         assert stage.options["dispersion"] == {"method": "dftd3-bj"}
+
+
+@pytest.mark.parametrize("desired_output", ["electronic_dos", "electronic_band_structure"])
+@pytest.mark.parametrize("factory", [alpha_n2, graphite], ids=["alpha_n2", "graphite"])
+def test_hse06_outputs_take_no_d3(factory, desired_output):
+    # r2SCAN spec PR 7: the HSE06 outputs relax with the r2SCAN standard, which
+    # has no dispersion correction (method considerations policy 9).
+    result = _resolve(factory(), desired_output)
+    assert all(Modifier.DISPERSION not in stage.modifiers for stage in result.resolved_workflow.stages)
 
 
 @pytest.mark.parametrize(
@@ -383,9 +395,9 @@ def test_d3_is_not_applied_to_three_or_one_dimensional_structures(factory):
 
 def test_zero_dimensional_d3_reaches_the_generated_incar():
     structure = alpha_n2()
-    # BMD standard 3: D3 reaches the PBE relaxations of the electronic DOS
-    # (v1.11.0: the energy_only PBE static, now r2SCAN without D3).
-    result = _resolve(structure, "electronic_dos")
+    # BMD standard 3: D3 reaches the PBE relaxations of Phonons (the electronic
+    # DOS's until r2SCAN spec PR 7; v1.11.0: the energy_only PBE static).
+    result = _resolve(structure, "phonons")
 
     preview = preview_generated_inputs(
         structure, planned(structure, result.resolved_workflow), resources={"ntasks": 24}
@@ -395,7 +407,7 @@ def test_zero_dimensional_d3_reaches_the_generated_incar():
     silicon_structure = silicon()
     silicon_preview = preview_generated_inputs(
         silicon_structure,
-        planned(silicon_structure, _resolve(silicon_structure, "electronic_dos").resolved_workflow),
+        planned(silicon_structure, _resolve(silicon_structure, "phonons").resolved_workflow),
         resources={"ntasks": 24},
     )
     assert "IVDW" not in silicon_preview["incar"]

@@ -5,9 +5,11 @@ said ``Ni_pv`` (pymatgen MPRelaxSet) while the executed POTCAR was PAW_PBE Ni.
 
 BMD standard 3: the r2SCAN standard stages execute pymatgen's MP24 POTCAR
 choices (``MP24RelaxSet.CONFIG``, e.g. ``Ni_pv``), so the PBE-generator cases
-that distinguish the record from MPRelaxSet use the PBE relaxations of
-``electronic_dos`` (v1.11.0: ``energy_only`` was PBE; PR 4: the then-PBE
-``phase_diagram_static``, MP24's r2SCAN static from r2SCAN spec PR 5).
+that distinguish the record from MPRelaxSet use the Custom PBE DOS chain
+(decision D1), the one plan that keeps atomate2's POTCAR table (r2SCAN spec
+PR 7, ``potcar_symbol_set``). Before it: the PBE relaxations of
+``electronic_dos`` (PRs 5-6; HSE06 now runs on the r2SCAN geometry with the
+MP24 POTCARs), ``phase_diagram_static`` (PR 4) and ``energy_only`` (v1.11.0).
 """
 
 from __future__ import annotations
@@ -29,6 +31,8 @@ from backend.calculations.potcar_record import (
     aggregate_stage_potcars,
     executable_potcar_record,
 )
+from backend.calculations.geometry_relaxation import protocol_relaxation_stages
+from backend.calculations.models import StageSpec, StageType, Theory, WorkflowSpec
 from backend.calculations.registry import desired_output_workflow_spec
 from backend.generated_inputs import generated_input_stage_previews
 from backend.submission import create_submission_spec
@@ -42,6 +46,15 @@ from test_automatic_dft_u import (
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+
+# The Custom PBE DOS chain (decision D1): atomate2's POTCAR table throughout.
+PBE_DOS_CHAIN = WorkflowSpec(
+    [*protocol_relaxation_stages(Theory.PBE), StageSpec(StageType.STATIC, Theory.PBE), StageSpec(StageType.DOS, Theory.PBE)]
+)
+
+
+def _workflow(desired_output: str | WorkflowSpec) -> WorkflowSpec:
+    return desired_output if isinstance(desired_output, WorkflowSpec) else desired_output_workflow_spec(desired_output)
 
 
 def composition_structure(formula: str) -> Structure:
@@ -61,12 +74,12 @@ def mprelaxset_symbols(structure: Structure) -> dict[str, str]:
     return dict(zip(mp.poscar.site_symbols, mp.potcar_symbols))
 
 
-def generator_symbols(structure: Structure, desired_output: str = "energy_only") -> list[dict[str, str]]:
+def generator_symbols(structure: Structure, desired_output: str | WorkflowSpec = "energy_only") -> list[dict[str, str]]:
     # Planned as BMD plans it (frozen cutoffs), so relaxation stages generate too
     # (r2SCAN spec PR 5: the PBE cases are the electronic DOS's relaxations).
     previews = generated_input_stage_previews(
         structure,
-        planned(structure, desired_output_workflow_spec(desired_output)),
+        planned(structure, _workflow(desired_output)),
         potcar_functional="PBE_64",
     )
     return [
@@ -80,9 +93,9 @@ def generator_symbols(structure: Structure, desired_output: str = "energy_only")
     ]
 
 
-def submission_potcar(structure: Structure, desired_output: str = "energy_only") -> dict:
+def submission_potcar(structure: Structure, desired_output: str | WorkflowSpec = "energy_only") -> dict:
     flow_spec = {
-        "workflow_spec": planned(structure, desired_output_workflow_spec(desired_output)).to_dict(),
+        "workflow_spec": planned(structure, _workflow(desired_output)).to_dict(),
         "potcar_functional": "PBE_64",
         "kpoints": None,
         "incar": {},
@@ -98,10 +111,10 @@ def submission_potcar(structure: Structure, desired_output: str = "energy_only")
 def test_nio_records_the_executed_ni_potcar_not_mprelaxset_ni_pv():
     assert mprelaxset_symbols(NIO)["Ni"] == "Ni_pv"  # the old, wrong source
 
-    # BMD standard 3: the PBE NiO stages are the electronic DOS's PBE+U
-    # relaxations, which the HSE06 stages follow on the same POTCARs (v1.11.0:
-    # energy_only; PR 4: phase_diagram_static; both now r2SCAN with the MP24 Ni_pv).
-    response = build_route(NIO, workflow="electronic_dos")
+    # The Custom PBE DOS chain executes atomate2's Ni (r2SCAN spec PR 7; until
+    # then the electronic DOS's PBE+U relaxations, whose HSE06 stages now use
+    # the MP24 Ni_pv; v1.11.0: energy_only; PR 4: phase_diagram_static).
+    response = build_route(NIO, workflow="custom", workflow_spec=PBE_DOS_CHAIN)
     submission_spec = response.context["submission_spec"]
     potcar = submission_spec["potcar"]
 
@@ -125,10 +138,8 @@ def test_nio_records_the_executed_ni_potcar_not_mprelaxset_ni_pv():
     )
     assert str(runtime_set.potcar).split() == potcar["symbols"]
     assert list(runtime_set.poscar.site_symbols) == ["Ni", "O"]
-
-    # The frozen DFT+U record already agreed with execution.
-    generated = submission_spec["flow_spec"]["automatic_treatments"]["dft_u"]["generated_stages"]
-    assert generated[0]["potcar_symbols"] == potcar["symbols"]
+    # (Until spec PR 7 the frozen automatic DFT+U record was checked here too; a
+    # Custom chain gets no automatic +U, and test_automatic_dft_u keeps that record.)
 
     rendered = response.template.render(response.context)
     assert "Ni &rarr; Ni<br>" in rendered
@@ -176,16 +187,18 @@ def test_input_reference_agrees_with_the_submission_record():
 def test_record_follows_the_generator_where_mprelaxset_differs(formula, element, executed, mprelaxset, mp24):
     structure = composition_structure(formula)
     assert mprelaxset_symbols(structure)[element] == mprelaxset
-    assert generator_symbols(structure, "electronic_dos")[0][element] == executed
+    assert generator_symbols(structure, PBE_DOS_CHAIN)[0][element] == executed
 
-    potcar = submission_potcar(structure, "electronic_dos")
+    potcar = submission_potcar(structure, PBE_DOS_CHAIN)
     mapping = {row["species"]: row["potcar_symbol"] for row in potcar["species"]}
     assert mapping[element] == executed
 
-    # The r2SCAN standard records what its own (MP24) generator executes.
-    assert generator_symbols(structure, "energy_only")[0][element] == mp24
-    r2scan = submission_potcar(structure, "energy_only")
-    assert {row["species"]: row["potcar_symbol"] for row in r2scan["species"]}[element] == mp24
+    # The r2SCAN standard records what its own (MP24) generator executes, and so
+    # do the HSE06 stages on its geometry (spec PR 7: one table per calculation).
+    for desired_output in ("energy_only", "electronic_dos"):
+        assert {symbols[element] for symbols in generator_symbols(structure, desired_output)} == {mp24}
+        r2scan = submission_potcar(structure, desired_output)
+        assert {row["species"]: row["potcar_symbol"] for row in r2scan["species"]}[element] == mp24
 
 
 # --- Ordering ---------------------------------------------------------------------
@@ -216,24 +229,31 @@ def test_species_and_symbols_follow_the_executed_poscar_order():
 def test_multi_stage_record_lists_every_stage():
     potcar = submission_potcar(NIO, "electronic_band_structure")
 
+    # Spec PR 7: HSE06 on the r2SCAN standard's geometry, all four stages on the
+    # MP24 Ni_pv (until then two PBE relaxations, all on atomate2's Ni).
     assert [(stage["stage_index"], stage["stage_type"], stage["theory"]) for stage in potcar["stages"]] == [
-        (1, "relax", "pbe"),
-        (2, "relax", "pbe"),
+        (1, "relax", "pbesol"),
+        (2, "relax", "r2scan"),
         (3, "static", "hse06"),
         (4, "band_structure", "hse06"),
     ]
-    assert all(stage["symbols"] == ["Ni", "O"] for stage in potcar["stages"])
+    assert all(stage["symbols"] == ["Ni_pv", "O"] for stage in potcar["stages"])
     # The relaxation and Static Energy stages record the ENMAX values of their
     # POTCAR identity record (SYNTHETIC test metadata: 400 eV). History: up
     # to v1.11.0 (feb3628) the entry was ``plane_wave_cutoff`` with the
     # resolved ENCUT (550 eV) and rule; every stage now runs at the common
     # 680 eV, so the record holds no cutoff.
-    for stage in potcar["stages"][:3]:
-        assert stage["recorded_enmax_ev"] == {"Ni": 400.0, "O": 400.0}
+    # From spec PR 7 the relaxations are the r2SCAN standard's jobs, which
+    # record no ENMAX (as in every r2SCAN standard plan), and the HSE06 static
+    # records its MP24 POTCARs' values (the same synthetic 400 eV).
+    for stage in potcar["stages"][:2]:
+        assert "recorded_enmax_ev" not in stage
+    assert potcar["stages"][2]["recorded_enmax_ev"] == {"Ni_pv": 400.0, "O": 400.0}
+    for stage in potcar["stages"]:
         assert "plane_wave_cutoff" not in stage
     assert "recorded_enmax_ev" not in potcar["stages"][3]
     assert potcar["consistent_across_stages"] is True
-    assert potcar["symbols"] == ["Ni", "O"]
+    assert potcar["symbols"] == ["Ni_pv", "O"]
 
 
 def test_differing_stage_potcars_are_never_flattened():
@@ -298,11 +318,15 @@ def test_record_does_not_use_mprelaxset(monkeypatch):
     # r2SCAN spec PR 5, phase_diagram_static must not read MPRelaxSet either and
     # record the MP24 Ni_pv.
     for desired_output, symbols in (
-        ("electronic_dos", ["Ni", "O"]),
+        (PBE_DOS_CHAIN, ["Ni", "O"]),
+        ("electronic_dos", ["Ni_pv", "O"]),
         ("energy_only", ["Ni_pv", "O"]),
         ("phase_diagram_static", ["Ni_pv", "O"]),
     ):
-        response = build_route(NIO, workflow=desired_output)
+        if isinstance(desired_output, WorkflowSpec):
+            response = build_route(NIO, workflow="custom", workflow_spec=desired_output)
+        else:
+            response = build_route(NIO, workflow=desired_output)
         submission_spec = response.context["submission_spec"]
         assert submission_spec["potcar"]["symbols"] == symbols
         assert "SENTINEL" not in json.dumps(submission_spec)

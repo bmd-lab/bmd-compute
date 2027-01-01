@@ -181,7 +181,9 @@ def test_successful_build_shows_three_recommended_values_and_nothing_else():
     # BMD standard 3: relaxed_structure is the PBEsol -> r2SCAN pair, sized as
     # extrapolated stages and so held at the 24 h extrapolated-workflow floor
     # (automatic resources 4; v1.11.0: "4 hours 45 min" for the PBE two-pass).
-    [("relaxed_structure", "24 hours"), ("phonons", "5 hours 30 min"), ("electronic_band_structure", "3 days 4 hours")],
+    # r2SCAN spec PR 7: the band structure's relaxations are the r2SCAN
+    # standard's, extrapolated (until then "3 days 4 hours" with the PBE pair).
+    [("relaxed_structure", "24 hours"), ("phonons", "5 hours 30 min"), ("electronic_band_structure", "3 days 14 hours")],
 )
 def test_summary_shows_the_resolved_values_for_each_workflow(workflow, walltime):
     context = _build(workflow=workflow).context

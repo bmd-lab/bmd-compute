@@ -1333,11 +1333,6 @@
    "label": "Kingsbury, Rosen, Gupta, Munro, Ong, Jain, Dwaraknath, Horton & Persson, npj Comput. Mater. 8, 195 (2022)",
    "doi_candidate": "10.1038/s41524-022-00881-w"
   },
-  "ehlert2021_r2scan_d4": {
-   "status": "pending",
-   "label": "Ehlert, Huniar, Ning, Furness, Sun, Kaplan, Perdew & Brandenburg, J. Chem. Phys. 154, 061101 (2021)",
-   "doi_candidate": "10.1063/5.0041008"
-  },
   "fu2018_scan_magnetism": {
    "status": "pending",
    "label": "Fu & Singh, Phys. Rev. Lett. 121, 207201 (2018)",
@@ -1362,6 +1357,11 @@
    "status": "pending",
    "label": "Kothakonda, Kaplan, Isaacs, Bartel, Furness, Ning, Wolverton, Perdew & Sun, ACS Mater. Au 3, 102 (2023)",
    "doi_candidate": "10.1021/acsmaterialsau.2c00059"
+  },
+  "perdew2008_pbesol": {
+   "status": "pending",
+   "label": "Perdew, Ruzsinszky, Csonka, Vydrov, Scuseria, Constantin, Zhou & Burke, Phys. Rev. Lett. 100, 136406 (2008)",
+   "doi_candidate": "10.1103/PhysRevLett.100.136406"
   }
  },
  "software": {
@@ -1514,6 +1514,14 @@
     "furness2020_r2scan"
    ]
   },
+  "pbesol": {
+   "description": "PBEsol generalized-gradient approximation (the pre-relaxation of the r2SCAN standard, MP24PreRelaxMaker)",
+   "cite": [],
+   "note": "Its reference, perdew2008_pbesol, is pending: it moves from pending_cite to cite once verified against the publisher page, and until then the Methods text names PBEsol without a reference and says the reference is pending.",
+   "pending_cite": [
+    "perdew2008_pbesol"
+   ]
+  },
   "hse06": {
    "description": "HSE06 screened hybrid functional, and its VASP implementation for solids",
    "cite": [
@@ -1646,29 +1654,22 @@
     "hinuma2017_seekpath"
    ]
   },
-  "d3_bj_r2scan": {
-   "description": "DFT-D3 dispersion correction, Becke–Johnson damping (IVDW = 12), with the r2SCAN damping parameters",
-   "cite": [
-    "grimme2010_d3",
-    "grimme2011_d3bj"
-   ],
-   "parameters": {
-    "VDW_S8": 0.78981345,
-    "VDW_A1": 0.49484001,
-    "VDW_A2": 5.73083694
-   },
-   "parameters_source": "simple-dftd3 assets/parameters.toml, entry [parameter.r2scan] d3.bj (s6 = 1.0 by the file's default), which cites doi 10.1063/5.0041008; retrieved 2026-12-26. Not yet checked in that paper or its supporting information (docs/r2scan-standard-spec.md section 4.2): ehlert2021_r2scan_d4 stays pending until it is.",
-   "note": "VASP has no built-in D3 parameters for r2SCAN (VASP wiki, DFT-D3 page), so the run must set VDW_S8, VDW_A1 and VDW_A2; the Methods text names this rule only when the executed values equal these. The source of the values, ehlert2021_r2scan_d4, is pending: it moves from pending_cite to cite once the values are checked in the paper.",
-   "pending_cite": [
-    "ehlert2021_r2scan_d4"
-   ]
-  },
   "mp_r2scan_input_set": {
-   "description": "the Materials Project r2SCAN input set (pymatgen MP24RelaxSet/MP24StaticSet), applied consistently, with BMD's stricter convergence settings where they differ",
+   "description": "r2SCAN with the Materials Project r2SCAN workflow (atomate2 0.1.5 MP24DoubleRelaxStaticMaker, pymatgen-core 2026.7.16 MP24RelaxSet/MP24StaticSet), unmodified, applied consistently to every calculation",
    "cite": [],
-   "note": "Rendered only for r2SCAN runs whose submission records BMD standard version 3 or later (docs/r2scan-standard-spec.md sections 2.5 and 6; decided by Lee Burton, 26 Dec 2026). Its reference, kingsbury2022_r2scan_workflow, is pending: it moves from pending_cite to cite once verified, and until then the Methods text names the input set without a reference and says the reference is pending.",
+   "note": "Rendered only for r2SCAN runs whose submission records BMD standard version 3 or later, in the wording of docs/r2scan-standard-spec.md section 2.5 (a) as amended on 27 Dec 2026 (signed by Lee Burton); the atomate2 and pymatgen-core versions are the ones the run recorded. Its reference, kingsbury2022_r2scan_workflow, is pending: it moves from pending_cite to cite once verified, and until then the Methods text names the workflow without a reference and says the reference is pending.",
    "pending_cite": [
     "kingsbury2022_r2scan_workflow"
+   ]
+  },
+  "r2scan_limitations": {
+   "description": "the two stated limitations of the r2SCAN standard, not corrected by any setting: (i) residual self-interaction error for localised d and f states without U; (ii) no long-range dispersion",
+   "cite": [],
+   "note": "docs/r2scan-standard-spec.md section 4.4 (amendment of 27 Dec 2026, signed by Lee Burton). Rendered for every r2SCAN run whose submission records BMD standard version 3 or later. Limitation (i) rests on saigautam2018_scan_tmo, swathilakshmi2023_r2scan_tmo and kothakonda2023_r2scan_stability, all pending: they move to cite once verified, and until then the text names them in a note only. Limitation (ii) cites nothing: the r2SCAN+rVV10 and r2SCAN-D4 literature is context only, and no claim is made for BMD.",
+   "pending_cite": [
+    "saigautam2018_scan_tmo",
+    "swathilakshmi2023_r2scan_tmo",
+    "kothakonda2023_r2scan_stability"
    ]
   }
  }

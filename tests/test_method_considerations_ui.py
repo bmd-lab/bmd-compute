@@ -330,9 +330,10 @@ def test_si_does_not_render_empty_method_considerations_section():
 
 def test_sns2_renders_dispersion_consideration_with_structural_trigger():
     # policy 9: D3 is applied only to PBE relax/static stages, so the applied
-    # card is rendered for the electronic DOS, whose two PBE relaxations take
-    # it (v1.11.0: Energy only, a PBE static, now r2SCAN).
-    response = build_desired_output(SNS2_POSCAR, "electronic_dos")
+    # card is rendered for Phonons, whose two PBE relaxations take it (the
+    # electronic DOS until r2SCAN spec PR 7 put it on the r2SCAN geometry, where
+    # the card is the limitation; v1.11.0: Energy only, a PBE static).
+    response = build_desired_output(SNS2_POSCAR, "phonons")
     html = render_response(response)
     considerations = response.context["method_considerations"]["considerations"]
 
@@ -340,8 +341,12 @@ def test_sns2_renders_dispersion_consideration_with_structural_trigger():
         "dispersion.two_dimensional_connectivity",
         "spin.always_on",
     ]
-    assert considerations[1]["automatic_application_state"] == "applied"
-    assert "BMD Compute runs every structure spin-polarised, as the Materials Project does, starting from ferromagnetic moments. Spin Polarisation has been included automatically in the BMD workflow." in html
+    # Phonon workflows stay non-magnetic, so spin is not applied here (the
+    # applied spin card is checked on the electronic DOS, which had it here
+    # until spec PR 7).
+    assert considerations[1]["automatic_application_state"] != "applied"
+    dos_html = render_response(build_desired_output(SNS2_POSCAR, "electronic_dos"))
+    assert "BMD Compute runs every structure spin-polarised, as the Materials Project does, starting from ferromagnetic moments. Spin Polarisation has been included automatically in the BMD workflow." in dos_html
     consideration = considerations[0]
     assert consideration["trigger_elements"] == []
     assert consideration["trigger_classes"] == ["two_dimensional_bonded_connectivity"]
@@ -355,12 +360,12 @@ def test_sns2_renders_dispersion_consideration_with_structural_trigger():
     assert 'class="step-mark advisory"' in html
     assert "Likely 2-dimensional structure detected" in html
     assert "The van der Waals correction has been included automatically" in html
-    # The electronic DOS applies D3 to its two PBE relaxations only, so the
-    # summary names those stages and no HSE06 stage (v1.11.0: Energy only,
+    # Phonons apply D3 to their two PBE relaxations (the electronic DOS did until
+    # spec PR 7), so the summary names those stages and no HSE06 stage (v1.11.0: Energy only,
     # "PBE Static Energy stage.", with no relaxation named).
     assert (
         "The van der Waals correction has been included automatically in the "
-        "PBE Geometry Optimisation stages."
+        "PBE Geometry Optimisation and PBE Phonon Force Calculations stages."
     ) in html
     block = method_considerations_block(html)
     assert "HSE06" not in consideration["browser_summary"]

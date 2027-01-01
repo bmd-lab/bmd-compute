@@ -1353,7 +1353,7 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                         <h2>New Structure</h2>
                     </div>
                     <div class="summary-line">Search for low-energy crystal structures of a composition. Only the formula is needed.</div>
-                    <div class="summary-line" data-prediction-scope>Ambient pressure, PBE, with the automatic treatments BMD applies to the composition (spin polarisation, DFT+U, spin-orbit coupling).</div>
+                    <div class="summary-line" data-prediction-scope>Ambient pressure; spin-polarised screening in PBEsol, then relaxation and ranking with the BMD standard (r2SCAN); no DFT+U, no dispersion correction, spin-orbit coupling on the finalists only.</div>
                 </div>
                 <div class="stage-status">
                     {% if prediction.error %}<span class="pill failed">Failed</span>{% elif prediction.plan %}<span class="pill ready">Planned</span>{% else %}<span class="pill">Pending</span>{% endif %}
@@ -2167,6 +2167,8 @@ button.hardware-custom-toggle[aria-expanded="true"] {
                                         </option>
                                         {% endif %}
                                     </select>
+                                    <div class="summary-line" data-bmd-standard-statement>BMD standard: {{ bmd_standard_statement.wording }} The declared exceptions are phonons (PBE) and Custom PBE density of states and band structure; HSE06 runs on the r2SCAN geometry with the same PAW datasets.</div>
+                                    <div class="summary-line" data-bmd-standard-limitations>Limitations, not corrected: {% for limitation in bmd_standard_statement.limitations %}{{ limitation }}{% if not loop.last %} {% endif %}{% endfor %}</div>
                                 </div>
 
                                 <div class="workflow-stage-list" id="workflow-stage-list">

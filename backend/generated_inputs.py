@@ -75,6 +75,7 @@ def preview_generated_inputs(
         require_potcar_record_functional,
         stage_potcar_record,
     )
+    from backend.calculations.potcar_symbol_set import workflow_potcar_symbol_set
 
     calculation_spec = calculation_spec_from_workflow_spec(workflow_spec)
     # A stage with a frozen POTCAR record is previewed exactly as the
@@ -89,6 +90,7 @@ def preview_generated_inputs(
             kpoints=kpoints,
             resources=resources,
             potcar_functional=potcar_functional,
+            potcar_symbol_set=workflow_potcar_symbol_set(workflow_spec),
             workflow=workflow_spec,
             index=0,
         )
@@ -141,6 +143,9 @@ def generated_input_stage_previews(
     from backend.calculations.geometry_relaxation import require_potcar_record_functional
 
     require_potcar_record_functional(workflow_spec, potcar_functional)
+    from backend.calculations.potcar_symbol_set import workflow_potcar_symbol_set
+
+    symbol_set = workflow_potcar_symbol_set(workflow_spec)
     stage_directories = workflow_stage_directories(workflow_spec)
     stage_artifacts = workflow_stage_artifact_policies(workflow_spec)
     stage_previews = []
@@ -158,6 +163,7 @@ def generated_input_stage_previews(
             input_set = build_phonon_force_input_set_generator_for_stage(
                 stage,
                 potcar_functional=potcar_functional,
+                potcar_symbol_set=symbol_set,
             ).get_input_set(first_displaced, potcar_spec=True)
         else:
             input_set = _input_set_for_stage(
@@ -167,6 +173,7 @@ def generated_input_stage_previews(
                 kpoints=kpoints,
                 resources=resources,
                 potcar_functional=potcar_functional,
+                potcar_symbol_set=symbol_set,
                 artifact_policy=stage_artifacts[index],
                 workflow=workflow_spec,
                 index=index,
@@ -281,6 +288,7 @@ def _input_set_for_stage(
     kpoints,
     resources,
     potcar_functional: str,
+    potcar_symbol_set: str = "atomate2",
     artifact_policy: dict | None = None,
     workflow: WorkflowSpec | None = None,
     index: int | None = None,
@@ -329,6 +337,7 @@ def _input_set_for_stage(
             incar=user_incar,
             kpoints=stage_kpoints,
             potcar_functional=potcar_functional,
+            potcar_symbol_set=potcar_symbol_set,
             dispersion_method=dispersion_method_for_stage(stage),
             frozen_dft_u=frozen_dft_u_for_stage(stage),
         )
@@ -343,6 +352,7 @@ def _input_set_for_stage(
             incar=user_incar,
             kpoints=stage_kpoints,
             potcar_functional=potcar_functional,
+            potcar_symbol_set=potcar_symbol_set,
             dispersion_method=dispersion_method_for_stage(stage),
             frozen_dft_u=frozen_dft_u_for_stage(stage),
         )
@@ -356,6 +366,7 @@ def _input_set_for_stage(
             incar=user_incar,
             kpoints=stage_kpoints,
             potcar_functional=potcar_functional,
+            potcar_symbol_set=potcar_symbol_set,
         )
     # bmd-criterion: none - input validation or input generation before any VASP run; judges no result
     elif stage.stage_type is StageType.BAND_STRUCTURE:
@@ -368,6 +379,7 @@ def _input_set_for_stage(
             incar=user_incar,
             kpoints=stage_kpoints,
             potcar_functional=potcar_functional,
+            potcar_symbol_set=potcar_symbol_set,
         )
     else:
         raise ValueError(f"Unsupported stage type: {stage.stage_type.value}")

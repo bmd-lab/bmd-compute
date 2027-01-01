@@ -116,15 +116,19 @@ def functional(stage: dict) -> str | None:
     titles = " ".join(p.get("titel", "") for p in (stage.get("vasp") or {}).get("potcars") or [])
     if gga in ("PE", "PBE") or (gga == "--" and "PAW_PBE" in titles):
         return "pbe"
+    # The PBEsol pre-relaxation of the r2SCAN standard (MP24PreRelaxMaker).
+    if gga == "PS":
+        return "pbesol"
     return None
 
 
 FUNCTIONAL_PHRASES = {
     "pbe": ("the generalised-gradient approximation of Perdew, Burke and Ernzerhof (PBE)", "pbe"),
     "r2scan": ("the r²SCAN meta-generalised-gradient approximation", "r2scan"),
+    "pbesol": ("the PBEsol generalised-gradient approximation", "pbesol"),
     "hse06": ("the HSE06 screened hybrid functional (25% exact exchange, screening parameter 0.2 Å⁻¹)", "hse06"),
 }
-FUNCTIONAL_SHORT = {"pbe": "PBE", "r2scan": "r²SCAN", "hse06": "HSE06"}
+FUNCTIONAL_SHORT = {"pbe": "PBE", "r2scan": "r²SCAN", "pbesol": "PBEsol", "hse06": "HSE06"}
 
 
 def smearing(stage: dict, citations: Citations, notes: list[str]) -> str | None:
@@ -221,30 +225,6 @@ def _note_pending_cite(rule_name: str, subject: str, notes: list[str]) -> None:
                      "verification and is not cited.")
 
 
-def _r2scan_d3(stage: dict, ivdw: int, citations: Citations, notes: list[str]) -> str:
-    """DFT-D3 on an r2SCAN stage: named with the r2SCAN rule only when the executed parameters are its own.
-
-    VASP has no built-in D3 parameters for r2SCAN, so the run must set them; the rule
-    ``d3_bj_r2scan`` registers the values (docs/r2scan-standard-spec.md section 4.2).
-    """
-
-    rule = method_references("d3_bj_r2scan")
-    registered = rule.get("parameters") or {}
-    executed = {name: _setting(stage, name) for name in registered}
-    if ivdw == 12 and all(_close(executed[name], value) for name, value in registered.items()):
-        _note_pending_cite("d3_bj_r2scan", "the r²SCAN D3(BJ) damping parameters", notes)
-        return ("the DFT-D3 dispersion correction with Becke–Johnson damping and the r²SCAN damping parameters"
-                + citations.cite(rule["cite"]))
-    damping = "zero damping" if ivdw == 11 else "Becke–Johnson damping"
-    recorded = ", ".join(f"{name} = {_number(value)}" for name, value in executed.items() if value is not None)
-    notes.append(f"{stage_name(stage)} used DFT-D3 ({damping}) with r²SCAN, but its damping parameters "
-                 + (f"({recorded}) are not" if recorded else "were not recorded, so they cannot be shown to be")
-                 + " the registered r²SCAN values; no r²SCAN D3 parameter reference is given.")
-    return (f"the DFT-D3 dispersion correction with {damping}"
-            + citations.cite(method_references("d3_zero" if ivdw == 11 else "d3_bj")["cite"])
-            + (f" ({recorded})" if recorded else ""))
-
-
 def _treatments(stage: dict, citations: Citations, notes: list[str]) -> list[str]:
     """Spin, spin-orbit coupling, DFT+U and dispersion, as executed."""
 
@@ -276,9 +256,7 @@ def _treatments(stage: dict, citations: Citations, notes: list[str]) -> list[str
             notes.append(f"{stage_name(stage)} used DFT+U with LDAUTYPE = {ldautype}, which has no registry entry.")
             parts.append("DFT+U" + (f" ({_join(values)})" if values else ""))
     ivdw = _setting(stage, "IVDW")
-    if ivdw in (11, 12) and functional(stage) == "r2scan":
-        parts.append(_r2scan_d3(stage, ivdw, citations, notes))
-    elif ivdw in (11, 12):
+    if ivdw in (11, 12):
         rule = "d3_zero" if ivdw == 11 else "d3_bj"
         damping = "zero damping" if ivdw == 11 else "Becke–Johnson damping"
         parts.append(f"the DFT-D3 dispersion correction with {damping}" + citations.cite(method_references(rule)["cite"]))
@@ -548,6 +526,67 @@ def _bmd_standard_version(submission_spec: dict | None) -> int:
     return version if isinstance(version, int) and not isinstance(version, bool) else 0
 
 
+def _r2scan_standard_sentence(executed: list[dict], versions: dict, citations: Citations, notes: list[str]) -> str:
+    """The r2SCAN standard in the wording of r2SCAN spec section 2.5 (a), with the versions the run recorded.
+
+    A run whose stages are all the standard's MP24 jobs gets the wording as signed. A run with other
+    stages on the standard's geometry (the HSE06 density of states and band structure) says which
+    stages are the standard's, and that the others used the same PAW datasets (MP24's POTCAR table,
+    one per element across the calculation; ``backend.calculations.potcar_symbol_set``).
+    """
+
+    _note_pending_cite("mp_r2scan_input_set", "the Materials Project r²SCAN workflow", notes)
+    atomate2, core = versions.get("atomate2"), versions.get("pymatgen-core")
+    workflow = ("the Materials Project r²SCAN workflow ("
+                + (f"atomate2 {atomate2} " if atomate2 else "atomate2 ") + "MP24DoubleRelaxStaticMaker, "
+                + (f"pymatgen-core {core} " if core else "pymatgen-core ") + "MP24RelaxSet/MP24StaticSet)"
+                + citations.cite(method_references("mp_r2scan_input_set")["cite"]))
+    others = [s for s in executed if functional(s) not in ("r2scan", "pbesol")]
+    if not others:
+        return f"The calculations used r²SCAN with {workflow}, unmodified, applied consistently to every calculation."
+    kinds = _join(sorted({f"{FUNCTIONAL_SHORT.get(functional(s), 'other')} {STAGE_NOUNS[s['stage_type']]}"
+                          for s in others}))
+    return (f"The geometry was optimised with {workflow}, unmodified, as BMD applies it consistently to every "
+            f"calculation; the {kinds} calculations were performed on that geometry with the same PAW datasets "
+            "(the MP24 choice of dataset for each element).")
+
+
+# The two limitations of the r2SCAN standard (r2SCAN spec section 4.4, amendment of 27 Dec 2026),
+# stated in the Methods text and on the website, never corrected by a setting.
+R2SCAN_LIMITATIONS = (
+    "No Hubbard U is applied, so residual self-interaction error remains for localised d and f states: "
+    "band gaps, magnetic moments and redox energies of correlated oxides, and the 4f shells of lanthanide "
+    "datasets that treat the 4f electrons as valence, are affected",
+    "No long-range dispersion correction is applied, so layered and molecular solids are underbound, with "
+    "interlayer spacings too large and binding too weak",
+)
+
+
+def _r2scan_limitations(citations: Citations, notes: list[str]) -> str:
+    """The two limitations of the r2SCAN standard (r2SCAN spec section 4.4), stated, not corrected."""
+
+    _note_pending_cite("r2scan_limitations", "the r²SCAN limitation for localised d and f states", notes)
+    first, second = R2SCAN_LIMITATIONS
+    return ("Two limitations of r²SCAN as applied here are not corrected by any setting. First, "
+            + first[0].lower() + first[1:]
+            + citations.cite(method_references("r2scan_limitations")["cite"])
+            + ". Second, " + second[0].lower() + second[1:] + ".")
+
+
+def standard_statement() -> dict:
+    """The website's statement of the BMD standard: r2SCAN spec section 2.5 (a) and the 4.4 limitations.
+
+    The wording is the registry's ``mp_r2scan_input_set`` description, the one the Methods text renders.
+    """
+
+    wording = method_references("mp_r2scan_input_set")["description"]
+    return {
+        # "r2SCAN" keeps its lower-case r even where it opens a sentence.
+        "wording": wording + ".",
+        "limitations": [f"{text}." for text in R2SCAN_LIMITATIONS],
+    }
+
+
 def build_methods(evidence: dict | None, *, result: dict | None = None, submission_spec: dict | None = None,
                   cell_check: Callable | None = None) -> dict:
     """The Methods section of one result an ended job returned: the stages in ``evidence`` (those that
@@ -599,6 +638,8 @@ def build_methods(evidence: dict | None, *, result: dict | None = None, submissi
             notes.append(f"{stage_name(stage)} was specified as {stage['theory']} but executed with {name} settings.")
         if name and name not in [f for f, _ in functionals]:
             functionals.append((name, stage))
+    for name, _ in functionals:
+        _note_pending_cite(FUNCTIONAL_PHRASES[name][1], FUNCTIONAL_SHORT[name], notes)
     if len(functionals) == 1:
         phrase, rule = FUNCTIONAL_PHRASES[functionals[0][0]]
         first.append(f"Exchange and correlation were described with {phrase}{citations.cite(method_references(rule)['cite'])}.")
@@ -609,11 +650,9 @@ def build_methods(evidence: dict | None, *, result: dict | None = None, submissi
             kinds = sorted({STAGE_NOUNS[s['stage_type']] for s in executed if functional(s) == name})
             parts.append(f"{phrase}{citations.cite(method_references(rule)['cite'])} for the {_join(kinds)} calculations")
         first.append(f"Exchange and correlation were described with {_join(parts)}.")
-    if any(functional(s) == "r2scan" for s in executed) and _bmd_standard_version(submission_spec) >= 3:
-        _note_pending_cite("mp_r2scan_input_set", "the Materials Project r²SCAN input set", notes)
-        first.append("Input settings followed the Materials Project r²SCAN input set"
-                     + citations.cite(method_references("mp_r2scan_input_set")["cite"])
-                     + ", applied consistently, with BMD's stricter convergence settings where they differ.")
+    r2scan_standard = any(functional(s) == "r2scan" for s in executed) and _bmd_standard_version(submission_spec) >= 3
+    if r2scan_standard:
+        first.append(_r2scan_standard_sentence(executed, versions, citations, notes))
     treatments: dict[str, list[str]] = {}
     for stage in executed:
         for part in _treatments(stage, citations, notes):
@@ -631,6 +670,8 @@ def build_methods(evidence: dict | None, *, result: dict | None = None, submissi
                                  detail=_pymatgen_core_detail(versions))]
     first.append(f"Calculations were set up and run with {workflow[0]}, with input generation and analysis by {workflow[1]}.")
     paragraphs.append(" ".join(first))
+    if r2scan_standard:
+        paragraphs.append(_r2scan_limitations(citations, notes))
 
     relax = [s for s in executed if s.get("stage_type") == "relax"]
     relaxation = final_relaxation_record(result, [s.get("stage_type") for s in stages])

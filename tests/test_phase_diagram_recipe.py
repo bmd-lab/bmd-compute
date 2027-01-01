@@ -105,10 +105,10 @@ def _stage_incar(plan, index):
         return dict(plan_stage_previews(plan)[index]["input_set"].incar)
 
 
-# BMD standard 3: the ordinary plan that still takes D3 is the electronic DOS,
-# whose two PBE relaxations get it; Relaxed Energy is now r2SCAN and never
-# does (v1.11.0: relaxed_energy, PBE throughout).
-ORDINARY_D3 = "electronic_dos"
+# BMD standard 3: the ordinary plan that still takes D3 is Phonons, whose two
+# PBE relaxations get it (the electronic DOS until r2SCAN spec PR 7 put it on
+# the r2SCAN geometry; v1.11.0: relaxed_energy, PBE throughout).
+ORDINARY_D3 = "phonons"
 
 
 def _assert_no_dispersion(plan):

@@ -118,20 +118,28 @@
  "Au/electronic_band_structure": [
   {
    "incar": {
-    "ALGO": "Fast",
-    "EDIFF": 1e-06,
-    "EDIFFG": -0.01,
+    "ALGO": "Normal",
+    "EDIFF": 1e-05,
+    "EDIFFG": -0.02,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
+    "GGA_COMPAT": false,
     "IBRION": 2,
     "ISIF": 3,
     "ISMEAR": 0,
     "ISPIN": 2,
+    "KSPACING": 0.22,
+    "LAECHG": true,
     "LASPH": true,
-    "LCHARG": false,
+    "LCHARG": true,
+    "LELF": false,
+    "LMAXMIX": 6,
+    "LMIXTAU": true,
     "LORBIT": 11,
     "LREAL": false,
-    "LWAVE": false,
+    "LVTOT": true,
+    "LWAVE": true,
     "MAGMOM": [
      0.6
     ],
@@ -139,37 +147,45 @@
     "NELM": 200,
     "NSW": 99,
     "PREC": "Accurate",
-    "SIGMA": 0.2
+    "SIGMA": 0.05
    },
-   "kpoints": "pymatgen with grid density = 935 / number of atoms\n0\nGamma\n9 9 9",
+   "kpoints": "None",
    "stage": "Geometry Optimisation"
   },
   {
    "incar": {
-    "ALGO": "Fast",
-    "EDIFF": 1e-07,
-    "EDIFFG": -0.001,
+    "ALGO": "Normal",
+    "EDIFF": 1e-05,
+    "EDIFFG": -0.02,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA_COMPAT": false,
     "IBRION": 2,
     "ISIF": 3,
     "ISMEAR": 0,
     "ISPIN": 2,
+    "KSPACING": 0.22,
+    "LAECHG": true,
     "LASPH": true,
-    "LCHARG": false,
+    "LCHARG": true,
+    "LELF": false,
+    "LMAXMIX": 6,
+    "LMIXTAU": true,
     "LORBIT": 11,
     "LREAL": false,
-    "LWAVE": false,
+    "LVTOT": true,
+    "LWAVE": true,
     "MAGMOM": [
      0.6
     ],
+    "METAGGA": "R2scan",
     "NCORE": 4,
     "NELM": 200,
     "NSW": 99,
     "PREC": "Accurate",
-    "SIGMA": 0.2
+    "SIGMA": 0.05
    },
-   "kpoints": "pymatgen with grid density = 935 / number of atoms\n0\nGamma\n9 9 9",
+   "kpoints": "None",
    "stage": "Geometry Optimisation"
   },
   {
@@ -247,20 +263,28 @@
  "Au/electronic_dos": [
   {
    "incar": {
-    "ALGO": "Fast",
-    "EDIFF": 1e-06,
-    "EDIFFG": -0.01,
+    "ALGO": "Normal",
+    "EDIFF": 1e-05,
+    "EDIFFG": -0.02,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
+    "GGA_COMPAT": false,
     "IBRION": 2,
     "ISIF": 3,
     "ISMEAR": 0,
     "ISPIN": 2,
+    "KSPACING": 0.22,
+    "LAECHG": true,
     "LASPH": true,
-    "LCHARG": false,
+    "LCHARG": true,
+    "LELF": false,
+    "LMAXMIX": 6,
+    "LMIXTAU": true,
     "LORBIT": 11,
     "LREAL": false,
-    "LWAVE": false,
+    "LVTOT": true,
+    "LWAVE": true,
     "MAGMOM": [
      0.6
     ],
@@ -268,37 +292,45 @@
     "NELM": 200,
     "NSW": 99,
     "PREC": "Accurate",
-    "SIGMA": 0.2
+    "SIGMA": 0.05
    },
-   "kpoints": "pymatgen with grid density = 935 / number of atoms\n0\nGamma\n9 9 9",
+   "kpoints": "None",
    "stage": "Geometry Optimisation"
   },
   {
    "incar": {
-    "ALGO": "Fast",
-    "EDIFF": 1e-07,
-    "EDIFFG": -0.001,
+    "ALGO": "Normal",
+    "EDIFF": 1e-05,
+    "EDIFFG": -0.02,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA_COMPAT": false,
     "IBRION": 2,
     "ISIF": 3,
     "ISMEAR": 0,
     "ISPIN": 2,
+    "KSPACING": 0.22,
+    "LAECHG": true,
     "LASPH": true,
-    "LCHARG": false,
+    "LCHARG": true,
+    "LELF": false,
+    "LMAXMIX": 6,
+    "LMIXTAU": true,
     "LORBIT": 11,
     "LREAL": false,
-    "LWAVE": false,
+    "LVTOT": true,
+    "LWAVE": true,
     "MAGMOM": [
      0.6
     ],
+    "METAGGA": "R2scan",
     "NCORE": 4,
     "NELM": 200,
     "NSW": 99,
     "PREC": "Accurate",
-    "SIGMA": 0.2
+    "SIGMA": 0.05
    },
-   "kpoints": "pymatgen with grid density = 935 / number of atoms\n0\nGamma\n9 9 9",
+   "kpoints": "None",
    "stage": "Geometry Optimisation"
   },
   {
@@ -704,37 +736,28 @@
  "Fe2O3/electronic_band_structure": [
   {
    "incar": {
-    "ALGO": "Fast",
-    "EDIFF": 1e-06,
-    "EDIFFG": -0.01,
+    "ALGO": "Normal",
+    "EDIFF": 1e-05,
+    "EDIFFG": -0.02,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
+    "GGA_COMPAT": false,
     "IBRION": 2,
     "ISIF": 3,
     "ISMEAR": 0,
     "ISPIN": 2,
-    "IVDW": 12,
+    "KSPACING": 0.22,
+    "LAECHG": true,
     "LASPH": true,
-    "LCHARG": false,
-    "LDAU": true,
-    "LDAUJ": [
-     0,
-     0
-    ],
-    "LDAUL": [
-     2,
-     0
-    ],
-    "LDAUPRINT": 1,
-    "LDAUTYPE": 2,
-    "LDAUU": [
-     5.3,
-     0
-    ],
-    "LMAXMIX": 4,
+    "LCHARG": true,
+    "LELF": false,
+    "LMAXMIX": 6,
+    "LMIXTAU": true,
     "LORBIT": 11,
     "LREAL": false,
-    "LWAVE": false,
+    "LVTOT": true,
+    "LWAVE": true,
     "MAGMOM": [
      5,
      5,
@@ -746,44 +769,34 @@
     "NELM": 200,
     "NSW": 99,
     "PREC": "Accurate",
-    "SIGMA": 0.2
+    "SIGMA": 0.05
    },
-   "kpoints": "pymatgen with grid density = 262 / number of atoms\n0\nGamma\n5 5 1",
+   "kpoints": "None",
    "stage": "Geometry Optimisation"
   },
   {
    "incar": {
-    "ALGO": "Fast",
-    "EDIFF": 1e-07,
-    "EDIFFG": -0.001,
+    "ALGO": "Normal",
+    "EDIFF": 1e-05,
+    "EDIFFG": -0.02,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA_COMPAT": false,
     "IBRION": 2,
     "ISIF": 3,
     "ISMEAR": 0,
     "ISPIN": 2,
-    "IVDW": 12,
+    "KSPACING": 0.22,
+    "LAECHG": true,
     "LASPH": true,
-    "LCHARG": false,
-    "LDAU": true,
-    "LDAUJ": [
-     0,
-     0
-    ],
-    "LDAUL": [
-     2,
-     0
-    ],
-    "LDAUPRINT": 1,
-    "LDAUTYPE": 2,
-    "LDAUU": [
-     5.3,
-     0
-    ],
-    "LMAXMIX": 4,
+    "LCHARG": true,
+    "LELF": false,
+    "LMAXMIX": 6,
+    "LMIXTAU": true,
     "LORBIT": 11,
     "LREAL": false,
-    "LWAVE": false,
+    "LVTOT": true,
+    "LWAVE": true,
     "MAGMOM": [
      5,
      5,
@@ -791,13 +804,14 @@
      0.6,
      0.6
     ],
+    "METAGGA": "R2scan",
     "NCORE": 4,
     "NELM": 200,
     "NSW": 99,
     "PREC": "Accurate",
-    "SIGMA": 0.2
+    "SIGMA": 0.05
    },
-   "kpoints": "pymatgen with grid density = 262 / number of atoms\n0\nGamma\n5 5 1",
+   "kpoints": "None",
    "stage": "Geometry Optimisation"
   },
   {
@@ -883,37 +897,28 @@
  "Fe2O3/electronic_dos": [
   {
    "incar": {
-    "ALGO": "Fast",
-    "EDIFF": 1e-06,
-    "EDIFFG": -0.01,
+    "ALGO": "Normal",
+    "EDIFF": 1e-05,
+    "EDIFFG": -0.02,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
+    "GGA_COMPAT": false,
     "IBRION": 2,
     "ISIF": 3,
     "ISMEAR": 0,
     "ISPIN": 2,
-    "IVDW": 12,
+    "KSPACING": 0.22,
+    "LAECHG": true,
     "LASPH": true,
-    "LCHARG": false,
-    "LDAU": true,
-    "LDAUJ": [
-     0,
-     0
-    ],
-    "LDAUL": [
-     2,
-     0
-    ],
-    "LDAUPRINT": 1,
-    "LDAUTYPE": 2,
-    "LDAUU": [
-     5.3,
-     0
-    ],
-    "LMAXMIX": 4,
+    "LCHARG": true,
+    "LELF": false,
+    "LMAXMIX": 6,
+    "LMIXTAU": true,
     "LORBIT": 11,
     "LREAL": false,
-    "LWAVE": false,
+    "LVTOT": true,
+    "LWAVE": true,
     "MAGMOM": [
      5,
      5,
@@ -925,44 +930,34 @@
     "NELM": 200,
     "NSW": 99,
     "PREC": "Accurate",
-    "SIGMA": 0.2
+    "SIGMA": 0.05
    },
-   "kpoints": "pymatgen with grid density = 262 / number of atoms\n0\nGamma\n5 5 1",
+   "kpoints": "None",
    "stage": "Geometry Optimisation"
   },
   {
    "incar": {
-    "ALGO": "Fast",
-    "EDIFF": 1e-07,
-    "EDIFFG": -0.001,
+    "ALGO": "Normal",
+    "EDIFF": 1e-05,
+    "EDIFFG": -0.02,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA_COMPAT": false,
     "IBRION": 2,
     "ISIF": 3,
     "ISMEAR": 0,
     "ISPIN": 2,
-    "IVDW": 12,
+    "KSPACING": 0.22,
+    "LAECHG": true,
     "LASPH": true,
-    "LCHARG": false,
-    "LDAU": true,
-    "LDAUJ": [
-     0,
-     0
-    ],
-    "LDAUL": [
-     2,
-     0
-    ],
-    "LDAUPRINT": 1,
-    "LDAUTYPE": 2,
-    "LDAUU": [
-     5.3,
-     0
-    ],
-    "LMAXMIX": 4,
+    "LCHARG": true,
+    "LELF": false,
+    "LMAXMIX": 6,
+    "LMIXTAU": true,
     "LORBIT": 11,
     "LREAL": false,
-    "LWAVE": false,
+    "LVTOT": true,
+    "LWAVE": true,
     "MAGMOM": [
      5,
      5,
@@ -970,13 +965,14 @@
      0.6,
      0.6
     ],
+    "METAGGA": "R2scan",
     "NCORE": 4,
     "NELM": 200,
     "NSW": 99,
     "PREC": "Accurate",
-    "SIGMA": 0.2
+    "SIGMA": 0.05
    },
-   "kpoints": "pymatgen with grid density = 262 / number of atoms\n0\nGamma\n5 5 1",
+   "kpoints": "None",
    "stage": "Geometry Optimisation"
   },
   {
@@ -1380,20 +1376,28 @@
  "Li2O/electronic_band_structure": [
   {
    "incar": {
-    "ALGO": "Fast",
-    "EDIFF": 1e-06,
-    "EDIFFG": -0.01,
+    "ALGO": "Normal",
+    "EDIFF": 1e-05,
+    "EDIFFG": -0.02,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
+    "GGA_COMPAT": false,
     "IBRION": 2,
     "ISIF": 3,
     "ISMEAR": 0,
     "ISPIN": 2,
+    "KSPACING": 0.22,
+    "LAECHG": true,
     "LASPH": true,
-    "LCHARG": false,
+    "LCHARG": true,
+    "LELF": false,
+    "LMAXMIX": 6,
+    "LMIXTAU": true,
     "LORBIT": 11,
     "LREAL": false,
-    "LWAVE": false,
+    "LVTOT": true,
+    "LWAVE": true,
     "MAGMOM": [
      0.6,
      0.6,
@@ -1403,39 +1407,47 @@
     "NELM": 200,
     "NSW": 99,
     "PREC": "Accurate",
-    "SIGMA": 0.2
+    "SIGMA": 0.05
    },
-   "kpoints": "pymatgen with grid density = 1944 / number of atoms\n0\nGamma\n8 8 8",
+   "kpoints": "None",
    "stage": "Geometry Optimisation"
   },
   {
    "incar": {
-    "ALGO": "Fast",
-    "EDIFF": 1e-07,
-    "EDIFFG": -0.001,
+    "ALGO": "Normal",
+    "EDIFF": 1e-05,
+    "EDIFFG": -0.02,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA_COMPAT": false,
     "IBRION": 2,
     "ISIF": 3,
     "ISMEAR": 0,
     "ISPIN": 2,
+    "KSPACING": 0.22,
+    "LAECHG": true,
     "LASPH": true,
-    "LCHARG": false,
+    "LCHARG": true,
+    "LELF": false,
+    "LMAXMIX": 6,
+    "LMIXTAU": true,
     "LORBIT": 11,
     "LREAL": false,
-    "LWAVE": false,
+    "LVTOT": true,
+    "LWAVE": true,
     "MAGMOM": [
      0.6,
      0.6,
      0.6
     ],
+    "METAGGA": "R2scan",
     "NCORE": 4,
     "NELM": 200,
     "NSW": 99,
     "PREC": "Accurate",
-    "SIGMA": 0.2
+    "SIGMA": 0.05
    },
-   "kpoints": "pymatgen with grid density = 1944 / number of atoms\n0\nGamma\n8 8 8",
+   "kpoints": "None",
    "stage": "Geometry Optimisation"
   },
   {
@@ -1517,20 +1529,28 @@
  "Li2O/electronic_dos": [
   {
    "incar": {
-    "ALGO": "Fast",
-    "EDIFF": 1e-06,
-    "EDIFFG": -0.01,
+    "ALGO": "Normal",
+    "EDIFF": 1e-05,
+    "EDIFFG": -0.02,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
+    "GGA_COMPAT": false,
     "IBRION": 2,
     "ISIF": 3,
     "ISMEAR": 0,
     "ISPIN": 2,
+    "KSPACING": 0.22,
+    "LAECHG": true,
     "LASPH": true,
-    "LCHARG": false,
+    "LCHARG": true,
+    "LELF": false,
+    "LMAXMIX": 6,
+    "LMIXTAU": true,
     "LORBIT": 11,
     "LREAL": false,
-    "LWAVE": false,
+    "LVTOT": true,
+    "LWAVE": true,
     "MAGMOM": [
      0.6,
      0.6,
@@ -1540,39 +1560,47 @@
     "NELM": 200,
     "NSW": 99,
     "PREC": "Accurate",
-    "SIGMA": 0.2
+    "SIGMA": 0.05
    },
-   "kpoints": "pymatgen with grid density = 1944 / number of atoms\n0\nGamma\n8 8 8",
+   "kpoints": "None",
    "stage": "Geometry Optimisation"
   },
   {
    "incar": {
-    "ALGO": "Fast",
-    "EDIFF": 1e-07,
-    "EDIFFG": -0.001,
+    "ALGO": "Normal",
+    "EDIFF": 1e-05,
+    "EDIFFG": -0.02,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA_COMPAT": false,
     "IBRION": 2,
     "ISIF": 3,
     "ISMEAR": 0,
     "ISPIN": 2,
+    "KSPACING": 0.22,
+    "LAECHG": true,
     "LASPH": true,
-    "LCHARG": false,
+    "LCHARG": true,
+    "LELF": false,
+    "LMAXMIX": 6,
+    "LMIXTAU": true,
     "LORBIT": 11,
     "LREAL": false,
-    "LWAVE": false,
+    "LVTOT": true,
+    "LWAVE": true,
     "MAGMOM": [
      0.6,
      0.6,
      0.6
     ],
+    "METAGGA": "R2scan",
     "NCORE": 4,
     "NELM": 200,
     "NSW": 99,
     "PREC": "Accurate",
-    "SIGMA": 0.2
+    "SIGMA": 0.05
    },
-   "kpoints": "pymatgen with grid density = 1944 / number of atoms\n0\nGamma\n8 8 8",
+   "kpoints": "None",
    "stage": "Geometry Optimisation"
   },
   {
@@ -2229,20 +2257,28 @@
  "Si/electronic_band_structure": [
   {
    "incar": {
-    "ALGO": "Fast",
-    "EDIFF": 1e-06,
-    "EDIFFG": -0.01,
+    "ALGO": "Normal",
+    "EDIFF": 1e-05,
+    "EDIFFG": -0.02,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
+    "GGA_COMPAT": false,
     "IBRION": 2,
     "ISIF": 3,
     "ISMEAR": 0,
     "ISPIN": 2,
+    "KSPACING": 0.22,
+    "LAECHG": true,
     "LASPH": true,
-    "LCHARG": false,
+    "LCHARG": true,
+    "LELF": false,
+    "LMAXMIX": 6,
+    "LMIXTAU": true,
     "LORBIT": 11,
     "LREAL": false,
-    "LWAVE": false,
+    "LVTOT": true,
+    "LWAVE": true,
     "MAGMOM": [
      0.6,
      0.6
@@ -2251,38 +2287,46 @@
     "NELM": 200,
     "NSW": 99,
     "PREC": "Accurate",
-    "SIGMA": 0.2
+    "SIGMA": 0.05
    },
-   "kpoints": "pymatgen with grid density = 793 / number of atoms\n0\nGamma\n7 7 7",
+   "kpoints": "None",
    "stage": "Geometry Optimisation"
   },
   {
    "incar": {
-    "ALGO": "Fast",
-    "EDIFF": 1e-07,
-    "EDIFFG": -0.001,
+    "ALGO": "Normal",
+    "EDIFF": 1e-05,
+    "EDIFFG": -0.02,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA_COMPAT": false,
     "IBRION": 2,
     "ISIF": 3,
     "ISMEAR": 0,
     "ISPIN": 2,
+    "KSPACING": 0.22,
+    "LAECHG": true,
     "LASPH": true,
-    "LCHARG": false,
+    "LCHARG": true,
+    "LELF": false,
+    "LMAXMIX": 6,
+    "LMIXTAU": true,
     "LORBIT": 11,
     "LREAL": false,
-    "LWAVE": false,
+    "LVTOT": true,
+    "LWAVE": true,
     "MAGMOM": [
      0.6,
      0.6
     ],
+    "METAGGA": "R2scan",
     "NCORE": 4,
     "NELM": 200,
     "NSW": 99,
     "PREC": "Accurate",
-    "SIGMA": 0.2
+    "SIGMA": 0.05
    },
-   "kpoints": "pymatgen with grid density = 793 / number of atoms\n0\nGamma\n7 7 7",
+   "kpoints": "None",
    "stage": "Geometry Optimisation"
   },
   {
@@ -2362,20 +2406,28 @@
  "Si/electronic_dos": [
   {
    "incar": {
-    "ALGO": "Fast",
-    "EDIFF": 1e-06,
-    "EDIFFG": -0.01,
+    "ALGO": "Normal",
+    "EDIFF": 1e-05,
+    "EDIFFG": -0.02,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA": "Ps",
+    "GGA_COMPAT": false,
     "IBRION": 2,
     "ISIF": 3,
     "ISMEAR": 0,
     "ISPIN": 2,
+    "KSPACING": 0.22,
+    "LAECHG": true,
     "LASPH": true,
-    "LCHARG": false,
+    "LCHARG": true,
+    "LELF": false,
+    "LMAXMIX": 6,
+    "LMIXTAU": true,
     "LORBIT": 11,
     "LREAL": false,
-    "LWAVE": false,
+    "LVTOT": true,
+    "LWAVE": true,
     "MAGMOM": [
      0.6,
      0.6
@@ -2384,38 +2436,46 @@
     "NELM": 200,
     "NSW": 99,
     "PREC": "Accurate",
-    "SIGMA": 0.2
+    "SIGMA": 0.05
    },
-   "kpoints": "pymatgen with grid density = 793 / number of atoms\n0\nGamma\n7 7 7",
+   "kpoints": "None",
    "stage": "Geometry Optimisation"
   },
   {
    "incar": {
-    "ALGO": "Fast",
-    "EDIFF": 1e-07,
-    "EDIFFG": -0.001,
+    "ALGO": "Normal",
+    "EDIFF": 1e-05,
+    "EDIFFG": -0.02,
     "ENAUG": 1360,
     "ENCUT": 680,
+    "GGA_COMPAT": false,
     "IBRION": 2,
     "ISIF": 3,
     "ISMEAR": 0,
     "ISPIN": 2,
+    "KSPACING": 0.22,
+    "LAECHG": true,
     "LASPH": true,
-    "LCHARG": false,
+    "LCHARG": true,
+    "LELF": false,
+    "LMAXMIX": 6,
+    "LMIXTAU": true,
     "LORBIT": 11,
     "LREAL": false,
-    "LWAVE": false,
+    "LVTOT": true,
+    "LWAVE": true,
     "MAGMOM": [
      0.6,
      0.6
     ],
+    "METAGGA": "R2scan",
     "NCORE": 4,
     "NELM": 200,
     "NSW": 99,
     "PREC": "Accurate",
-    "SIGMA": 0.2
+    "SIGMA": 0.05
    },
-   "kpoints": "pymatgen with grid density = 793 / number of atoms\n0\nGamma\n7 7 7",
+   "kpoints": "None",
    "stage": "Geometry Optimisation"
   },
   {

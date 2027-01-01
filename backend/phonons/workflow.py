@@ -43,6 +43,10 @@ PHONON_WORKFLOW_ID = "bmd_compute.phonons.atomate2_finite_displacement"
 # forces included, runs at the BMD standard's common settings (ENCUT 680 eV,
 # ENAUG 1360 eV, LORBIT 11; Lee Burton, 28 Dec 2026) instead of the
 # species-dependent cutoff. v1.11.0 reproduces version 2.
+# Still version 3 (spec PR 7, unreleased before v2.0.0, so no new number):
+# every stage uses the MP24 POTCARs (one table per calculation, spec section 3),
+# and compounds whose MP24 POTCAR for a lanthanide is an ``_h`` dataset are
+# refused before planning (``phonons_h_lanthanide_unsupported``).
 PHONON_WORKFLOW_VERSION = 3
 
 PHONON_DISPLACEMENT_ANGSTROM = PROVISIONAL_PHONON_POLICY.displacement_distance_angstrom
@@ -169,6 +173,7 @@ def build_phonon_force_input_set_generator(
     *,
     incar: dict | None = None,
     potcar_functional: str = "PBE_64",
+    potcar_symbol_set: str = "atomate2",
     dispersion_vdw: str | None = None,
 ):
     """atomate2's phonon-grade static generator with the BMD amendments."""
@@ -177,6 +182,7 @@ def build_phonon_force_input_set_generator(
 
     from atomate2.vasp.jobs.phonons import PhononDisplacementMaker
 
+    from backend.calculations.potcar_symbol_set import user_potcar_settings
     from backend.calculations.vasp_stage_definitions import apply_common_incar_settings
 
     base = PhononDisplacementMaker().input_set_generator
@@ -190,6 +196,7 @@ def build_phonon_force_input_set_generator(
         base,
         user_incar_settings=user_incar,
         user_potcar_functional=potcar_functional,
+        user_potcar_settings=user_potcar_settings(potcar_symbol_set),
         vdw=dispersion_vdw,
         auto_ispin=PHONON_FORCE_AUTO_ISPIN,
     )
