@@ -71,6 +71,10 @@ comment lines only, but six of them are in ``bmd_bridge.sh``, whose SHA-256 ever
 1175123d…, 25ace6bc…). ``INPUT.txt``, every INCAR and the resource acknowledgements are unchanged. Attempts on the
 live service that are not yet submitted when this deploys must be prepared again (``plan_changed``). Computed on
 Linux.
+The PBEsol base (r2SCAN spec section 13, signed 1 Jan 2027; v3.0.0: search admission policy 6 and the r2SCAN
+standard's recorded changes) moved the same five digests only (before: 4b4b7e9e…, e0a6e670…, fe83113a…, c4b7ced5…,
+aa9cdd63…). ``INPUT.txt``, every INCAR and the resource acknowledgements are unchanged. Attempts not yet submitted
+when this deploys must be prepared again (``plan_changed``). Computed on Linux.
 """
 
 from __future__ import annotations
@@ -96,19 +100,19 @@ SI_LADDER_SHA256 = {
 
 PINS = [
     ("exclusive", "Si", {},
-     "sha256:4b4b7e9e19b7f5db46bb6b73a45e872e7fd5b9680d5ad8e1123d211c1c0335fd",
+     "sha256:5a0520ce1bc9f0cbc095e9b6ceae4d57893544582a578ab9fbfca6c622c30587",
      "sha256:3a4d25afc55bc485543b3561567795e13add6a5e81f9319ff08d239a28b6ecaf",
      "59c8bb094c98879d0042a96d03c4839b05f61935be6997d0ad5038f825ca2d5a"),
     ("exclusive", "SiO2", {"max_atoms": 12, "num_generations": 30},
-     "sha256:e0a6e670eb045483fab81227a0bdfc3baab413e832d5b908e21f4b2eb56042eb",
+     "sha256:3261403fe9fc94aa6cde29565b88cd0f1abf36bbfd5bee79c8ce475b0f15e103",
      "sha256:3a4d25afc55bc485543b3561567795e13add6a5e81f9319ff08d239a28b6ecaf",
      "745a0cba699f169f7e71b020bca5a4071afb3b7e9c6ed1ecf8e77c5b97ae9ceb"),
     ("shared", "Si", {"min_atoms": 8, "max_atoms": 8, "num_generations": 30, "walltime": "168:00:00"},
-     "sha256:fe83113af4e4ac658fe295d0de0ffc0b315a924d74ea8bc3cb135d81a3f8ffda",
+     "sha256:9630b20493d24621b1607ef23fc9c1b7beeab7ad40d9ce8e2baf265a9bef5658",
      "sha256:b2f9585aab7a4588b207f4c0c92e310dea890c55f2c9b993375b09cdc0cf2f28",
      "b86f66e4c430d43e1f4b594ef21f9f60a630935b8afcb6f0883e6a488d6ccac1"),
     ("shared", "Mg2SiO4", {},
-     "sha256:c4b7ced5b71bd9e7cc39f0d8f54e81252d5016626963fc52ba1ea5aaf9edee5d",
+     "sha256:1904aebd1679a00da1dcd91c8e3f14594921a64f6772776445c7b24544e750ec",
      "sha256:b2f9585aab7a4588b207f4c0c92e310dea890c55f2c9b993375b09cdc0cf2f28",
      "9ba7de89c3f6cf7dd0e6531ec54b10d90e480e645d2a49b030f06e4bbde47950"),
 ]
@@ -169,7 +173,7 @@ def test_v131_plans_are_unchanged_when_the_new_fields_are_omitted_or_blank():
             expected.append([digest, acknowledgement, input_sha256])
     for extra in ({}, {"excluded_nodes": None}, {"excluded_nodes": ""}):
         plans.append({"kind": "spec", "profile": "exclusive", "spec": SI8_SPEC, "extra": extra})
-        expected.append(["sha256:aa9cdd63c477ed4d64422272b000b4ec33bc7c82aac47d7d3fbefc6689ac8cb2",
+        expected.append(["sha256:0d004ec9c7c0a57c410a88c89ed9e9a6fcc977708a71b8a579dd4870c5beda66",
                          "sha256:c40c7fc1c020845b26997a7a85a2a5fa1d012e48b0ca394ea2d47ef34cc63086",
                          "5c0debcaf188ae2a2d6fe4692c20c1e652188015448dfc20dccb77bcb3af21bb"])
     found = _clean_process(plans)
