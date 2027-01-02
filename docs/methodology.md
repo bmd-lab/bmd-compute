@@ -378,14 +378,18 @@ atomate2 0.1.5's own maker with its own default input set:
 | Ionic relaxation | `IBRION = 2`, `ISIF = 3`, `EDIFFG = -0.02` eV/Å, `NSW = 99` | same | `NSW = 0` |
 | Smearing | Gaussian, `ISMEAR = 0`, `SIGMA = 0.05` eV | same | tetrahedron, `ISMEAR = -5` |
 | K-points | `KSPACING = 0.22` Å⁻¹ (no previous job) | `KSPACING` from the pre-relaxation's band gap | `KSPACING` from the relaxation's band gap |
-| Carried over | none | `WAVECAR`, `CHGCAR` of the pre-relaxation | `WAVECAR`, `CHGCAR` of the relaxation |
+| Carried over | none | `WAVECAR`, `CHGCAR` of the pre-relaxation | `WAVECAR`, `CHGCAR` of the relaxation (`CHGCAR` only into a spin-orbit static) |
 | Other | `PREC = Accurate`, `LREAL = False`, `LASPH = True`, `LMIXTAU = True`, `LMAXMIX = 6`, `NELM = 200` | same | same, plus `LELF = True`, `KPAR = 1` |
 
 These are the MP24 input sets' values, not BMD's: BMD sets only the job
 name, Custodian's handlers (Custodian policy 2, section 8), `NCORE` from the
 execution resources, `ISPIN` from the always-on spin rule (section 2) and,
 on a static of a structure that triggers SOC, BMD's SOC tags and starting
-moments (sections 2 and 6, which also remove `ISPIN` and `LELF`). No BMD
+moments (sections 2 and 6, which also remove `ISPIN` and `LELF`). A
+spin-orbit static copies no `WAVECAR`: `vasp_ncl` cannot read the collinear
+relaxation's wavefunctions, so Custodian deleted it and VASP restarted from
+scratch (run plumbing, from 2 Jan 2027; before it every SOC static copied
+`WAVECAR`). No BMD
 cutoff rule, cutoff record or geometry-convergence controller is attached
 (spec section 2.7). The k-point spacing follows atomate2's `auto_kspacing`
 (section 4). POTCARs are the MP24 input sets' choices (section 5).

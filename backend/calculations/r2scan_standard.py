@@ -68,6 +68,23 @@ COPIED_FILES = {
     STATIC: ("WAVECAR", "CHGCAR"),
 }
 
+# A spin-orbit stage (vasp_ncl) copies no WAVECAR: the previous job's
+# collinear wavefunctions cannot be read by vasp_ncl, so Custodian raised
+# "coef", deleted WAVECAR and VASP restarted from scratch (V0 S2 Au, job
+# 24743064). CHGCAR is still copied. Run plumbing, not a method setting.
+SOC_STAGE_EXCLUDED_COPIES = ("WAVECAR",)
+
+
+def copied_files(stage: StageSpec) -> tuple[str, ...]:
+    """The files a standard job copies from the previous one, for this stage."""
+
+    files = COPIED_FILES[_require_job(stage)]
+    if Modifier.SOC in stage.modifiers:
+        # bmd-criterion: none - run plumbing (which files a job copies) before any VASP run; judges no result
+        files = tuple(name for name in files if name not in SOC_STAGE_EXCLUDED_COPIES)
+    return files
+
+
 ATOMATE2_MAKERS = {
     PRE_RELAX: "atomate2.vasp.jobs.mp.MP24PreRelaxMaker",
     RELAX: "atomate2.vasp.jobs.mp.MP24RelaxMaker",
@@ -288,8 +305,8 @@ def build_maker(
         "stop_children_kwargs": unsuccessful_stage_stop_children_kwargs(),
         "run_vasp_kwargs": custodian_run_vasp_kwargs(run_vasp_kwargs),
     }
-    if COPIED_FILES[job]:
-        kwargs["copy_vasp_kwargs"] = {"additional_vasp_files": COPIED_FILES[job]}
+    if copied_files(stage):
+        kwargs["copy_vasp_kwargs"] = {"additional_vasp_files": copied_files(stage)}
     return maker_class(**kwargs)
 
 
@@ -348,6 +365,7 @@ def protocol_payload() -> dict[str, Any]:
             "Custodian handlers: atomate2 defaults without FrozenJobErrorHandler",
             "NCORE from the execution resources",
             "BMD spin and spin-orbit treatment",
+            "no WAVECAR copied into a spin-orbit (vasp_ncl) job",
         ],
     }
 
@@ -361,7 +379,7 @@ def stage_payload(stage: StageSpec) -> dict[str, Any] | None:
         "version": PROTOCOL_VERSION,
         "job": job,
         "maker": ATOMATE2_MAKERS[job],
-        "copies_from_previous": list(COPIED_FILES[job]),
+        "copies_from_previous": list(copied_files(stage)),
         "kspacing": (
             f"{KSPACING_UNKNOWN_GAP} (no previous job)"
             if job == PRE_RELAX
@@ -374,6 +392,8 @@ def stage_payload(stage: StageSpec) -> dict[str, Any] | None:
 __all__ = [
     "ATOMATE2_MAKERS",
     "COPIED_FILES",
+    "SOC_STAGE_EXCLUDED_COPIES",
+    "copied_files",
     "ENCUT_EV",
     "JOBS",
     "JOB_STAGES",

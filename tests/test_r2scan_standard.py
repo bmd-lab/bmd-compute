@@ -150,6 +150,20 @@ def test_a_soc_static_keeps_mp24s_settings_and_adds_bmds_soc_treatment():
     assert static.run_vasp_kwargs["vasp_cmd"].endswith("vasp_ncl")
 
 
+def test_a_soc_static_copies_chgcar_but_not_the_collinear_wavecar():
+    # V0 S2 Au (job 24743064): a WAVECAR from the collinear r2SCAN relaxation
+    # made vasp_ncl fail ("coef"), Custodian deleted it and VASP restarted.
+    stages = [
+        *r2scan_standard.relaxation_stages(SPIN),
+        StageSpec(StageType.STATIC, Theory.R2SCAN, SPIN | {Modifier.SOC}, options=r2scan_standard.job_option("static")),
+    ]
+    flow = _flow(stages, AU)
+    assert flow.jobs[1].maker.copy_vasp_kwargs == {"additional_vasp_files": ("WAVECAR", "CHGCAR")}
+    assert flow.jobs[2].maker.copy_vasp_kwargs == {"additional_vasp_files": ("CHGCAR",)}
+    assert r2scan_standard.stage_payload(stages[2])["copies_from_previous"] == ["CHGCAR"]
+    assert r2scan_standard.stage_payload(stages[1])["copies_from_previous"] == ["WAVECAR", "CHGCAR"]
+
+
 def test_the_plan_record_carries_no_bmd_cutoff_record_on_the_standards_stages():
     plan = main.plan_calculation_request(structure_text=SI_POSCAR, fmt="poscar", desired_output="relaxed_energy")
     stages = plan.submission_spec["flow_spec"]["workflow_spec"]["stages"]
