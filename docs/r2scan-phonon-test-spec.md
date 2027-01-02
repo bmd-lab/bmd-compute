@@ -1,6 +1,6 @@
 # r2SCAN phonon test: spec
 
-Status: **draft for Lee Burton's signature**. Prepared by Claude, an AI agent (supervisor), 2 Jan 2027, at Lee's request ("yes draft the r2scan phonon test spec please").
+Status: **signed** by Lee Burton, 2 Jan 2027 ("Signed, accept all": Q1–Q4 as recommended). Prepared by Claude, an AI agent (supervisor), 2 Jan 2027, at Lee's request ("yes draft the r2scan phonon test spec please").
 
 This spec carries out the test that `r2scan-standard-spec.md` section 3 recommended under option (a). That section kept the phonon workflow on the base functional (PBE, then PBEsol under section 13.1) and said to "run one r2SCAN phonon test (Si, and a metal such as Au) in the validation campaign and decide afterwards". The test was never scheduled. This spec schedules it, fixes its pass criteria before any run, and lists the code it needs.
 
@@ -102,7 +102,7 @@ Lee decides. The possible outcomes:
 
 ## 7. Questions for Lee
 
-| # | Question | Recommendation |
+| # | Question | Decision (signed 2 Jan 2027, as recommended) |
 | --- | --- | --- |
 | Q1 | Si and Au only, or add a third material now? | Si and Au, as section 3 of the r2SCAN spec planned. Add more only under outcome (d) |
 | Q2 | Accept the thresholds C1–C3 as written? | Yes. They are set at about the numerical noise of finite-displacement phonons at 0.01 Å |
