@@ -220,22 +220,17 @@ assert [option["label"] for option in form_options["purposes"]] == [
 ]
 # r2SCAN spec section 13: PBEsol replaces the retired PBE (v2.0.0: "PBE", "HSE06").
 assert [option["label"] for option in form_options["theories"]] == ["PBEsol", "HSE06"]
+# r2SCAN spec section 13 (A4): DFT+U and van der Waals correction are not
+# offered (v2.0.0: both listed and enabled, for PBE stages).
 assert [option["label"] for option in form_options["modifiers"]] == [
     "Spin Polarised",
     "Spin-Orbit Coupling (SOC)",
-    "DFT+U",
-    "van der Waals correction",
 ]
 modifier_options = {option["value"]: option for option in form_options["modifiers"]}
 assert "gamma_only" not in modifier_options
 assert modifier_options["spin_polarized"]["enabled"] is True
-# r2SCAN spec section 13 (A4): +U and D3 are shown but not offered on new
-# calculations (v2.0.0: both enabled, on PBE stages).
-for modifier in ("dft_u", "dispersion"):
-    assert modifier_options[modifier]["enabled"] is False
-    assert "not applied to new calculations" in modifier_options[modifier]["tooltip"]
+assert "dft_u" not in modifier_options and "dispersion" not in modifier_options
 assert modifier_options["spin_polarized"]["tooltip"] == ""
-assert "van der Waals correction" in modifier_options["dispersion"]["tooltip"]
 assert modifier_options["soc"]["enabled"] is True
 assert "vasp_ncl" in modifier_options["soc"]["tooltip"]
 assert "default_dispersion_method" not in form_options

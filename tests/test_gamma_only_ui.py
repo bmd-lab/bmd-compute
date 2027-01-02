@@ -56,20 +56,16 @@ def test_gamma_only_is_not_rendered_in_normal_advanced_options():
 
     assert "gamma_only" not in modifier_values
     assert "Gamma-only" not in modifier_labels
-    assert {"spin_polarized", "soc", "dft_u", "dispersion"}.issubset(
-        modifier_values
-    )
+    # 2 Jan 2027: Custom offers no DFT+U or van der Waals correction (spec 13, A4).
+    assert modifier_values == ["spin_polarized", "soc"]
 
     html = _analyze_html()
     assert "Gamma-only" not in html
     assert "gamma_only" not in html
-    for label in (
-        "Spin Polarised",
-        "Spin-Orbit Coupling (SOC)",
-        "DFT+U",
-        "van der Waals correction",
-    ):
+    for label in ("Spin Polarised", "Spin-Orbit Coupling (SOC)"):
         assert label in html
+    for label in ("DFT+U", "van der Waals correction"):
+        assert label not in html
 
 
 def test_normal_kpoint_policy_still_samples_small_si_cell():

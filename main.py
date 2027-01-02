@@ -1066,6 +1066,13 @@ def method_considerations_context(
         return None
 
     rendered = deepcopy(payload)
+    # A Custom workflow has no automatic resolution: its considerations are
+    # advice, so say which stages already carry the user's own selection.
+    custom_stages = (
+        validate_workflow_spec(workflow).stages
+        if workflow is not None and default_treatment_resolution is None
+        else ()
+    )
     workflow_theories = (
         {stage.theory for stage in validate_workflow_spec(workflow).stages}
         if workflow is not None
@@ -1117,6 +1124,12 @@ def method_considerations_context(
         consideration["automatic_not_applicable"] = not_applicable_by_id.get(
             consideration.get("id")
         )
+        consideration["custom_selected_stages"] = [
+            index
+            for index, stage in enumerate(custom_stages, start=1)
+            if consideration.get("modifier") in {modifier.value for modifier in stage.modifiers}
+        ]
+        consideration["custom_stage_count"] = len(custom_stages)
         support = consideration.get("bmd_compute_support") or {}
         consideration["display_name"] = (
             consideration.get("display_name")
@@ -1243,6 +1256,24 @@ def _method_consideration_browser_name(consideration: dict) -> str:
     return str(consideration.get("display_name") or "Method Consideration")
 
 
+def _custom_selection_sentence(consideration: dict) -> str:
+    """The Custom workflow's own selection of this consideration's option."""
+
+    stages = consideration.get("custom_selected_stages") or []
+    if not stages:
+        return ""
+    label = str(
+        (consideration.get("bmd_compute_support") or {}).get("modifier_label")
+        or consideration.get("modifier")
+    )
+    if len(stages) == consideration.get("custom_stage_count"):
+        where = "every stage" if len(stages) > 1 else "the stage"
+    else:
+        noun = "stage" if len(stages) == 1 else "stages"
+        where = f"{noun} {_human_join([str(index) for index in stages])}"
+    return f"{label} is selected on {where} of this Custom workflow."
+
+
 def _method_consideration_browser_summary(consideration: dict) -> str:
     consideration_id = consideration.get("id")
     omission = consideration.get("unsupported_omission")
@@ -1252,6 +1283,16 @@ def _method_consideration_browser_summary(consideration: dict) -> str:
         consideration.get("automatic_application_state")
         == AUTOMATIC_APPLICATION_APPLIED
     )
+    selected = _custom_selection_sentence(consideration)
+    if selected and consideration_id == SPIN_ALWAYS_ON_CONSIDERATION_ID:
+        return f"BMD Compute runs every structure spin-polarised. {selected}"
+    if selected and consideration_id in (
+        SPIN_COMPOSITION_CONSIDERATION_ID,
+        SOC_HEAVY_ELEMENTS_CONSIDERATION_ID,
+    ):
+        elements = _human_join(consideration.get("trigger_elements") or ())
+        subject = f"{elements} detected" if elements else "Relevant structure feature detected"
+        return f"{subject}. {selected}"
     if consideration_id in _DISPERSION_CONSIDERATION_DETECTED_TEXT:
         detected = _DISPERSION_CONSIDERATION_DETECTED_TEXT[consideration_id]
         # Never applied automatically since v3.0.0 (v2.0.0: "The van der Waals

@@ -186,8 +186,9 @@ def test_rendered_normal_selector_uses_desired_output_not_workflow_recipes():
     assert "Gamma-only" not in html
     assert "Spin Polarised" in html
     assert "Spin-Orbit Coupling (SOC)" in html
-    assert "DFT+U" in html
-    assert "van der Waals correction" in html
+    # 2 Jan 2027: Custom offers no DFT+U or van der Waals correction (spec 13, A4).
+    assert "DFT+U" not in html
+    assert "van der Waals correction" not in html
     assert "DFT-D3" not in html
     assert "DFT-D3(BJ)" not in html
 
@@ -225,8 +226,8 @@ def test_custom_workflow_keeps_editable_advanced_options_controls():
         [
             StageSpec(
                 StageType.STATIC,
-                Theory.PBE,
-                {Modifier.SPIN_POLARIZED, Modifier.DISPERSION},
+                Theory.PBESOL,
+                {Modifier.SPIN_POLARIZED},
             )
         ],
         recipe="custom",
@@ -238,13 +239,15 @@ def test_custom_workflow_keeps_editable_advanced_options_controls():
     assert "Applied Treatments" not in stage_block
     assert "data-stage-modifier" in stage_block
     assert "Spin Polarised" in stage_block
-    assert "van der Waals correction" in stage_block
-    assert 'value="dispersion"' in stage_block
-    dispersion_checkbox = stage_block[
-        stage_block.index('value="dispersion"'):
-        stage_block.index('value="dispersion"') + 120
+    spin_checkbox = stage_block[
+        stage_block.index('value="spin_polarized"'):
+        stage_block.index('value="spin_polarized"') + 120
     ]
-    assert "checked" in dispersion_checkbox
+    assert "checked" in spin_checkbox
+    # 2 Jan 2027 (was a PBE static with D3): Custom offers no DFT+U or vdW.
+    assert "van der Waals correction" not in stage_block
+    assert 'value="dispersion"' not in stage_block
+    assert 'value="dft_u"' not in stage_block
     assert "data-stage-dispersion-method" not in stage_block
     assert "DFT-D3" not in stage_block
 

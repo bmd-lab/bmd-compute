@@ -316,16 +316,22 @@ _MODIFIER_TOOLTIPS = {
         "SOC is available for PBEsol and r2SCAN Static Energy stages and runs with vasp_ncl. "
         "HSE06 + SOC is not currently supported for new calculations."
     ),
-    # r2SCAN spec section 13 (A4): no stage of a new plan takes +U (v2.0.0:
-    # "DFT+U is applied only when explicitly selected.", on PBE stages).
-    Modifier.DFT_U: "DFT+U is not applied to new calculations (BMD standard: one flat method).",
-    Modifier.DISPERSION: "van der Waals correction is not applied to new calculations (BMD standard: one flat method).",
+    # No DFT+U or van der Waals tooltip: neither option is offered since
+    # v3.0.0 (NEW_CALCULATION_EXCLUDED_MODIFIERS; v2.0.0: "DFT+U is applied
+    # only when explicitly selected." and "van der Waals correction for PBE
+    # Geometry Optimisation and Static Energy stages.").
 }
 
 _UI_HIDDEN_MODIFIERS = {
     Modifier.GAMMA_ONLY,
     Modifier.IONS_ONLY,
 }
+
+# Never offered for a new calculation (r2SCAN spec sections 4.1, 4.2 and 13,
+# decision A4): a Custom stage card shows no DFT+U or van der Waals checkbox
+# (until v3.0.0 they were offered for PBE stages, and shown on every card).
+# Records of earlier runs keep them; validation refuses them on new stages.
+NEW_CALCULATION_EXCLUDED_MODIFIERS = frozenset({Modifier.DFT_U, Modifier.DISPERSION})
 
 _UI_MODIFIER_ORDER = (
     Modifier.SPIN_POLARIZED,
@@ -1228,7 +1234,12 @@ def _validate_stage_support(stage: StageSpec) -> None:
         )
         raise CalculationValidationError(
             f"{stage_label} with {theory_label} is not available with {modifier_text}.",
-            suggestion="Adjust the advanced options, or choose PBEsol for this stage.",
+            suggestion=(
+                "BMD applies no DFT+U or van der Waals correction to new calculations "
+                "(one flat method); remove them from the advanced options."
+                if unsupported_modifiers & NEW_CALCULATION_EXCLUDED_MODIFIERS
+                else "Adjust the advanced options, or choose PBEsol for this stage."
+            ),
         )
 
     _validate_dispersion_stage_support(stage)
@@ -1572,6 +1583,7 @@ def calculation_form_options() -> dict:
             }
             for modifier in _UI_MODIFIER_ORDER
             if modifier not in _UI_HIDDEN_MODIFIERS
+            and modifier not in NEW_CALCULATION_EXCLUDED_MODIFIERS
         ],
         "stage_types": [
             {
